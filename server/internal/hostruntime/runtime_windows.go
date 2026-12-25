@@ -81,6 +81,8 @@ func runLiveKitWithTracker(ctx context.Context, tracker *livekit.StatusTracker) 
 	if err != nil {
 		return err
 	}
+	unregisterForceStop := registerLiveKitForceStop(process)
+	defer unregisterForceStop()
 	policy := livekit.DefaultRestartPolicy()
 	policy.Probe = &livekit.HealthProbe{URL: livekit.DefaultHealthURL}
 	return livekit.SuperviseWithStatus(ctx, process, policy, tracker)

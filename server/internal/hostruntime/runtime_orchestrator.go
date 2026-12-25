@@ -13,6 +13,7 @@ import (
 	"github.com/zfsn114514/ZF-voice/server/internal/hoststatus"
 	"github.com/zfsn114514/ZF-voice/server/internal/ipc"
 	"github.com/zfsn114514/ZF-voice/server/internal/livekit"
+	"github.com/zfsn114514/ZF-voice/server/internal/servicecontrol"
 )
 
 // runWithSupervisor runs the protected management API alongside an optional
@@ -28,11 +29,28 @@ func runWithSupervisor(
 	serviceMode string,
 	lkRun func(context.Context, *livekit.StatusTracker) error,
 ) error {
+	return runWithShutdown(ctx, cfg, version, serviceMode, lkRun, DefaultShutdownPolicy())
+}
+
+// runWithShutdown is the ordered-shutdown variant of runWithSupervisor. On
+// stop it closes the management API (including active IPC sessions) first,
+// then stops LiveKit, force-terminates the process tree if needed, and only
+// then returns. Any shutdown failure is returned instead of being masked.
+func runWithShutdown(
+	ctx context.Context,
+	cfg config.Config,
+	version string,
+	serviceMode string,
+	lkRun func(context.Context, *livekit.StatusTracker) error,
+	policy ShutdownPolicy,
+) error {
 	if serviceMode == "" {
 		serviceMode = "console"
 	}
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	apiCtx, apiCancel := context.WithCancel(ctx)
+	defer apiCancel()
+	lkCtx, lkCancel := context.WithCancel(ctx)
+	defer lkCancel()
 
 	var lkSource hoststatus.LiveKitStatusSource
 	var tracker *livekit.StatusTracker
@@ -51,66 +69,72 @@ func runWithSupervisor(
 			cfg.PublicURL,
 		),
 	})
+	phases := &phaseTracker{}
+	statusProvider := stoppingStatusProvider{base: agg, phase: phases.get}
 
-	apiErr := make(chan error, 1)
+	apiDone := make(chan error, 1)
+	apiFinished := make(chan struct{})
 	go func() {
-		apiErr <- host.Run(
-			runCtx, cfg, version,
+		defer close(apiFinished)
+		apiDone <- host.Run(
+			apiCtx, cfg, version,
 			host.WithServiceMode(serviceMode),
-			host.WithStatusProvider(agg),
+			host.WithStatusProvider(statusProvider),
 		)
 	}()
 
-	var lkDone chan struct{}
+	lkDone := make(chan struct{})
 	if lkRun != nil {
-		lkDone = make(chan struct{})
 		go func() {
 			defer close(lkDone)
-			err := lkRun(runCtx, tracker)
-			if err != nil && runCtx.Err() == nil {
+			err := lkRun(lkCtx, tracker)
+			if err != nil && lkCtx.Err() == nil {
 				tracker.MarkFailed(err)
 				slog.Error("LiveKit 监管已退出，管理 API 继续提供状态查询", "error", err.Error())
+				_ = servicecontrol.WriteEvent(servicecontrol.EventError, servicecontrol.EventLiveKitFailed,
+					servicecontrol.EventField{Key: "component", Value: "livekit"},
+					servicecontrol.SafeReasonField(err),
+				)
 			}
 		}()
+	} else {
+		close(lkDone)
 	}
 
-	waitDone := func(ch <-chan struct{}, timeout time.Duration) {
-		if ch == nil {
-			return
-		}
-		timer := time.NewTimer(timeout)
-		defer timer.Stop()
-		select {
-		case <-ch:
-		case <-timer.C:
-			slog.Warn("等待 LiveKit 监管退出超时")
-		}
+	stop := func() ShutdownReport {
+		return RunShutdown(context.Background(), ShutdownDeps{
+			CancelAPI:        apiCancel,
+			APIFinished:      apiFinished,
+			CancelLiveKit:    lkCancel,
+			LiveKitDone:      lkDone,
+			ForceStopLiveKit: activeLiveKitForceStop(),
+		}, policy, phases.set)
 	}
 
-	waitAPI := func() error {
-		timer := time.NewTimer(12 * time.Second)
-		defer timer.Stop()
-		select {
-		case err := <-apiErr:
-			return err
-		case <-timer.C:
-			return errors.New("host management API shutdown timed out")
-		}
-	}
-
+	var apiRunErr error
 	select {
 	case <-ctx.Done():
-		cancel()
-		_ = waitAPI()
-		waitDone(lkDone, 15*time.Second)
-		return nil
-	case err := <-apiErr:
-		cancel()
-		waitDone(lkDone, 15*time.Second)
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+		report := stop()
+		if report.Err() != nil {
+			_ = servicecontrol.WriteEvent(servicecontrol.EventWarning, servicecontrol.EventShutdownDegraded,
+				servicecontrol.EventField{Key: "stage", Value: summarizeReportErrors(report)},
+				servicecontrol.EventField{Key: "reason", Value: "shutdown-degraded"},
+			)
+			return report.Err()
 		}
-		return err
+		return nil
+	case apiRunErr = <-apiDone:
+		if errors.Is(apiRunErr, http.ErrServerClosed) {
+			apiRunErr = nil
+		}
+		report := stop()
+		if report.Err() != nil {
+			_ = servicecontrol.WriteEvent(servicecontrol.EventWarning, servicecontrol.EventShutdownDegraded,
+				servicecontrol.EventField{Key: "stage", Value: summarizeReportErrors(report)},
+				servicecontrol.EventField{Key: "reason", Value: "shutdown-degraded"},
+			)
+		}
+		return errors.Join(apiRunErr, report.Err())
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -15,6 +16,11 @@ import (
 )
 
 const serviceName = "ZFVoiceHost"
+
+// stopWaitHintMillis is the maximum time SCM should wait for an orderly stop
+// before it considers the service unresponsive. It must cover the bounded
+// shutdown budget of hostruntime (management API, then LiveKit termination).
+const stopWaitHintMillis = 45_000
 
 var ErrWindowsOnly = errors.New("Windows service management is available only on Windows")
 
@@ -28,7 +34,7 @@ type serviceHandler struct {
 }
 
 func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
-	changes <- svc.Status{State: svc.StartPending, WaitHint: 10_000}
+	changes <- svc.Status{State: svc.StartPending, WaitHint: stopWaitHintMillis}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -41,6 +47,10 @@ func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 		Accepts: svc.AcceptStop | svc.AcceptShutdown,
 	}
 	changes <- running
+	_ = WriteEvent(EventInfo, EventServiceStarted,
+		EventField{Key: "service", Value: serviceName},
+		EventField{Key: "stage", Value: "running"},
+	)
 
 	for {
 		select {
@@ -49,17 +59,36 @@ func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 			case svc.Interrogate:
 				changes <- running
 			case svc.Stop, svc.Shutdown:
-				changes <- svc.Status{State: svc.StopPending, WaitHint: 10_000}
+				changes <- svc.Status{State: svc.StopPending, WaitHint: stopWaitHintMillis}
 				cancel()
-				if err := <-done; err != nil {
+				err := <-done
+				if err != nil {
+					_ = WriteEvent(EventError, EventServiceFailed,
+						EventField{Key: "service", Value: serviceName},
+						EventField{Key: "stage", Value: "stop"},
+						SafeReasonField(err),
+					)
 					return true, 1
 				}
+				_ = WriteEvent(EventInfo, EventServiceStopped,
+					EventField{Key: "service", Value: serviceName},
+					EventField{Key: "stage", Value: "stopped"},
+				)
 				return true, 0
 			}
 		case err := <-done:
 			if err != nil {
+				_ = WriteEvent(EventError, EventServiceFailed,
+					EventField{Key: "service", Value: serviceName},
+					EventField{Key: "stage", Value: "run"},
+					SafeReasonField(err),
+				)
 				return true, 1
 			}
+			_ = WriteEvent(EventInfo, EventServiceStopped,
+				EventField{Key: "service", Value: serviceName},
+				EventField{Key: "stage", Value: "exited"},
+			)
 			return true, 0
 		}
 	}
@@ -69,7 +98,15 @@ func Run(name string, run func(context.Context) error) error {
 	if name == "" {
 		name = serviceName
 	}
-	return svc.Run(name, &serviceHandler{run: run})
+	err := svc.Run(name, &serviceHandler{run: run})
+	if err != nil {
+		_ = WriteEvent(EventError, EventServiceFailed,
+			EventField{Key: "service", Value: serviceName},
+			EventField{Key: "stage", Value: "svc-run"},
+			SafeReasonField(err),
+		)
+	}
+	return err
 }
 
 func Manage(action string, _ string) error {
@@ -98,13 +135,28 @@ func Manage(action string, _ string) error {
 		if err != nil {
 			return fmt.Errorf("安装 Windows 服务失败：%w", err)
 		}
-		recovery := []mgr.RecoveryAction{
-			{Type: mgr.ServiceRestart, Delay: 10 * time.Second},
-			{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
-			{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
-			{Type: mgr.NoAction},
+		policy, err := LoadRecoveryPolicyFromEnv()
+		if err != nil {
+			_ = service.Delete()
+			_ = service.Close()
+			return fmt.Errorf("读取 Windows 服务恢复策略失败：%w", err)
 		}
-		if err := service.SetRecoveryActions(recovery, 24*60*60); err != nil {
+		plan, err := policy.Plan()
+		if err != nil {
+			_ = service.Delete()
+			_ = service.Close()
+			return fmt.Errorf("生成 Windows 服务恢复策略失败：%w", err)
+		}
+		recovery := make([]mgr.RecoveryAction, 0, len(plan.Actions))
+		for _, action := range plan.Actions {
+			switch action.Type {
+			case ActionRestart:
+				recovery = append(recovery, mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: action.Delay})
+			default:
+				recovery = append(recovery, mgr.RecoveryAction{Type: mgr.NoAction})
+			}
+		}
+		if err := service.SetRecoveryActions(recovery, uint32(plan.ResetPeriod/time.Second)); err != nil {
 			_ = service.Delete()
 			_ = service.Close()
 			return fmt.Errorf("配置 Windows 服务恢复策略失败：%w", err)
@@ -114,7 +166,21 @@ func Manage(action string, _ string) error {
 			_ = service.Close()
 			return fmt.Errorf("配置非崩溃退出恢复策略失败：%w", err)
 		}
-		return service.Close()
+		if err := service.Close(); err != nil {
+			return err
+		}
+		// Best-effort event source registration: a missing event source only
+		// degrades diagnostics, it must not roll back a valid service install.
+		if sourceErr := InstallEventSource(); sourceErr != nil {
+			slog.Warn("注册 Windows 事件日志来源失败，服务仍已安装", "error", ErrorCategory(sourceErr))
+		} else {
+			fields := append([]EventField{
+				{Key: "service", Value: serviceName},
+				{Key: "stage", Value: "install"},
+			}, plan.Summary()...)
+			_ = WriteEvent(EventInfo, EventRecoveryConfigured, fields...)
+		}
+		return nil
 	case "uninstall":
 		service, err := manager.OpenService(serviceName)
 		if err != nil {
@@ -129,6 +195,9 @@ func Manage(action string, _ string) error {
 		}
 		if err := service.Delete(); err != nil {
 			return fmt.Errorf("卸载 Windows 服务失败：%w", err)
+		}
+		if err := RemoveEventSource(); err != nil {
+			slog.Warn("移除 Windows 事件日志来源失败", "error", ErrorCategory(err))
 		}
 		return nil
 	case "start", "stop", "restart", "status":

@@ -16,11 +16,13 @@
 - IPC 内建只读动作：`ping`、`host.info`（返回版本、平台、`service_mode`、协议版本、启动时间/运行时长，绝不返回密钥）、`host.status`（五维状态快照）与 `livekit.status`（仅进程与健康子树）；后两者要求管理员权限且不接受业务参数。管理动作须通过 `ipc.Server.RegisterAction` 注册并经握手授权与 `RequireAdmin` 检查。状态契约见 [ADR-0002](../docs/architecture/decisions/0002-host-livekit-status-api.md)。
 - 五维状态严格区分：管理 API 存活、LiveKit 子进程运行、LiveKit 健康就绪、控制平面注册、公网可达。进程运行不代表健康就绪；本地健康不代表公网可达或已注册。控制平面注册尚未接入，如实报告 `unconfigured`；公网可达默认 `unverified`，配置 `ZFVOICE_PUBLIC_URL` 后经 SSRF 安全 HTTPS/TCP 探测与 15 秒单飞缓存上报，且该探测不能证明 UDP 媒体端口可达。
 - 管理 API 与 LiveKit 监管故障解耦：LiveKit 安装、启动或监管失败时管理 API 仍存活并报告 `failed` 与脱敏错误；管理 IPC 绑定失败时立即取消 LiveKit，不留无人监管的孤儿进程。
-- 收到停止信号时同时优雅关闭 HTTP 与 IPC 服务、关闭全部活跃连接并释放管道名，支持立即停止后使用同一管道名重启。
+- 收到停止信号时按有序停机策略关闭：先停止管理 API 与 IPC 监听并释放管道名，再停止 LiveKit 子进程，最后在超时后按有上限的宽限期强制终止；总预算默认 40 秒（小于 SCM WaitHint 45 秒），停机失败返回非零状态而不掩盖为成功，并支持立即停止后使用同一管道名重启。
 - Windows Service 基础集成：安装、卸载、启动、停止、重启和状态查询。
 - Windows 服务默认配置为自动启动。
 - Windows Service 收到停止请求时，会取消服务上下文并等待 HTTP 服务优雅关闭。
-- Windows 服务异常退出恢复策略：依次延迟 10 秒、30 秒、60 秒重启，后续不再自动重启；手动停止不会触发恢复。
+- Windows 服务异常退出恢复策略：默认依次延迟 10 秒、30 秒、60 秒重启，后续不再自动重启；手动停止不会触发恢复。恢复策略可通过环境变量配置（仅 `service install` 生效），带最大值/次数上限，与 LiveKit 子进程监管预算相互独立，避免重启风暴。详见 [ADR-0005](../docs/architecture/decisions/0005-windows-service-runtime.md)。
+- Windows 应用事件日志（来源 `ZFVoiceHost`）：记录启动/停止/故障/恢复/LiveKit 生命周期事件，消息长度受限并严格脱敏（不写入密钥、Token 或私密 URL）；非 Windows 平台安全降级。
+- 防火墙最小权限规则清单仅用于审计与评审（`hostruntime.FirewallManifest`），不会调用 `netsh` 或修改系统防火墙；实际放行必须以目标 LiveKit 版本的工程验证和安装包回滚设计为准。
 - LiveKit v1.14.1 Windows AMD64 官方发行资产已固定版本与 SHA-256；安装器会先校验整个 ZIP，再安全提取指定可执行文件。
 - LiveKit 子进程管理器已实现：启动、状态查询、停止、日志输出和单备份日志轮转；Windows 使用 Job Object 管理进程树，关闭 Job 时自动清理其子进程。
 - LiveKit supervisor 已接入 Windows 主机服务：服务启动时检查固定版本，缺失时下载并校验官方发行包；读取或首次生成 DPAPI 保护的 API 凭据，写入受限目录中的配置文件，启动 LiveKit 并等待健康探测，异常退出后按上限执行指数退避重启。
@@ -89,8 +91,8 @@ ZFVOICE_PUBLIC_URL=https://voice.example.com:8443 go run ./cmd/zfvoice-server
 - LiveKit 安装、进程监管和健康探测已接入 Windows 主机服务生命周期；首次启动需要访问 GitHub 下载固定版本的 LiveKit。
 - Windows 已使用 Job Object 终止 LiveKit 进程树；尚未实现 LiveKit 应用层优雅关闭。若宿主环境不允许将子进程加入 Job Object，LiveKit 启动将失败，而不会降级为可能遗留进程的模式。
 - LiveKit v1.14.1 `GET /` 就绪探测（HTTP 200 表示节点就绪，非 200 视为未就绪）已接入 supervisor；服务启动和真实网络环境仍需在目标 Windows 主机验收。
-- LiveKit supervisor 在应用内最多执行 5 次指数退避重启；Windows 服务管理器另有 3 次递增延迟恢复，随后停止自动重启。两层策略仍需在真实 Windows 主机验收。
-- 尚未实现 Windows 事件日志、安装包提权界面和升级回滚。
+- LiveKit supervisor 在应用内最多执行 5 次指数退避重启；Windows 服务管理器另有可配置且有上限的递增延迟恢复（默认 3 次）。两层策略仍需在真实 Windows 主机验收；停机失败返回非零码是否触发 SCM 恢复、以及 40 秒停机预算与 45 秒 WaitHint 的配合也需真机核验。
+- 已实现 Windows 事件日志写入逻辑与脱敏（单元测试注入 sink 验证），真实 Windows Application 日志写入、安装包提权界面和升级回滚尚未在目标主机验收。
 - 服务管理命令需要管理员权限；目前没有图形化服务管理 UI。
 - 不要将本机监听地址改为公网或局域网地址。
 
@@ -98,7 +100,7 @@ ZFVOICE_PUBLIC_URL=https://voice.example.com:8443 go run ./cmd/zfvoice-server
 
 1. 在桌面端明确提权交互并接入五维状态面板，随后将 LiveKit 控制动作接入已认证的 IPC。
 2. 在真实 Windows 主机验证 DPAPI/ACL、IPC DACL 与 LocalSystem 服务联调、LiveKit 首次下载、端口放行和公网连通性。
-3. 完善并验收 Windows 服务恢复策略、事件日志、图形化安装器和升级回滚。
+3. 在真实 Windows 主机验收服务恢复策略、事件日志、防火墙最小权限规则应用、图形化安装器和升级回滚。
 4. 服务器注册、心跳和服务器级权限策略。
 5. CPU、内存、磁盘、带宽指标、配额和服主仪表盘接口。
 

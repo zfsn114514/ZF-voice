@@ -65,7 +65,15 @@ func main() {
 
 	run := func(ctx context.Context) error {
 		if servicecontrol.IsWindowsService() {
-			return hostruntime.Run(ctx, cfg, version)
+			err := hostruntime.Run(ctx, cfg, version)
+			if err != nil {
+				_ = servicecontrol.WriteEvent(servicecontrol.EventError, servicecontrol.EventServiceFailed,
+					servicecontrol.EventField{Key: "service", Value: "ZFVoiceHost"},
+					servicecontrol.EventField{Key: "stage", Value: "runtime"},
+					servicecontrol.SafeReasonField(err),
+				)
+			}
+			return err
 		}
 		return host.Run(ctx, cfg, version)
 	}
