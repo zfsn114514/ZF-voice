@@ -86,8 +86,9 @@ class ControlPlaneClient {
 
   Future<Result<T>> _execute<T>(
     ApiRequestSpec Function() buildSpec,
-    T Function(Object? raw) parse,
-  ) async {
+    T Function(Object? raw) parse, {
+    void Function(Map<String, String> headers)? onHeaders,
+  }) async {
     final ApiRequestSpec spec;
     try {
       spec = buildSpec();
@@ -161,6 +162,7 @@ class ControlPlaneClient {
       timeout: spec.timeout ?? defaultTimeout,
       parse: parse,
       onMeta: onMeta,
+      onHeaders: onHeaders,
     );
   }
 

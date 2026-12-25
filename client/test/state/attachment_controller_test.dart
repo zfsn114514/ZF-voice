@@ -28,6 +28,14 @@ Map<String, Object?> hostSessionBody(int totalBytes) {
   };
 }
 
+Map<String, Object?> deletableAttachment() {
+  final Map<String, Object?> attachment =
+      Map<String, Object?>.from(loadExampleJson('attachment'));
+  attachment['downloadUrl'] =
+      'https://voice.example.com/v1/host/attachments/$kAttachmentId';
+  return attachment;
+}
+
 void main() {
   group('AttachmentController', () {
     late Directory tempDir;
@@ -209,6 +217,134 @@ void main() {
       expect(controller.previewLength, 1024);
       expect(controller.previewPartial, isTrue);
       expect(controller.previewContentType, 'application/pdf');
+    });
+
+    test('删除附件：读取响应头删除令牌直连主机，并清理预览状态', () async {
+      const String deleteToken = 'eyJ0eXAiOiJkZWxldGUifQ.c2lnbmF0dXJl';
+      final List<ApiHttpRequest> workerRequests = <ApiHttpRequest>[];
+      final List<ApiHttpRequest> hostRequests = <ApiHttpRequest>[];
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (ApiHttpRequest request) {
+          hostRequests.add(request);
+          return jsonResponse(null, statusCode: 204);
+        },
+        onOpen: (ApiHttpRequest request) {
+          hostRequests.add(request);
+          return streamResponse(
+            statusCode: 200,
+            headers: <String, String>{'content-type': 'text/plain'},
+            chunks: <List<int>>[
+              <int>[104, 105],
+            ],
+          );
+        },
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            workerRequests.add(request);
+            return jsonResponse(
+              deletableAttachment(),
+              headers: const <String, String>{'x-attachment-delete-token': deleteToken},
+            );
+          },
+        ),
+        transport: hostTransport,
+      );
+
+      expect(await controller.preview(kAttachmentId), isTrue);
+      expect(controller.previewLength, 2);
+
+      final bool deleted = await controller.delete(kAttachmentId);
+
+      expect(deleted, isTrue);
+      expect(controller.lastDeletedAttachmentId, kAttachmentId);
+      expect(controller.previewLength, isNull);
+      expect(controller.previewContentType, isNull);
+      expect(controller.previewPartial, isFalse);
+      expect(controller.actionBusy, isFalse);
+      expect(controller.error, isNull);
+      expect(
+        workerRequests.map((ApiHttpRequest r) => '${r.method} ${r.uri.path}'),
+        everyElement('GET /v1/attachments/$kAttachmentId'),
+      );
+      final ApiHttpRequest deleteRequest =
+          hostRequests.lastWhere((ApiHttpRequest r) => r.method == 'DELETE');
+      expect(deleteRequest.uri.path, '/v1/host/attachments/$kAttachmentId');
+      expect(deleteRequest.headers[ContractHeaders.authorization], 'Bearer $deleteToken');
+      expect(deleteRequest.uri.queryParameters.containsKey('download_token'), isFalse);
+    });
+
+    test('无删除令牌响应头时返回 forbidden 且不访问主机', () async {
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(null, statusCode: 204),
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(deletableAttachment()),
+        ),
+        transport: hostTransport,
+      );
+
+      final bool ok = await controller.delete(kAttachmentId);
+
+      expect(ok, isFalse);
+      expect(controller.status, ViewStatus.error);
+      expect(controller.error?.code, ContractErrorCodes.forbidden);
+      expect(controller.errorText, contains('无权删除'));
+      expect(controller.actionBusy, isFalse);
+      expect(controller.lastDeletedAttachmentId, isNull);
+      expect(hostTransport.requests, isEmpty);
+    });
+
+    test('下载地址不符合主机数据面形状时删除如实报错且不访问主机', () async {
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(null, statusCode: 204),
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(
+            loadExampleJson('attachment'),
+            headers: const <String, String>{'x-attachment-delete-token': 'tok.sig'},
+          ),
+        ),
+        transport: hostTransport,
+      );
+
+      final bool ok = await controller.delete(kAttachmentId);
+
+      expect(ok, isFalse);
+      expect(controller.error?.code, ContractErrorCodes.forbidden);
+      expect(controller.errorText, contains('附件下载地址缺失或不符合主机数据面契约'));
+      expect(hostTransport.requests, isEmpty);
+    });
+
+    test('主机拒绝删除时如实返回错误', () async {
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(
+          <String, Object?>{
+            'error': <String, Object?>{'code': 'not_found', 'message': 'Attachment not found'},
+          },
+          statusCode: 404,
+        ),
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(
+            deletableAttachment(),
+            headers: const <String, String>{'x-attachment-delete-token': 'tok.sig'},
+          ),
+        ),
+        transport: hostTransport,
+      );
+
+      final bool ok = await controller.delete(kAttachmentId);
+
+      expect(ok, isFalse);
+      expect(controller.status, ViewStatus.error);
+      expect(controller.error?.code, ContractErrorCodes.notFound);
+      expect(controller.actionBusy, isFalse);
+      expect(controller.lastDeletedAttachmentId, isNull);
     });
   });
 

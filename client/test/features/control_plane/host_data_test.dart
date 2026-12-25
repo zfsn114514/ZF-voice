@@ -193,6 +193,43 @@ void main() {
       expect(deleteRequest.headers['Authorization'], 'Bearer $_sessionToken');
     });
 
+    test('deleteAttachment 显式删除令牌覆盖默认凭据，含空白令牌本地拒绝', () async {
+      final FakeTransport transport = FakeTransport(
+        onSend: (_) => jsonResponse(null, statusCode: 204),
+      );
+      final HostDataClient host = HostDataClient(
+        uploadUrl: _uploadUrl,
+        uploadToken: _uploadToken,
+        attachmentToken: () => _sessionToken,
+        transport: transport,
+      );
+      const String deleteToken = 'eyJ0eXAiOiJkZWxldGUifQ.c2lnbmF0dXJl';
+      expectSuccess(
+        await host.deleteAttachment(_attachmentId, deleteToken: deleteToken),
+        'deleteAttachment(deleteToken)',
+      );
+      final ApiHttpRequest request = transport.lastRequest;
+      expect(request.method, 'DELETE');
+      expect(request.uri.path, '/v1/host/attachments/$_attachmentId');
+      expect(request.headers['Authorization'], 'Bearer $deleteToken');
+      expect(request.uri.queryParameters.containsKey('download_token'), isFalse);
+
+      final int requestsBefore = transport.requests.length;
+      expectFailureCode(
+        await host.deleteAttachment(_attachmentId, deleteToken: 'bad token'),
+        ContractErrorCodes.validationError,
+      );
+      expectFailureCode(
+        await host.deleteAttachment(_attachmentId, deleteToken: 'bad\ntoken'),
+        ContractErrorCodes.validationError,
+      );
+      expectFailureCode(
+        await host.deleteAttachment(_attachmentId, deleteToken: 'a' * 4097),
+        ContractErrorCodes.validationError,
+      );
+      expect(transport.requests.length, requestsBefore, reason: '非法删除令牌不得发出请求');
+    });
+
     test('缺少附件令牌时下载/删除本地返回 unauthorized', () async {
       final FakeTransport transport = FakeTransport(onSend: (_) => jsonResponse(null));
       final HostDataClient host = HostDataClient(

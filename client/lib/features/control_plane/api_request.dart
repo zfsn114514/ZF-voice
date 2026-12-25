@@ -62,10 +62,14 @@ class ApiRequestSpec {
 
 /// 请求执行函数：延迟构建请求规格，使参数校验失败也能统一转换为
 /// `ResultFailure(validation_error)` 而非抛出异常。
+///
+/// [onHeaders] 可选：收到 HTTP 响应（任意状态码）时回调小写键响应头，
+/// 供需要读取非契约响应头（如 `X-Attachment-Delete-Token`）的端点使用。
 typedef ApiCaller = Future<Result<T>> Function<T>(
   ApiRequestSpec Function() buildSpec,
-  T Function(Object? raw) parse,
-);
+  T Function(Object? raw) parse, {
+  void Function(Map<String, String> headers)? onHeaders,
+});
 
 /// API 层本地参数校验失败（映射为 `validation_error`，不发送请求）。
 class ApiValidationException implements Exception {

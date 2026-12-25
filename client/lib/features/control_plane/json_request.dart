@@ -16,7 +16,8 @@ import 'package:zfvoice_client/features/control_plane/json.dart';
 /// - 传输异常 → `network_error` / `invalid_response`；
 /// - 非 2xx → 解析契约错误信封（`apiFailureFromEnvelope`）；
 /// - 2xx 但正文不是合法 UTF-8 JSON 或不符合模型 → `invalid_response`；
-/// - 204 等空正文以 `null` 传给 [parse]。
+/// - 204 等空正文以 `null` 传给 [parse]；
+/// - [onHeaders] 在收到响应后、判断状态码前调用（小写键响应头）。
 Future<Result<T>> sendJsonRequest<T>({
   required ApiTransport transport,
   required String method,
@@ -26,6 +27,7 @@ Future<Result<T>> sendJsonRequest<T>({
   required Duration timeout,
   required T Function(Object? raw) parse,
   void Function(ResponseMeta meta)? onMeta,
+  void Function(Map<String, String> headers)? onHeaders,
   int maxResponseBytes = defaultMaxJsonResponseBytes,
 }) async {
   final ApiHttpResponse response;
@@ -45,6 +47,7 @@ Future<Result<T>> sendJsonRequest<T>({
   }
 
   onMeta?.call(ResponseMeta.fromHeaders(response.headers));
+  onHeaders?.call(response.headers);
 
   if (response.statusCode < 200 || response.statusCode >= 300) {
     return ResultFailure<T>(

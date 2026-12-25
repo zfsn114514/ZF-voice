@@ -1153,4 +1153,120 @@ void main() {
       });
     });
   });
+
+  group('附件元数据与删除令牌响应头', () {
+    Future<ControlPlaneClient> loggedInClient(FakeTransport transport) async {
+      final ControlPlaneClient client = ControlPlaneClient(
+        baseUrl: Uri.parse('https://api.example.test'),
+        transport: transport,
+      );
+      await client.sessionStore.save(
+        AuthSession(
+          user: User.fromJson(loadExampleJson('user')),
+          session: Session.fromJson(loadExampleJson('session')),
+          sessionToken: _token,
+        ),
+      );
+      return client;
+    }
+
+    test('getAttachmentAccess 读取 X-Attachment-Delete-Token，getAttachment 仍只返回元数据', () async {
+      const String deleteToken = 'eyJ0eXAiOiJkZWxldGUifQ.c2lnbmF0dXJl';
+      final FakeTransport transport = FakeTransport(
+        onSend: (ApiHttpRequest request) => jsonResponse(
+          loadExampleJson('attachment'),
+          headers: const <String, String>{
+            'X-Attachment-Delete-Token': deleteToken,
+          },
+        ),
+      );
+      final ControlPlaneClient client = await loggedInClient(transport);
+
+      final Result<AttachmentAccess> access =
+          await client.attachments.getAttachmentAccess(_attachmentId);
+      expectSuccess(access, 'getAttachmentAccess');
+      final AttachmentAccess value = (access as ResultSuccess<AttachmentAccess>).value;
+      expect(value.attachment.attachmentId, _attachmentId);
+      expect(value.deleteToken, deleteToken);
+      expect(value.canDelete, isTrue);
+      expect(transport.lastRequest.method, 'GET');
+      expect(transport.lastRequest.uri.path, '/v1/attachments/$_attachmentId');
+
+      // 旧接口保持一致：只返回契约内的 Attachment，不泄漏响应头令牌。
+      final Result<Attachment> plain = await client.attachments.getAttachment(_attachmentId);
+      expectSuccess(plain, 'getAttachment');
+      expect((plain as ResultSuccess<Attachment>).value.attachmentId, _attachmentId);
+    });
+
+    test('普通成员（无删除令牌响应头）或畸形响应头时 deleteToken 为 null', () async {
+      final List<Map<String, String>> headerCases = <Map<String, String>>[
+        <String, String>{},
+        <String, String>{'x-attachment-delete-token': ''},
+        <String, String>{'x-attachment-delete-token': '   '},
+        <String, String>{'x-attachment-delete-token': 'bad token with space'},
+        <String, String>{'x-attachment-delete-token': 'bad\u0000token'},
+        <String, String>{'x-attachment-delete-token': 'a' * 4097},
+      ];
+      for (final Map<String, String> headers in headerCases) {
+        final FakeTransport transport = FakeTransport(
+          onSend: (_) => jsonResponse(loadExampleJson('attachment'), headers: headers),
+        );
+        final ControlPlaneClient client = await loggedInClient(transport);
+        final Result<AttachmentAccess> access =
+            await client.attachments.getAttachmentAccess(_attachmentId);
+        expectSuccess(access, 'getAttachmentAccess($headers)');
+        final AttachmentAccess value = (access as ResultSuccess<AttachmentAccess>).value;
+        expect(value.deleteToken, isNull, reason: '$headers 应按无删除权限处理');
+        expect(value.canDelete, isFalse);
+      }
+    });
+
+    test('parseAttachmentDeleteToken 头部名大小写不敏感并去除首尾空白', () {
+      expect(
+        parseAttachmentDeleteToken(
+          const <String, String>{'X-ATTACHMENT-DELETE-TOKEN': '  abc.def  '},
+        ),
+        'abc.def',
+      );
+      expect(
+        parseAttachmentDeleteToken(const <String, String>{'Authorization': 'Bearer x'}),
+        isNull,
+      );
+      expect(
+        parseAttachmentDeleteToken(<String, String>{
+          'X-Attachment-Delete-Token': 'a' * 4096,
+        }),
+        isNotNull,
+      );
+      expect(
+        parseAttachmentDeleteToken(<String, String>{
+          'X-Attachment-Delete-Token': 'a' * 4097,
+        }),
+        isNull,
+      );
+      expect(
+        parseAttachmentDeleteToken(
+          const <String, String>{'X-Attachment-Delete-Token': 'a\tb'},
+        ),
+        isNull,
+      );
+    });
+
+    test('失败响应不产生 AttachmentAccess（即使带删除令牌头）', () async {
+      final FakeTransport transport = FakeTransport(
+        onSend: (_) => jsonResponse(
+          <String, Object?>{
+            'error': <String, Object?>{'code': 'not_found', 'message': '附件不存在'},
+          },
+          statusCode: 404,
+          headers: const <String, String>{'X-Attachment-Delete-Token': 'should-be-ignored'},
+        ),
+      );
+      final ControlPlaneClient client = await loggedInClient(transport);
+      expectFailureCode(
+        await client.attachments.getAttachmentAccess(_attachmentId),
+        ContractErrorCodes.notFound,
+      );
+    });
+  });
 }

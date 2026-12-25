@@ -2,7 +2,8 @@
 ///
 /// 附件正文直连服主主机 HTTPS，不经 Worker/KV/Tunnel 中转：
 /// - 上传相关端点使用控制平面签发的短期 `uploadToken`（`Authorization: Bearer`）；
-/// - 下载/删除使用会话令牌或下载令牌（由 [attachmentToken] 提供）；
+/// - 下载/删除使用短期令牌：[attachmentToken] 作为默认凭据（如会话令牌），
+///   删除时可用 `deleteToken` 显式覆盖为 Worker 下发的删除令牌；
 /// - 分块上传携带 `X-Chunk-Sha256`，创建会话与完成上传携带 `Idempotency-Key`；
 /// - 下载支持单个 `Range: bytes=start-end`，返回流式响应避免整文件入内存。
 library;
@@ -361,16 +362,41 @@ class HostDataClient {
   }
 
   /// `DELETE /v1/host/attachments/{attachmentId}`：删除附件并释放配额（上传者或管理员）。
-  Future<Result<void>> deleteAttachment(String attachmentId) {
+  ///
+  /// [deleteToken] 为 Worker 通过 `X-Attachment-Delete-Token` 下发的短期删除令牌；
+  /// 提供时以 `Authorization: Bearer` 提交并覆盖 [attachmentToken]。主机数据面
+  /// 只接受删除令牌（不接收 `?download_token=` 查询参数，下载令牌也不能用于删除）。
+  Future<Result<void>> deleteAttachment(
+    String attachmentId, {
+    String? deleteToken,
+  }) {
     if (!isUuidV7(attachmentId)) {
       return _invalid<void>('attachmentId 必须是 UUIDv7');
+    }
+    final String token = deleteToken ?? _attachmentToken?.call() ?? '';
+    if (token.isNotEmpty && !_isValidBearerToken(token)) {
+      return _invalid<void>('附件删除令牌格式非法');
     }
     return _sendJson<void>(
       method: 'DELETE',
       path: '/v1/host/attachments/$attachmentId',
-      bearer: _attachmentToken?.call() ?? '',
+      bearer: token,
       parse: (Object? _) {},
     );
+  }
+
+  /// Bearer 令牌必须是单个可放进 HTTP 头的可见 ASCII 字符串（不含空白/控制字符）。
+  static bool _isValidBearerToken(String token) {
+    if (token.isEmpty || token.length > 4096) {
+      return false;
+    }
+    for (int i = 0; i < token.length; i += 1) {
+      final int code = token.codeUnitAt(i);
+      if (code <= 0x20 || code >= 0x7f) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<Result<T>> _sendJson<T>({

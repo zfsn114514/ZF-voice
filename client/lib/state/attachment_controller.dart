@@ -1,7 +1,9 @@
-/// 附件上传/下载控制器。
+/// 附件上传/下载/删除控制器。
 ///
 /// 上传链路：`AttachmentsApi.authorizeUpload` → `HostDataClient.fromAuthorization`
 /// → `AttachmentUploader.upload`（流式分块，不把整文件读入内存）。
+/// 下载/删除链路：`AttachmentsApi.getAttachmentAccess`（读取元数据、下载令牌
+/// 与 `X-Attachment-Delete-Token`）→ `HostDataClient` 直连服主主机。
 library;
 
 import 'dart:io';
@@ -126,6 +128,11 @@ class AttachmentController extends AsyncController {
   int? get previewLength => _previewLength;
   String? get previewContentType => _previewContentType;
   bool get previewPartial => _previewPartial;
+
+  String? _lastDeletedAttachmentId;
+
+  /// 最近一次成功删除的附件 ID。
+  String? get lastDeletedAttachmentId => _lastDeletedAttachmentId;
 
   /// 上传本地文件；成功返回附件 ID，失败返回 null（错误写入状态）。
   ///
@@ -302,6 +309,85 @@ class AttachmentController extends AsyncController {
       _previewPartial = response.isPartial;
       endAction();
       return true;
+    } finally {
+      host.close();
+    }
+  }
+
+  /// 删除附件：控制平面元数据响应头 `X-Attachment-Delete-Token` 给出短期删除
+  /// 令牌（仅上传者或服务器 `owner`/`admin`），再以 `Authorization: Bearer`
+  /// 直连主机数据面 `DELETE /v1/host/attachments/{attachmentId}`。
+  ///
+  /// 成功返回 true 并清空本地预览状态；无删除令牌（非上传者/非管理员）、
+  /// 响应头畸形或主机拒绝时如实失败，不伪造成功。
+  Future<bool> delete(String attachmentId) async {
+    beginAction();
+    final Result<AttachmentAccess> meta =
+        await session.client.attachments.getAttachmentAccess(attachmentId);
+    final AttachmentAccess? access = meta.valueOrNull;
+    if (access == null) {
+      applyActionFailure((meta as ResultFailure<AttachmentAccess>).error);
+      return false;
+    }
+    final String? downloadUrl = access.attachment.downloadUrl;
+    final String? hostUploadsUrl =
+        downloadUrl == null ? null : deriveHostUploadsUrl(downloadUrl, attachmentId);
+    if (hostUploadsUrl == null) {
+      applyActionFailure(
+        const ApiFailure(
+          code: ContractErrorCodes.forbidden,
+          message: '附件下载地址缺失或不符合主机数据面契约',
+        ),
+      );
+      return false;
+    }
+    final String? deleteToken = access.deleteToken;
+    if (deleteToken == null) {
+      applyActionFailure(
+        const ApiFailure(
+          code: ContractErrorCodes.forbidden,
+          message: '当前账号无权删除该附件（仅上传者或服务器管理员可删除）',
+        ),
+      );
+      return false;
+    }
+
+    HostDataClient? host;
+    try {
+      host = HostDataClient(
+        uploadUrl: hostUploadsUrl,
+        // 仅使用删除端点；上传端点不会由此客户端调用。
+        uploadToken: '',
+        attachmentToken: () => session.session?.sessionToken,
+        transport: _transport,
+      );
+    } on ArgumentError {
+      applyActionFailure(
+        const ApiFailure(
+          code: ContractErrorCodes.invalidResponse,
+          message: '附件下载地址不是合法的 https 主机数据面地址',
+        ),
+      );
+      return false;
+    }
+
+    try {
+      final Result<void> result =
+          await host.deleteAttachment(attachmentId, deleteToken: deleteToken);
+      return result.when(
+        success: (_) {
+          _lastDeletedAttachmentId = attachmentId;
+          _previewLength = null;
+          _previewContentType = null;
+          _previewPartial = false;
+          endAction();
+          return true;
+        },
+        failure: (AppError error) {
+          applyActionFailure(error);
+          return false;
+        },
+      );
     } finally {
       host.close();
     }

@@ -66,6 +66,12 @@ abstract final class ContractHeaders {
 
   /// 附件单 Range 下载头（`GET /v1/host/attachments/{attachmentId}`）。
   static const String range = 'Range';
+
+  /// 控制平面在 `GET /v1/attachments/{attachmentId}` 响应中下发的短期删除令牌，
+  /// 仅上传者或服务器管理员（owner/admin）会收到；通过 `Authorization: Bearer`
+  /// 提交给主机数据面的 `DELETE /v1/host/attachments/{attachmentId}`。
+  /// 该头由本仓库 Worker 与主机约定（冻结契约未规定令牌线格式）。
+  static const String attachmentDeleteToken = 'X-Attachment-Delete-Token';
 }
 
 /// 规范错误码（docs/contracts/error-codes.json，23 个）。
