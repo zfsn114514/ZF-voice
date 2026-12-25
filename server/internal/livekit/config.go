@@ -66,8 +66,11 @@ func (c ServerConfig) Render() ([]byte, error) {
 	if c.UDPPortRangeStart == 0 || c.UDPPortRangeEnd < c.UDPPortRangeStart {
 		return nil, errors.New("invalid LiveKit UDP port range")
 	}
-	if c.TCPFallbackPort == 0 {
-		return nil, errors.New("LiveKit TCP fallback port must be non-zero")
+	if c.TCPFallbackPort == 0 || c.TCPFallbackPort == 7880 {
+		return nil, errors.New("LiveKit TCP fallback port must be non-zero and distinct from the API port")
+	}
+	if c.TCPFallbackPort >= c.UDPPortRangeStart && c.TCPFallbackPort <= c.UDPPortRangeEnd {
+		return nil, errors.New("LiveKit TCP fallback port must not overlap the UDP media range")
 	}
 
 	var b strings.Builder
