@@ -73,9 +73,9 @@ This document tracks legacy behavior that must be inspected and preserved. A fea
 ## 6. Admin and operations
 
 - [ ] Existing admin pages and controls.
-- [ ] User and invitation management.
-- [ ] Server/channel settings.
-- [ ] Audit events.
+- [x] User and invitation management — legacy admin API routes inspected; see Section 20.
+- [x] Server/channel settings — legacy Worker admin routes inspected; server-scoped redesign still required.
+- [x] Audit events — legacy audit writer and read endpoint inspected; see Section 20.
 - [ ] File service deployment and authentication.
 - [ ] Existing LiveKit scripts and configuration.
 - [ ] Existing Worker/D1/KV bindings and migrations.
@@ -358,3 +358,29 @@ Source: `tools/voice-files/server.mjs`.
 - [x] The download route requires the shared secret, supports a single HTTP byte range, and streams the file from disk. It returns generic `application/octet-stream` content and does not provide a metadata-backed content disposition policy.
 - [x] The inspected service has no delete route, metadata database, retention policy, orphan cleanup, or storage accounting.
 - [ ] The new Go file service must implement authenticated metadata-backed upload sessions, collision-safe IDs, bounded streaming, resumable chunks, finalization/integrity checks, range downloads, deletion, expiry cleanup, quota accounting, and structured operational logs.
+
+
+## 20. Account lifecycle and legacy administration API — deeper audit
+
+Source: `src/voice-auth.js` (including `adminContext`, registration/login, profile/password, attachment routes, and `/api/voice/admin/*`).
+
+### Legacy admin surface
+
+- [x] The legacy admin API exposes global system settings, audit-log listing, invitation creation/list/use-history/deletion, user listing, user role/status/password changes, user deletion, channel/server management, and moderation actions across the voice modules.
+- [x] Admin access is granted either by the site's existing `X-Admin-Token` or by a ZFVoice account whose global role is `admin`. This is a platform-wide legacy model, not the new server-scoped ownership model.
+- [x] The audit endpoint returns the latest 100 events, and the audit writer records actor, action, target, JSON detail, timestamp, and client IP.
+- [x] The user update route can change global role/status or reset a password. Password reset and account disable/ban delete the user's active sessions.
+- [x] The legacy user deletion route removes sessions, invite-use records, and the user row. In the inspected handler it does not explicitly remove linked `voice_identities` or `voice_sfu_sessions` records; verify schema constraints and implement deliberate identity/session cleanup in the new account-deletion workflow.
+- [x] The legacy user deletion route attempts to delete only `voice/avatars/<user-id>.webp`, while avatar upload accepts and stores `.jpg`, `.png`, or `.webp`. This can leave JPG/PNG avatar objects orphaned. The new implementation should delete the exact stored object key from the user's metadata.
+- [x] The password-change route verifies the old password, validates and hashes the new password, preserves the current session, and deletes other sessions.
+- [x] The account registration path consumes invite codes atomically, but user creation, avatar storage, and invite-use recording are not wrapped in one database transaction. The new account-creation flow must define rollback/compensation behavior for partial failures.
+- [x] The ordinary attachment upload/download handlers check that a session exists and verify channel access. The legacy `currentUser` helper itself does not filter account status; route handlers must consistently require an active account. The new Go/control-plane middleware should centralize this check instead of relying on every handler to remember it.
+- [ ] Review the actual legacy admin HTML/JS screens and map every visible control to these endpoints; backend API inspection alone does not complete the admin UI inventory.
+
+### New-project account and operations requirements
+
+- [ ] Define platform-operator privileges separately from server owner/admin/member roles.
+- [ ] Define account deletion, provider-identity unlinking, avatar cleanup, session revocation, chat/file ownership handling, and audit retention.
+- [ ] Make account creation and identity linking transaction-safe or implement tested compensating actions.
+- [ ] Ensure disabled/banned accounts are rejected consistently by all API, WebSocket ticket, file, and media-token paths.
+- [ ] Add tests for role demotion, account disable/ban, deletion with each avatar format, linked-provider cleanup, orphaned SFU sessions, and partial registration failure.
