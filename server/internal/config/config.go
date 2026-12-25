@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -17,7 +18,7 @@ type Config struct {
 // Load returns the configured local API address. The host service API is
 // loopback-only until authenticated IPC and its privilege boundary are designed.
 func Load() (Config, error) {
-	addr := strings.TrimSpace(getenv("ZFVOICE_LISTEN_ADDR"))
+	addr := strings.TrimSpace(os.Getenv("ZFVOICE_LISTEN_ADDR"))
 	if addr == "" {
 		addr = defaultListenAddr
 	}
@@ -25,18 +26,6 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	return Config{ListenAddr: addr}, nil
-}
-
-var getenv = func(key string) string {
-	return lookupEnv(key)
-}
-
-var lookupEnv = func(key string) string {
-	return envLookup(key)
-}
-
-var envLookup = func(key string) string {
-	return ""
 }
 
 // ValidateListenAddr rejects non-loopback binds to prevent accidental exposure
