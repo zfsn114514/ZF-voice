@@ -11,7 +11,9 @@ type RestartPolicy struct {
 	MaxRestarts int
 	BaseDelay   time.Duration
 	MaxDelay    time.Duration
-	StableAfter time.Duration
+	StableAfter     time.Duration
+	StartupTimeout time.Duration
+	Probe           *HealthProbe
 }
 
 // DefaultRestartPolicy allows five retries with capped exponential backoff.
@@ -20,7 +22,8 @@ func DefaultRestartPolicy() RestartPolicy {
 		MaxRestarts: 5,
 		BaseDelay:   2 * time.Second,
 		MaxDelay:    1 * time.Minute,
-		StableAfter: 5 * time.Minute,
+		StableAfter:     5 * time.Minute,
+		StartupTimeout: 60 * time.Second,
 	}
 }
 
@@ -43,6 +46,9 @@ func Supervise(ctx context.Context, process *ProcessManager, policy RestartPolic
 	if policy.StableAfter <= 0 {
 		policy.StableAfter = 5 * time.Minute
 	}
+	if policy.StartupTimeout <= 0 {
+		policy.StartupTimeout = 60 * time.Second
+	}
 
 	restarts := 0
 	for {
@@ -54,7 +60,19 @@ func Supervise(ctx context.Context, process *ProcessManager, policy RestartPolic
 			return err
 		}
 		started := time.Now()
-		exitErr := process.Wait(ctx)
+		var exitErr error
+		if policy.Probe != nil {
+			readyCtx, cancel := context.WithTimeout(ctx, policy.StartupTimeout)
+			exitErr = policy.Probe.WaitReady(readyCtx, time.Second)
+			cancel()
+			if exitErr != nil && ctx.Err() == nil {
+				_ = process.Stop(10 * time.Second)
+			} else if exitErr == nil {
+				exitErr = process.Wait(ctx)
+			}
+		} else {
+			exitErr = process.Wait(ctx)
+		}
 		if ctx.Err() != nil {
 			_ = process.Stop(10 * time.Second)
 			return nil
