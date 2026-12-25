@@ -95,6 +95,7 @@ ZFVOICE_PUBLIC_URL=https://voice.example.com:8443 go run ./cmd/zfvoice-server
 
 - 数据面仅在以上配置全部有效时启动；配置/证书/存储/RootDir 任一步失败时主机在绑定任何监听前退出，不会半启动。
 - 上传令牌由 Worker 签发（900 秒 TTL，HMAC-SHA256），主机校验 `typ/serverId/iat/exp/maxBytes/chunkSize` 与常量时间签名；附件下载/删除每次经注入的 `hostdata.AttachmentPolicy` 重新鉴权，**当前未接入下载凭据策略时默认 fail closed 返回 403**（v1 契约未定义可由主机本地验签的 download token，属已记录缺口）。
+- 数据面运行期间每 10 分钟自动清理过期上传会话的临时分块与暂存文件并释放配额（`CleanupExpired`，过期状态元数据保留为 `expired`）。
 - 状态码与错误信封遵循冻结契约（23 个错误码、`X-Protocol-Version`、`X-Request-Id`、`Cache-Control: no-store`）；创建/完成幂等缓存当前为进程内（重启后同一 `Idempotency-Key` 会新建会话）。
 - 尚未实现：上传/下载带宽限制、二进制签名校验、真实 5 GB 与真实网络断点续传端到端验收、孤儿对象对账、多段 Range（当前拒绝）。详见 [ADR-0006](../docs/architecture/decisions/0006-host-file-transfer.md) 与 [ADR-0007](../docs/architecture/decisions/0007-host-controlplane-registration.md)。
 

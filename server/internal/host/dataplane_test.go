@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
+	"github.com/zfsn114514/ZF-voice/server/internal/filetransfer"
 )
 
 const testServerID = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
@@ -149,6 +152,77 @@ func TestRunServesHTTPSDataPlaneAndStops(t *testing.T) {
 	if c, err := net.DialTimeout("tcp", cfg.DataListenAddr, 300*time.Millisecond); err == nil {
 		_ = c.Close()
 		t.Fatal("data-plane listener still accepting connections after Run returned")
+	}
+}
+
+func TestRunCleansUpExpiredUploadSessions(t *testing.T) {
+	cfg := dataPlaneConfig(t)
+
+	// Persist an upload session that is already expired relative to the real
+	// clock used by host.Run, so the periodic cleanup goroutine must reclaim it.
+	past := time.Now().Add(-48 * time.Hour)
+	seedEngine, err := filetransfer.NewEngine(filetransfer.Config{
+		RootDir: cfg.DataRootDir,
+		Clock:   func() time.Time { return past },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := int64(10)
+	session, err := seedEngine.CreateSession(context.Background(), filetransfer.CreateRequest{
+		ServerID:   testServerID,
+		ChannelID:  "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c",
+		UploaderID: "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0d",
+		Filename:   "notes.txt",
+		MimeType:   "text/plain",
+		TotalBytes: &total,
+		TTL:        time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("seed upload session: %v", err)
+	}
+	payload := "0123456789"
+	chunkSum := sha256.Sum256([]byte(payload))
+	if _, err := seedEngine.WriteChunk(
+		context.Background(),
+		session.UploadSessionID,
+		0,
+		hex.EncodeToString(chunkSum[:]),
+		strings.NewReader(payload),
+	); err != nil {
+		t.Fatalf("seed upload chunk: %v", err)
+	}
+	chunkDir := filepath.Join(cfg.DataRootDir, "uploads", session.UploadSessionID, "chunks")
+	if _, err := os.Stat(chunkDir); err != nil {
+		t.Fatalf("seeded chunk directory missing: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, cfg, "test", WithDataPlaneCleanupInterval(10*time.Millisecond))
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(chunkDir); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("expired upload session chunks were not cleaned up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("host did not stop after context cancellation")
 	}
 }
 

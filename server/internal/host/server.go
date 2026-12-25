@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"github.com/zfsn114514/ZF-voice/server/internal/mgmtapi"
 )
 
+const defaultDataPlaneCleanupInterval = 10 * time.Minute
+
 // Options configures non-security host lifecycle labels and status reporting.
 type Options struct {
 	ServiceMode    string
@@ -29,9 +32,23 @@ type Options struct {
 	// DataPlaneServerID is the enrolled server UUIDv7 bound to upload tokens.
 	// When empty the data plane falls back to cfg.ControlPlaneServerID.
 	DataPlaneServerID string
+	// DataPlaneCleanupInterval overrides how often expired upload sessions and
+	// their temporary chunks are swept while the data plane is running. Zero
+	// uses 10 minutes.
+	DataPlaneCleanupInterval time.Duration
 }
 
 type Option func(*Options)
+
+// WithDataPlaneCleanupInterval overrides the expired upload-session cleanup
+// cadence (must be positive; zero keeps the default).
+func WithDataPlaneCleanupInterval(interval time.Duration) Option {
+	return func(o *Options) {
+		if interval > 0 {
+			o.DataPlaneCleanupInterval = interval
+		}
+	}
+}
 
 // WithAttachmentPolicy injects the download/delete authorization policy used
 // by the optional HTTPS host data plane. It never affects the management IPC
@@ -95,6 +112,7 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 	// invalid storage root, token secret or TLS keypair never leaves a
 	// half-started host behind.
 	var dataHandler http.Handler
+	var dataEngine *filetransfer.Engine
 	var dataTLSConfig *tls.Config
 	if cfg.DataListenAddr != "" {
 		if err := cfg.ValidateDataPlane(); err != nil {
@@ -125,6 +143,7 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 			return fmt.Errorf("load host data plane TLS keypair: %w", err)
 		}
 		dataHandler = handler
+		dataEngine = engine
 		dataTLSConfig = &tls.Config{
 			Certificates: []tls.Certificate{cert},
 			MinVersion:   tls.VersionTLS12,
@@ -202,6 +221,41 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 		go func() { errCh <- dataSrv.Serve(dataLn) }()
 	}
 
+	// Periodically reclaim expired upload sessions and their temporary chunks
+	// so abandoned multi-gigabyte uploads do not hold disk space forever.
+	// Expiry semantics themselves are covered by filetransfer tests.
+	cleanupDone := make(chan struct{})
+	if dataEngine != nil {
+		interval := o.DataPlaneCleanupInterval
+		if interval <= 0 {
+			interval = defaultDataPlaneCleanupInterval
+		}
+		go func() {
+			defer close(cleanupDone)
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case <-ticker.C:
+					cleaned, err := dataEngine.CleanupExpired(runCtx)
+					if err != nil {
+						if runCtx.Err() == nil {
+							slog.Warn("主机数据面过期上传会话清理失败", "error", err.Error())
+						}
+						continue
+					}
+					if cleaned > 0 {
+						slog.Info("主机数据面已清理过期上传会话", "count", cleaned)
+					}
+				}
+			}
+		}()
+	} else {
+		close(cleanupDone)
+	}
+
 	var runErr error
 	stoppedEarly := false
 	select {
@@ -230,6 +284,13 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 	_ = httpSrv.Close()
 	if dataSrv != nil {
 		_ = dataSrv.Close()
+	}
+	select {
+	case <-cleanupDone:
+	case <-time.After(8 * time.Second):
+		if runErr == nil {
+			runErr = errors.New("host shutdown timed out")
+		}
 	}
 
 	remaining := serving

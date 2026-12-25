@@ -180,7 +180,7 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 当前进展（引擎层已完成）：`server/internal/filetransfer` 实现可注入根目录/时钟/权限配额回调/MIME 校验器的核心引擎，支持 0..5,000,000,000 字节、分块 1..16 MiB（默认 8 MiB）、块索引 0..596、重复块幂等/冲突、乱序块、重开续传、32 KiB 固定缓冲流式落盘与全文件 SHA-256、原子提交/回滚、配额预留与释放、过期清理、权威文件名/MIME 白名单。设计见 [ADR-0006](architecture/decisions/0006-host-file-transfer.md)。
   - 本地验证：`gofmt -l internal/filetransfer` 为空；`go vet ./internal/filetransfer` 通过；`go test -count=1 ./internal/filetransfer` 通过（约 5 s）；全量 `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` 12 包通过。
   - 已实现（HTTP 数据面）：`server/internal/hostdata` 提供 5 个契约端点（创建上传会话、查询会话、写入分块、完成、中止），`server/internal/host` 在配置 `ZFVOICE_DATA_LISTEN_ADDR` 时启动独立 HTTPS（TLS 1.2+）`/v1/host/*` 监听；校验 Worker HMAC-SHA256 upload token（typ/serverId/exp/iat/maxBytes/chunkSize，常量时间比较，serverId 不匹配返回 403，缺密钥 503 fail closed）、23 错误码统一信封、`X-Protocol-Version`/`X-Request-Id`/`Cache-Control: no-store`、405 `Allow`、JSON 未知字段拒绝、创建/完成幂等缓存与分块流式写入；健康监听仍仅回环且不暴露任何数据面路由。
-  - 剩余：上传/下载带宽限制、二进制签名校验、真实 5 GB 与真实网络断点续传端到端验收、Worker 上传授权与客户端上传器联调、客户端下载授权凭据（契约未定义可由主机独立验证的 download token，当前下载/删除依赖注入的 `hostdata.AttachmentPolicy`，默认 fail closed 403）、跨重启创建幂等的持久化、孤儿上传会话对账清理。
+  - 剩余：上传/下载带宽限制、二进制文件签名校验、真实 5 GB 与真实网络断点续传端到端验收、Worker 上传授权与客户端上传器联调、客户端下载授权凭据（契约未定义可由主机独立验证的 download token，当前下载/删除依赖注入的 `hostdata.AttachmentPolicy`，默认 fail closed 403）、跨重启创建幂等的持久化、启动时全盘临时文件/孤儿对象对账（运行期已每 10 分钟清理过期上传会话临时分块并释放配额）。
   - 历史备注（旧版 8 MiB 上限被本任务 5 GB 取代）：见 `MIGRATION_AUDIT.md §10.2/§12`。
 
 - [~] **E-03 附件下载、预览与删除**

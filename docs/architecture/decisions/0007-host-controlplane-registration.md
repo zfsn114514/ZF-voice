@@ -3,7 +3,7 @@
 - 状态：已接受（客户端包与主机运行时接线已实现；真实 Cloudflare Workers/D1 环境联调待验收）
 - 关联任务：C-01（服务器注册与服主管理）、B-03/B-04（控制平面端点）
 - 前置决策：[ADR-0001](0001-local-management-ipc.md)、[ADR-0002](0002-host-livekit-status-api.md)、[ADR-0003](0003-api-contract.md)
-- 实现位置：`server/internal/controlplane/`、`server/internal/hostruntime/{registration.go,credentials_windows.go,credentials_other.go}`、`server/internal/secretstore/`、`server/internal/config/`
+- 实现位置：`server/internal/controlplane/`、`server/internal/hostruntime/{registration.go,credentials_windows.go,credentials_other.go}`、`server/internal/secretstore/`、`server/internal/config/`、`server/internal/host/`、`server/internal/hostdata/`、`server/internal/filetransfer/`
 
 ## 背景
 
@@ -34,6 +34,14 @@
 ### 3. Host Token 滑动续期（控制平面侧配套）
 
 Worker 注册时签发的 `hostToken` 初始有效期为 1 小时（`hostTokenExpiresAt`）。每次成功心跳在写入心跳的同一 `db.batch` 中把当前活跃令牌的 `expires_at` 顺延至 `now + 1h`（滑动续期，不重新签发或返回原始令牌）。主机持续心跳即可长期在线；离线超过 TTL 后令牌真实过期，需服主调用 `POST /v1/servers/{serverId}/rotate-host-token` 后更新主机凭据。
+
+### 4. 与主机数据面（`/v1/host/*`）的联动
+
+- `host.Run` 在 `ZFVOICE_DATA_LISTEN_ADDR` 非空时启动独立 HTTPS 数据面（TLS 1.2+，`server/internal/hostdata` + `filetransfer`，设计见 [ADR-0006](0006-host-file-transfer.md)）。启动前依次校验数据面配置（`Config.ValidateDataPlane`，与控制平面设置分离校验）、创建引擎、构造 handler 并加载 TLS 密钥对；任一步失败都在绑定任何监听前返回错误，不产生半启动状态。
+- 数据面需要绑定 `serverId` 以校验 Worker 签发的上传令牌：优先使用显式 `ZFVOICE_SERVER_ID`，否则在服务模式下从已持久化的注册凭据（DPAPI `host-credentials`）读取；两者都没有时 `host.Run` 拒绝启动数据面并给出明确错误（不会以空 `serverId` 放行令牌）。
+- 数据面使用独立的 `http.Server`（`ReadHeaderTimeout 10s`、`IdleTimeout 60s`，不设短读写总超时以允许大文件慢速传输），随 `host.Run` 上下文有序关闭并在宽限期后强制 `Close`，健康监听仍只提供 `/healthz`、`/readyz`。
+- 数据面运行期间默认每 10 分钟（`host.WithDataPlaneCleanupInterval` 可覆盖）调用 `Engine.CleanupExpired` 清理过期上传会话的临时分块与暂存文件并释放配额；过期状态元数据保留以便查询返回 `expired`，清理协程随 `host.Run` 上下文退出后才返回。
+- 附件下载/删除每次经注入的 `hostdata.AttachmentPolicy` 重新鉴权；默认 `nil` 策略 fail closed 返回 403（v1 契约未定义可本地验签的 download token）。
 
 ## 验证证据
 
