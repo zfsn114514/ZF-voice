@@ -79,6 +79,9 @@ func (i Installer) Install(ctx context.Context, root string, release Release) (s
 	if resp.Request != nil && resp.Request.URL.Scheme != "https" {
 		return "", errors.New("LiveKit download ended on a non-HTTPS URL")
 	}
+	if resp.Request != nil && resp.Request.URL.Scheme != "https" {
+		return "", errors.New("LiveKit download ended on a non-HTTPS URL")
+	}
 
 	archiveFile, err := os.CreateTemp(root, ".livekit-*.zip")
 	if err != nil {
