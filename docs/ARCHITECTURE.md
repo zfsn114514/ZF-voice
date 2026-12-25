@@ -115,6 +115,22 @@ Expected categories:
 
 Before implementation, define retention, backup, deletion, migration, and offline behavior for each data class. Do not assume existing in-memory message buffers are durable chat history.
 
+### Large chat attachments
+
+The target maximum is **5 GB (5,000,000,000 bytes) per file**. The legacy 8 MiB chat limit is retired for the new product.
+
+- The owner's self-hosted server is the default attachment data plane; store file bytes on its configured data volume, not in D1 or KV.
+- The client obtains a short-lived, single-purpose upload authorization from the control plane, then uploads directly to the owning server over HTTPS. The control plane must not proxy the file body.
+- Use resumable chunked upload sessions, bounded chunk sizes, per-chunk validation, final size verification, and a whole-file SHA-256 checksum.
+- Stream chunks to temporary files; do not assemble a 5 GB upload in RAM. Finalize with an atomic move/commit only after validation succeeds.
+- Support interrupted-upload resume, expiry and cleanup of abandoned temporary uploads, download HTTP Range requests, and per-file authorization checks.
+- Persist attachment metadata (server, channel, uploader, name, MIME type, size, checksum, storage key, timestamps) with the server's authoritative chat data.
+- Enforce server storage quotas and configurable upload/download bandwidth limits. Show the user available storage and a clear quota error.
+- Do not route multi-gigabyte bodies through Cloudflare Workers, Cloudflare Tunnel, or Cloudflare KV. If direct host connectivity is unavailable, the upload must fail clearly in this release rather than silently falling back to an incompatible relay.
+- File access must remain subject to channel membership/visibility and server-scoped permissions on every upload, resume, and download operation.
+
+The exact chunk size, storage quota defaults, and whether an optional S3-compatible backend is supported remain implementation decisions to validate.
+
 ## 8. Client interoperability
 
 All clients must agree on account and identity model, server discovery response, channel identifiers and authorization semantics, LiveKit room naming and token grants, chat and file metadata formats, live-directory schema, and version/capability negotiation.
