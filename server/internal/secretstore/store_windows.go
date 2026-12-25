@@ -190,4 +190,3 @@ func atomicWrite(path string, data []byte) error {
 	}
 	return nil
 }
-
