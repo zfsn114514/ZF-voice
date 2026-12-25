@@ -161,3 +161,26 @@ Source: `docs/voice-deploy.md`.
 3. Inspect frontend modules under `voice/` for the complete user-facing feature inventory and current UI/interaction behavior.
 4. Inspect schema migrations and file-service scripts for data ownership, indexes, storage semantics, and cleanup behavior.
 5. Convert each verified behavior into migration tests before replacing the legacy endpoint or media path.
+
+
+## 12. Attachment audit — additional verified findings
+
+Sources: `src/voice-auth.js`, `src/media.js`, `tools/voice-files/server.mjs`, and `wrangler.toml`.
+
+- [x] The legacy chat upload route currently rejects files larger than 8 MiB and calls `file.arrayBuffer()`, loading the complete attachment into Worker memory before storage.
+- [x] The optional local Node file service also has an 8 MiB cap and accumulates the complete request in an in-memory chunk array before writing it to disk.
+- [x] The legacy local file service supports HTTP Range downloads, but its upload path is not resumable and is not designed for multi-gigabyte streams.
+- [x] The legacy Worker MEDIA KV path uses 8 MiB object chunks for its generic media subsystem; this does not make KV an appropriate store for 5 GB chat attachments.
+- [x] The generic media subsystem declares a 2 GiB object-size ceiling, separate from the chat route's 8 MiB limit. Its KV-backed chunking model and free-tier storage/write quotas are not a viable 5 GB chat attachment architecture.
+- [x] The legacy local file service is reached through a Cloudflare Tunnel route. The new large-file design must not send multi-gigabyte request bodies through that path.
+- [ ] Inspect the complete frontend attachment flow: accepted extensions, upload progress, retry behavior, preview, and download UX.
+- [ ] Inspect all file-service routes and metadata lifecycle, including deletion, orphan cleanup, quotas, and access revocation.
+
+### New-project decision: 5 GB attachments
+
+- [x] Product requirement updated: maximum **5,000,000,000 bytes per attachment**.
+- [x] The legacy 8 MiB cap is historical only and must not be copied into the new client/server.
+- [ ] Implement direct HTTPS upload to the owning server with short-lived scoped upload authorization.
+- [ ] Implement resumable chunk sessions, bounded memory streaming, SHA-256 integrity verification, temporary-file cleanup, atomic finalization, and Range downloads.
+- [ ] Add per-server storage quotas and upload/download bandwidth enforcement.
+- [ ] Test large uploads with interruption/resume, disk-full conditions, corrupted chunks, expired tokens, permission changes, and unauthorized cross-channel access.
