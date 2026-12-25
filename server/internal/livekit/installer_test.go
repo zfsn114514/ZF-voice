@@ -43,7 +43,7 @@ func makeReleaseArchive(t *testing.T, name, body string) ([]byte, string) {
 
 func TestInstallWindowsReleaseVerifiesAndInstallsExecutable(t *testing.T) {
 	archive, digest := makeReleaseArchive(t, "release/livekit-server.exe", "test executable")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(archive)
 	}))
 	defer server.Close()
@@ -75,7 +75,7 @@ func TestInstallWindowsReleaseVerifiesAndInstallsExecutable(t *testing.T) {
 
 func TestInstallWindowsReleaseRejectsDigestMismatch(t *testing.T) {
 	archive, _ := makeReleaseArchive(t, "livekit-server.exe", "payload")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(archive)
 	}))
 	defer server.Close()
