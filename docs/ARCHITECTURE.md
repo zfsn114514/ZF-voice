@@ -120,7 +120,7 @@ IPC 身份验证与权限边界已确定（见 [ADR-0001](architecture/decisions
 
 ## 7. 数据归属
 
-最终存储划分尚未完全冻结。
+最终存储划分、唯一约束与字段映射见 [DATA_MODEL.md](DATA_MODEL.md)（ADR-0004）；D1 远端执行、服务器本地存储与文件存储的联调及保留/删除验收仍待后续任务验证。
 
 预计分类如下：
 
@@ -158,7 +158,7 @@ IPC 身份验证与权限边界已确定（见 [ADR-0001](architecture/decisions
 - 直播目录结构。
 - 版本与能力协商机制。
 
-Flutter 和 Web 可以使用不同的 UI 实现，但必须共享有文档记录的协议契约。现有 Web 客户端必须有计划地迁移，不能继续悄悄使用旧媒体链路。
+Flutter 和 Web 可以使用不同的 UI 实现，但必须共享有文档记录的协议契约。跨平台 API 契约 v1 已冻结于 [API_CONTRACT.md](API_CONTRACT.md)（机器可读定义位于 `docs/contracts/`，见 ADR-0003）；现有 Web 客户端必须有计划地迁移，不能继续悄悄使用旧媒体链路。
 
 ## 9. 可观测性与运维
 
@@ -178,6 +178,9 @@ Go 服务应提供经过身份验证的本地健康和指标数据，包括：
 
 - [ADR-0001：本机管理接口认证与 IPC 安全边界](architecture/decisions/0001-local-management-ipc.md)（已接受，A-01）
 - [ADR-0002：主机与 LiveKit 状态通过受保护 IPC 按五个独立维度上报](architecture/decisions/0002-host-livekit-status-api.md)（已接受，A-02）
+- [ADR-0003：跨平台 API 契约冻结与兼容策略](architecture/decisions/0003-api-contract.md)（已接受，B-01；权威契约见 [API_CONTRACT.md](API_CONTRACT.md)）
+- [ADR-0004：D1 控制平面数据归属与跨服务器约束](architecture/decisions/0004-d1-data-model.md)（已接受，B-02）
+- [ADR-0005：Windows 服务运行基础（事件日志、SCM 恢复、有序停止与防火墙清单）](architecture/decisions/0005-windows-service-runtime.md)（已接受，A-03 工程化部分）
 
 后续需要记录的领域包括：
 

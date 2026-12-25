@@ -86,22 +86,26 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 
 - [~] **A-03 Windows 服务与 LiveKit 运行基础**
   - 目标：形成可靠的 Windows 常驻主机基础。
-  - 当前已有：Go Windows Service 基础、有限 SCM 恢复策略、LiveKit v1.14.1 固定资产 SHA-256 校验安装器、DPAPI 凭据存储、受保护目录 ACL、LiveKit 子进程监管与健康探测。
-  - 剩余：真实 Windows 主机验收、安装/卸载图形化流程、防火墙最小权限规则、Windows 事件日志、优雅停止策略、升级回滚、首次下载失败体验。
+  - 当前已有：Go Windows Service 基础、可配置且有上限的 SCM 恢复策略与 Windows 应用事件日志（脱敏、非 Windows 降级）、有序停机策略（40 秒预算、不掩盖失败）、防火墙最小权限审计清单（仅审计，不实际修改系统防火墙）、LiveKit v1.14.1 固定资产 SHA-256 校验安装器、DPAPI 凭据存储、受保护目录 ACL、LiveKit 子进程监管与周期健康探测。详见 [ADR-0005](architecture/decisions/0005-windows-service-runtime.md)。
+  - 剩余：真实 Windows 主机验收（安装/重启/异常退出恢复/停止/卸载、事件日志实写、SCM 恢复真机行为、40 秒预算与 45 秒 WaitHint 配合）、安装/卸载图形化流程与 UAC 提权交互、防火墙规则实际应用与回滚、升级回滚、首次下载失败体验、LiveKit 应用层优雅关闭。
   - 验收：在干净 Windows 环境安装、重启、异常退出恢复、停止、卸载；验证密钥 ACL、端口规则和数据保留。
+  - 本地验证：Go 1.23.12 Windows AMD64 `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...`（11 包）、`go vet ./...`、`gofmt -l .`、Windows AMD64 `go build` 通过；真实主机与 CI 结果以实际环境为准。
 
 ### 阶段 B：协议、数据模型与控制平面
 
-- [ ] **B-01 定义跨平台 API 契约**
+- [x] **B-01 定义跨平台 API 契约**
   - 目标：冻结 Windows、Android、Web、Go Host 和 Worker 共用的数据结构。
-  - 涉及模块：新增 `docs/API_CONTRACT.md`、共享 JSON Schema/OpenAPI 或等效契约、客户端 API 层、Worker 路由。
-  - 内容：错误格式、分页、时间格式、ID 规则、版本协商、幂等键、鉴权头、速率限制、兼容策略。
-  - 验收：关键请求/响应有契约测试；客户端不得各自发明字段语义。
+  - 涉及模块：`docs/API_CONTRACT.md`、`docs/contracts/`、`docs/architecture/decisions/0003-api-contract.md`。
+  - 实现：v1 冻结 UUIDv7、camelCase JSON ↔ snake_case DB（ADR-0001/0002 既有 snake_case 例外保留）、RFC3339 UTC、统一错误格式与 23 个错误码、cursor 分页、幂等键、Bearer 鉴权头与鉴权级别、限流头与 `Retry-After`、版本协商与兼容策略；覆盖账户/会话、OAuth 关联、服务器注册/发现/心跳、频道与成员/角色、LiveKit 短期 Token、聊天与 5 GB 附件上传会话、直播目录、资料同步共 65 个操作，并逐字段核对 ADR-0001/0002 已冻结的五维状态。机器可读契约含 OpenAPI 3.1、25 个 JSON Schema 与 60 份示例。
+  - 验收：`node --test docs/contracts` 8/8 通过（Schema 与 `$ref` 可解析、示例校验、错误码集合一致、路径方法唯一、分页/版本/幂等头规则、五维状态逐字段比对 Go tag、5 GB 上限与字段映射约定）。
+  - 边界说明：本项仅冻结协议契约与契约测试；除 2 个 Host 健康检查外其余 63 个端点均未实现，真实 HTTP/WSS 联调待 B-03 及后续任务。
 
-- [ ] **B-02 D1 数据模型与迁移**
+- [x] **B-02 D1 数据模型与迁移**
   - 目标：设计账户、身份、Session、服务器、频道、成员、权限、直播目录和附件元数据的数据模型。
-  - 要求：明确全局身份与服务器级角色的边界；明确唯一约束、外键/关联、索引、事务、删除和数据保留策略。
-  - 验收：迁移可重复执行或有明确版本控制；覆盖重复身份、并发注册、部分失败、删除与恢复测试。
+  - 涉及模块：`control-plane/migrations/`（`0001_init.sql`、`0002_channel_description.sql`、`0003_api_contract_alignment.sql`、`test_migrations.py`）、`docs/DATA_MODEL.md`、[ADR-0004](architecture/decisions/0004-d1-data-model.md)。
+  - 实现：三类数据归属（D1 仅存目录/元数据、主机本地存配置与受保护凭据、附件正文存服主数据卷）；复合外键 `(server_id, channel_id)` 在数据层拒绝跨服务器 ID 替换；`oauth_identities(provider, provider_subject)` 唯一防重复账户、一账户一服务器、每服务器唯一服主；显式保留期（旧版 100 条内存缓冲区不迁移为历史）；`0003` 按冻结契约 v1 收敛 C2–C12（`v_server_directory` 派生状态、`public_endpoint`≠`livekit_url`、一次性注册/可轮换主机令牌、`max_members`/`totalBytes` 可空、服务器级审核字段、guest 消息幂等、上传/直播契约枚举、申请/举报表、3 位小数秒写入）。
+  - 验收：`python -m unittest discover -s control-plane/migrations -v` 30/30 通过（重复身份、并发注册冲突、一账户一服、跨服务器越权、事务部分失败回滚、删除级联与审计存活、5 GB 边界与 0 字节、分块续传状态机、心跳过期恢复、幂等键、受控表重建数据保留）。
+  - 边界说明：仅在 Python 3.13 内置 `sqlite3` 内存库验证；Cloudflare D1 远端 `apply`、Worker 集成与真实 5 GB 传输尚未验证（B-03/E-02）。
 
 - [ ] **B-03 Cloudflare Worker 控制平面**
   - 目标：实现账户 API、OAuth 回调、服务器注册/发现、心跳、频道元数据、权限检查、短期 LiveKit Token 和直播目录元数据。
@@ -179,8 +183,11 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 
 ### 阶段 G：Flutter 客户端、主题与体验
 
-- [ ] **G-01 Flutter 工程与平台构建**
+- [~] **G-01 Flutter 工程与平台构建**
   - 目标：建立可持续构建的 Windows/Android 工程，配置 CI、依赖锁定、路由、状态管理和 API 客户端。
+  - 当前已有：`pubspec.yaml`、`analysis_options.yaml`、`.github/workflows/flutter.yml`（固定 Flutter 3.24.5，analyze/test）、脱敏错误/`Result`/日志核心工具、严格镜像 ADR-0002 的 33 字段五维状态模型与不变量、本地管理 IPC 抽象接口与请求模型、明确标注的占位页与 8 个测试文件。
+  - 验证：本机无 Flutter/Dart SDK，未运行 `flutter pub get/analyze/test` 及平台构建；仅通过 YAML 语法、Dart 模型键与 Go `json` tag 一致性、导入与无密钥静态校验。
+  - 剩余：在 Flutter SDK 环境生成平台工程并完成 analyze/test 与 Windows/Android 构建；真实 IPC 客户端与 UAC 提权交互、基于 B-01 的远端 API 客户端、业务界面与功能。
   - 验收：干净环境可构建；基础 Widget、集成和平台 smoke tests 通过。
 
 - [ ] **G-02 主界面与核心交互**
@@ -245,8 +252,9 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 - Go 主机服务已有 HTTP health/readiness 基础、Windows Service 基础、LiveKit 固定版本安装器、DPAPI Secret 存储、受保护目录 ACL、LiveKit 进程监管和健康探测。
 - 本机管理操作已改为通过受保护 IPC（Windows Named Pipe DACL + 令牌提权核验 + 会话/序列号/时间戳防重放）执行，HTTP 只保留只读 `/healthz` 与 `/readyz`；A-01 已通过 GitHub Actions #98 验证。
 - A-02 已在受保护 IPC 上提供 `host.status` 与 `livekit.status`，按五个独立维度上报管理 API、LiveKit 进程、LiveKit 健康、控制平面注册与公网可达；`/readyz` 仍只表示管理 API 就绪，真实注册与 UDP 媒体可达仍分别保持 `unconfigured` / `unverified`。
-- Flutter 目前只有基础界面骨架，账户、服务器发现、频道、媒体、聊天、附件和屏幕共享均未完成。
-- Cloudflare Worker/D1 控制平面尚未形成完整实现。
+- 跨平台 API 契约 v1 已冻结于 `docs/API_CONTRACT.md` 与 `docs/contracts/`（B-01，ADR-0003），含 OpenAPI 3.1、25 个 JSON Schema 与契约一致性测试；除 2 个 Host 健康检查外其余端点尚未实现。
+- D1 数据模型与版本化迁移已设计并通过本地 SQLite 测试（B-02，ADR-0004，详见 `docs/DATA_MODEL.md`）；Cloudflare Worker 路由与真实 D1 环境尚未实现/验证。
+- Flutter 已建立工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口（G-01）；本机无 Flutter SDK，平台工程生成与构建未验证，账户、服务器发现、频道、媒体、聊天、附件和屏幕共享均未完成。
 - 5 GB 文件传输、聊天持久化策略、跨服务器直播广场、多路观看、Web 统一媒体迁移和正式安装更新流程尚未完成。
 - 最近 CI 是否通过，必须以 GitHub Actions 当前运行结果为准；历史成功不能代替最新提交验证。
 

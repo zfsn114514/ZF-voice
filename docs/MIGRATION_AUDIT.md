@@ -402,6 +402,7 @@
 - [~] 使用 Go 重新实现生命周期管理：Windows Service 安装/卸载、启动/停止/重启、开机启动、健康检查、崩溃恢复、受控 LiveKit 子进程管理、认证 IPC 和升级/回滚。
   - 当前进展（A-01）：认证 IPC 已实现为 Windows Named Pipe（受保护 DACL 仅 SYSTEM/Administrators、防抢占首实例、令牌模拟与模拟级别核验、每连接 session + 递增 seq + 128 槽 ID 去重 + 时间窗防重放、超时与并发上限、协议版本协商）；管理操作不再暴露于 loopback HTTP，HTTP 仅保留只读 `/healthz`、`/readyz`。管理界面不再依赖旧启动器的明文 token/密钥文件。升级/回滚与真实主机安装验收仍未完成。
   - 当前进展（A-02）：在受保护 IPC 上新增 `host.status` 与 `livekit.status`，按五个独立维度报告管理 API、LiveKit 进程、LiveKit 健康、控制平面注册与公网可达；管理 API 与 LiveKit 监管故障解耦，LiveKit 失败不再导致管理通道消失。周期健康探测、重启预算、SSRF 安全的可选公网探测均具备自动化测试。控制平面注册仍未实现（如实报告 `unconfigured`），公网 HTTPS/TCP 探测不替代 UDP 媒体连通性验证，真实 Windows 主机联调仍属 A-03。
+  - 当前进展（A-03，工程化部分）：已实现 `ZFVoiceHost` 应用事件日志（长度受限、严格脱敏、非 Windows 降级）、有上限且可配置的 SCM 恢复策略（默认 10s/30s/60s，与 LiveKit 子进程监管预算解耦）、有序停机策略（40 秒预算、阶段状态、超时强杀、不掩盖失败）以及仅用于审计评审的防火墙最小权限规则清单（明确拒绝直接修改系统防火墙）。真机安装/重启/异常恢复/卸载、事件日志实写、防火墙规则实际应用、UAC 提权界面与升级回滚仍未验收，详见 ADR-0005。
 - [ ] 固定支持的 LiveKit 版本，并在安装前验证下载文件；定义更新回滚和兼容策略。
 - [ ] 用新的直连部署契约替换 Cloudflare Tunnel 假设。媒体不得经过 Workers 或 Tunnel。当前版本仍不包含 TURN，必须明确说明直连限制。
 - [ ] 使用 Windows 受保护存储（例如 DPAPI）保存 API 凭证，限制文件/注册表 ACL，并在诊断信息中脱敏。
@@ -419,3 +420,15 @@
 - [ ] 设计直播发布生命周期和授权：申请、审批/拒绝、开播、心跳、离线检测、结束、审核和保留。
 - [ ] 定义公开目录条目的服务器级所有权与可见性，以及举报和隐私控制。
 - [ ] 实现具有独立音量和资源限制的多路订阅，并在 Windows 和 Android 至少测试同时观看两路直播。
+
+## 24. 新项目契约与数据模型迁移对齐（B-01 / B-02 / G-01）
+
+对照旧版审计结论，确认新契约与数据层已经显式处理的迁移边界：
+
+- [x] 旧版 100 条内存聊天缓冲区不等于永久历史：B-01 契约将 `ChatMessage` 定义为带 `editedAt`/`deletedAt` 与显式保留策略的模型；B-02 `messages` 表设必填 `expires_at`（默认设计 90 天，属待确认假设）与软删字段，不把旧缓冲区迁移为历史。
+- [x] 单附件上限由旧版 8 MiB 提升到 **5,000,000,000 字节**：契约与 D1 CHECK 均强制该上限并允许 0 字节，分块默认 8 MiB、索引 0..596；正文只存服主自托管数据卷，控制平面不代理文件。
+- [x] 旧版依赖全局 admin 的权限模型替换为服务器级所有权与角色边界：`accounts.platform_role` 与 `server_memberships.role` 分离，频道级子表以 `(server_id, channel_id)` 复合外键在 D1 层拒绝跨服务器 ID 替换；一个账户最多一个服务器。
+- [x] 旧版 OAuth 身份重叠风险：`oauth_identities(provider, provider_subject)` 唯一约束防止静默创建重复账户；显式关联与冲突处理待 B-04 实现。
+- [x] 旧版 Cloudflare Tunnel 耦合与明文密钥文件：新契约规定服务器注册使用一次性 `enrollmentToken` 与可轮换 `hostToken`（只存哈希），控制平面不代理媒体或文件正文；Go Host 侧使用 DPAPI 与受保护 Named Pipe IPC。
+- [~] 跨平台契约与客户端骨架：B-01 冻结 v1（65 个操作、23 个错误码、UUIDv7、RFC3339 UTC、camelCase JSON ↔ snake_case DB），`node --test docs/contracts` 8/8 通过；G-01 已建立 Flutter 工程骨架与 33 字段五维状态模型，但本机无 Flutter SDK，未运行 analyze/test/构建，且远端 API 客户端与业务功能均未实现。
+- [ ] 旧账户/身份/会话一次性迁移脚本、旧 MIME 白名单与二进制签名校验在 E-02 的落实、真实 D1 环境 apply 与 Worker 集成、真实 5 GB 流式传输仍待后续任务。

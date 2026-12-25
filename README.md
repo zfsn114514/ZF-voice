@@ -4,7 +4,7 @@
 
 本仓库是新应用的独立开发与发布仓库，包含其源代码、文档、版本历史和正式发行版本。原有的 ZFSN 网站仍作为独立项目保留，并作为需要继承和保留功能的基准。
 
-**当前状态：** 需求与架构基线已建立，尚无可供正式使用的生产版本。
+**当前状态：** 需求与架构基线已建立，已完成 Go 主机本机安全 IPC 与五维状态 API、跨平台 API 契约冻结和 D1 数据模型/迁移设计；控制平面业务、Flutter 客户端业务与真实主机安装验收仍在进行，尚无可供正式使用的生产版本。
 
 ## 项目目标
 
@@ -44,8 +44,11 @@ Cloudflare 仅承担控制面职责，不作为实时媒体中继。网络条件
 
 仓库从文档先行阶段进入了首轮代码骨架阶段。当前代码范围刻意保持精简，不把尚未实现的功能伪装成可用功能。
 
-- `server/` —— Go 自托管主机服务，包含仅允许 SYSTEM/提权管理员访问的 Windows Named Pipe 认证管理 IPC、回环只读健康/就绪检查（`/healthz`、`/readyz`）、Windows Service 基础能力，以及 LiveKit v1.14.1 Windows AMD64 发行资产校验和安全解压安装器。管理 IPC 架构见 [ADR-0001](docs/architecture/decisions/0001-local-management-ipc.md)；五维主机与 LiveKit 状态契约见 [ADR-0002](docs/architecture/decisions/0002-host-livekit-status-api.md)。
-- `client/` —— Flutter Windows / Android 客户端基础界面；平台工程生成与 Flutter 构建验证尚未完成。
+- `server/` —— Go 自托管主机服务，包含仅允许 SYSTEM/提权管理员访问的 Windows Named Pipe 认证管理 IPC、回环只读健康/就绪检查（`/healthz`、`/readyz`）、Windows Service 基础能力（事件日志、有上限的 SCM 恢复策略、有序停机、防火墙审计清单），以及 LiveKit v1.14.1 Windows AMD64 发行资产校验和安全解压安装器。管理 IPC 架构见 [ADR-0001](docs/architecture/decisions/0001-local-management-ipc.md)；五维主机与 LiveKit 状态契约见 [ADR-0002](docs/architecture/decisions/0002-host-livekit-status-api.md)；Windows 服务运行基础见 [ADR-0005](docs/architecture/decisions/0005-windows-service-runtime.md)。
+- `client/` —— Flutter Windows / Android 客户端工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口；平台工程生成与 Flutter 构建验证尚未完成。
+- `control-plane/` —— Cloudflare Workers + D1 控制平面的 D1 迁移 SQL 与版本化校验测试；Worker 路由与鉴权尚未实现。
+- `docs/API_CONTRACT.md` 与 `docs/contracts/` —— 冻结的跨平台 API 契约（v1）及机器可读 OpenAPI / JSON Schema 与契约测试，见 [ADR-0003](docs/architecture/decisions/0003-api-contract.md)。
+- `docs/DATA_MODEL.md` —— D1 / 服务器本地 / 文件存储的数据归属与字段映射设计，见 [ADR-0004](docs/architecture/decisions/0004-d1-data-model.md)。
 - `docs/DEVELOPMENT_SPEC.md` —— 产品需求与验收标准。
 - `docs/AGENT_TASKS.md` —— Agent 开发任务拆分、执行流程、测试标准和完成定义。
 - `docs/ARCHITECTURE.md` —— 系统边界与模块通信方式。
