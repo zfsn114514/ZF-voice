@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -36,9 +37,9 @@ func TestHealthProbeRejectsNotReady(t *testing.T) {
 }
 
 func TestHealthProbeWaitReady(t *testing.T) {
-	ready := false
+	var ready atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if !ready {
+		if !ready.Load() {
 			w.WriteHeader(http.StatusNotAcceptable)
 			return
 		}
@@ -51,7 +52,7 @@ func TestHealthProbeWaitReady(t *testing.T) {
 	defer cancel()
 	go func() {
 		time.Sleep(30 * time.Millisecond)
-		ready = true
+		ready.Store(true)
 	}()
 	if err := probe.WaitReady(ctx, 10*time.Millisecond); err != nil {
 		t.Fatalf("WaitReady() error = %v", err)
