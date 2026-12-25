@@ -53,6 +53,9 @@ abstract class VoiceRoomGateway {
   /// 成员已离开时可安全忽略。
   Future<void> setParticipantVolume(String identity, double volume);
 
+  /// 通过 LiveKit 数据通道发送可靠消息；未连接时抛出 [VoiceGatewayFailure]。
+  Future<void> sendData(List<int> payload, {String? topic});
+
   /// 释放底层资源；实现必须保证幂等。
   Future<void> dispose();
 }

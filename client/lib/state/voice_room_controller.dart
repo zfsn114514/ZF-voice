@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -41,6 +42,16 @@ class VoiceRoomController extends ChangeNotifier {
   final VoiceRoomGateway _gateway;
   final VoiceSettingsStore? _settingsStore;
   final Duration _connectTimeout;
+
+  /// 聊天刷新信号的 topic；消息体只包含频道与消息 ID，不承载正文。
+  static const String chatSignalTopic = 'zfvoice.chat';
+  static const int chatSignalVersion = 1;
+
+  final StreamController<void> _chatUpdates =
+      StreamController<void>.broadcast();
+
+  /// 其他成员通过数据通道通知“频道有新消息”，界面据此拉取最新一页。
+  Stream<void> get chatUpdates => _chatUpdates.stream;
 
   /// 本地设置读取完成；测试可等待它，确保恢复值已应用。
   Future<void> _settingsReady = Future<void>.value();
@@ -557,6 +568,32 @@ class VoiceRoomController extends ChangeNotifier {
     return true;
   }
 
+  /// 通知同房间成员“频道有新聊天消息”；仅发送信号，正文仍由 REST 读取。
+  ///
+  /// 数据通道是 best-effort：失败不影响已成功发送的聊天消息。
+  Future<bool> announceChatUpdate(String messageId) async {
+    final String? channelId = _activeChannelId;
+    if (!_phase.isInRoom || channelId == null || messageId.isEmpty) {
+      return false;
+    }
+    try {
+      await _gateway.sendData(
+        utf8.encode(
+          jsonEncode(<String, Object?>{
+            'v': chatSignalVersion,
+            'type': 'chat.updated',
+            'channelId': channelId,
+            'messageId': messageId,
+          }),
+        ),
+        topic: chatSignalTopic,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 处理 PTT 按键事件；返回 true 表示事件已被语音层消费。
   bool handlePttKey(LogicalKeyboardKey key, {required bool pressed}) {
     final LogicalKeyboardKey? bound = _pttKey;
@@ -753,6 +790,32 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
+  void _handleDataEvent(VoiceDataReceivedEvent event) {
+    if (event.topic != chatSignalTopic || _activeChannelId == null) {
+      return;
+    }
+    try {
+      final Object? decoded = jsonDecode(utf8.decode(event.payload));
+      if (decoded is! Map<String, Object?>) {
+        return;
+      }
+      if (decoded['v'] != chatSignalVersion ||
+          decoded['type'] != 'chat.updated' ||
+          decoded['channelId'] != _activeChannelId) {
+        return;
+      }
+      final Object? messageId = decoded['messageId'];
+      if (messageId is! String || messageId.isEmpty) {
+        return;
+      }
+      if (!_chatUpdates.isClosed) {
+        _chatUpdates.add(null);
+      }
+    } catch (_) {
+      // 忽略非本协议的广播或损坏负载。
+    }
+  }
+
   void _onGatewayEvent(VoiceGatewayEvent event) {
     if (_disposed) {
       return;
@@ -788,6 +851,8 @@ class VoiceRoomController extends ChangeNotifier {
         if (_phase.isInRoom) {
           unawaited(loadAudioDevices());
         }
+      case VoiceDataReceivedEvent():
+        _handleDataEvent(event);
       case VoiceTransportPhaseChangedEvent():
         if (event.phase == VoiceConnectionPhase.reconnecting &&
             _phase == VoiceConnectionPhase.connected) {
@@ -941,6 +1006,7 @@ class VoiceRoomController extends ChangeNotifier {
     _disposed = true;
     unawaited(_subscription?.cancel());
     _subscription = null;
+    unawaited(_chatUpdates.close());
     unawaited(_gateway.dispose());
     super.dispose();
   }

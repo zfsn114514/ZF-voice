@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -503,6 +504,54 @@ void main() {
       expect(store.settings!.pttKey, LogicalKeyboardKey.f8);
       expect(store.settings!.soundsEnabled, isFalse);
       expect(store.saveCalls, greaterThan(0));
+    });
+
+    test('发送聊天刷新信号，并只接受同频道同 topic 的信号', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      expect(await controller.announceChatUpdate('msg-1'), isFalse);
+
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+      final List<void> updates = <void>[];
+      final StreamSubscription<void> subscription =
+          controller.chatUpdates.listen(updates.add);
+
+      expect(await controller.announceChatUpdate('msg-1'), isTrue);
+      final Map<String, Object?> sent = (jsonDecode(
+        utf8.decode(gateway.sentData.single.payload),
+      ) as Map).cast<String, Object?>();
+      expect(sent['type'], 'chat.updated');
+      expect(sent['channelId'], kChannelId);
+      expect(sent['messageId'], 'msg-1');
+      expect(gateway.sentData.single.topic, VoiceRoomController.chatSignalTopic);
+
+      void emit({String channel = kChannelId, String topic = 'zfvoice.chat'}) {
+        gateway.emitData(
+          utf8.encode(
+            jsonEncode(<String, Object?>{
+              'v': 1,
+              'type': 'chat.updated',
+              'channelId': channel,
+              'messageId': 'msg-2',
+            }),
+          ),
+          topic: topic,
+        );
+      }
+
+      emit(channel: '019a0000-0000-7000-8000-000000000099');
+      emit(topic: 'other');
+      await pumpEventQueue();
+      expect(updates, isEmpty);
+
+      emit();
+      await pumpEventQueue();
+      expect(updates, hasLength(1));
+
+      gateway.sendDataFails = true;
+      expect(await controller.announceChatUpdate('msg-3'), isFalse);
+      await subscription.cancel();
     });
 
     test('成员音量可调整、限制在 0–2 并写入设置存储', () async {

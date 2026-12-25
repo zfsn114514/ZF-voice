@@ -68,16 +68,27 @@ class _ChannelPageState extends State<ChannelPage> {
   final TextEditingController _joinPassword = TextEditingController();
   final TextEditingController _filePath = TextEditingController();
   final TextEditingController _attachmentId = TextEditingController();
+  StreamSubscription<void>? _chatUpdatesSubscription;
+  Timer? _chatRefreshTimer;
 
   @override
   void initState() {
     super.initState();
     _voice.addListener(_onVoiceChanged);
+    _chatUpdatesSubscription = _voice.chatUpdates.listen((_) {
+      _chatRefreshTimer?.cancel();
+      _chatRefreshTimer = Timer(
+        const Duration(milliseconds: 250),
+        () => unawaited(_chat.refreshLatest()),
+      );
+    });
     unawaited(_chat.load());
   }
 
   @override
   void dispose() {
+    _chatRefreshTimer?.cancel();
+    unawaited(_chatUpdatesSubscription?.cancel());
     _voice.removeListener(_onVoiceChanged);
     _chat.dispose();
     _channels.dispose();
@@ -219,6 +230,7 @@ class _ChannelPageState extends State<ChannelPage> {
     final ChatMessage? sent = await _chat.send(content);
     if (sent != null) {
       _messageInput.clear();
+      unawaited(_voice.announceChatUpdate(sent.messageId));
     }
   }
 

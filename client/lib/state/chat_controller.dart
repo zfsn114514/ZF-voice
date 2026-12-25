@@ -23,6 +23,7 @@ class ChatController extends AsyncController {
 
   String? _pendingIdempotencyKey;
   String? _pendingContent;
+  bool _refreshingLatest = false;
 
   /// 最近一次发送实际使用的幂等键（用于测试与诊断，不含任何凭据）。
   String? get lastIdempotencyKey => _pendingIdempotencyKey;
@@ -50,6 +51,42 @@ class ChatController extends AsyncController {
         applyLoaded(isEmpty: _messages.isEmpty);
       },
       failure: applyFailure,
+    );
+  }
+
+  /// 收到同房间成员的数据通道提醒后，静默拉取最新一页并按 messageId 去重合并。
+  ///
+  /// 不改变当前分页游标：已加载的旧消息和“加载更多”仍可继续使用。
+  Future<void> refreshLatest() async {
+    if (_refreshingLatest || status.isBusy || actionBusy) {
+      return;
+    }
+    _refreshingLatest = true;
+    final Result<Page<ChatMessage>> result =
+        await session.client.chat.listMessages(channelId, limit: pageLimit);
+    _refreshingLatest = false;
+    result.when(
+      success: (Page<ChatMessage> page) {
+        final Set<String> known = <String>{
+          for (final ChatMessage message in _messages) message.messageId,
+        };
+        final List<ChatMessage> fresh = <ChatMessage>[
+          for (final ChatMessage message in page.items)
+            if (!known.contains(message.messageId)) message,
+        ];
+        if (fresh.isEmpty) {
+          return;
+        }
+        final bool wasEmpty = _messages.isEmpty;
+        _messages.insertAll(0, fresh);
+        if (wasEmpty) {
+          _nextCursor = page.nextCursor;
+          _hasMore = page.hasMore;
+        }
+        applyLoaded(isEmpty: false);
+      },
+      // 实时刷新失败不打扰用户；下一次信号或手动刷新会重试。
+      failure: (Object _) {},
     );
   }
 

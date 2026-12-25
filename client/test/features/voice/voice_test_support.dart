@@ -71,11 +71,14 @@ class FakeVoiceGateway implements VoiceRoomGateway {
       <VoiceAudioProcessingOptions>[];
   final Map<String, double> participantVolumes = <String, double>{};
   final List<String> participantVolumeCalls = <String>[];
+  final List<({List<int> payload, String? topic})> sentData =
+      <({List<int> payload, String? topic})>[];
 
   bool outputSelectionSupported = true;
   bool devicesFail = false;
   bool processingFails = false;
   bool participantVolumeFails = false;
+  bool sendDataFails = false;
 
   @override
   Stream<VoiceGatewayEvent> get events => _events.stream;
@@ -170,6 +173,32 @@ class FakeVoiceGateway implements VoiceRoomGateway {
         '无法调整该成员的音量，请重试',
       );
     }
+  }
+
+  @override
+  Future<void> sendData(List<int> payload, {String? topic}) async {
+    if (sendDataFails) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.signaling,
+        '数据通道发送失败，请重试',
+      );
+    }
+    sentData.add((payload: List<int>.of(payload), topic: topic));
+  }
+
+  /// 模拟收到远端数据通道消息。
+  void emitData(
+    List<int> payload, {
+    String? topic,
+    String? senderIdentity = 'remote-1',
+  }) {
+    emit(
+      VoiceDataReceivedEvent(
+        payload: payload,
+        topic: topic,
+        senderIdentity: senderIdentity,
+      ),
+    );
   }
 
   @override

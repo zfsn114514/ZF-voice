@@ -287,6 +287,25 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
     }
   }
 
+  @override
+  Future<void> sendData(List<int> payload, {String? topic}) async {
+    final lk.LocalParticipant? local = _room?.localParticipant;
+    if (local == null) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.signaling,
+        '尚未连接到语音房间，无法发送消息',
+      );
+    }
+    try {
+      await local.publishData(payload, reliable: true, topic: topic);
+    } catch (_) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.signaling,
+        '数据通道发送失败，请重试',
+      );
+    }
+  }
+
   lk.LocalAudioTrack? get _localAudioTrack {
     final List<lk.LocalTrackPublication<lk.LocalAudioTrack>>? publications =
         _room?.localParticipant?.audioTrackPublications;
@@ -413,6 +432,15 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
           (Object _) {
             // 轨道已结束时忽略；用户可再次调整音量。
           },
+        ),
+      );
+    });
+    listener.on<lk.DataReceivedEvent>((lk.DataReceivedEvent event) {
+      _emit(
+        VoiceDataReceivedEvent(
+          payload: event.data,
+          topic: event.topic,
+          senderIdentity: event.participant?.identity,
         ),
       );
     });

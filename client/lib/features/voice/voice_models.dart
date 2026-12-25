@@ -5,6 +5,8 @@
 /// 任何日志都必须先经过 `redactSensitive`。
 library;
 
+import 'dart:typed_data';
+
 import 'package:zfvoice_client/features/control_plane/models.dart' show IceServer;
 
 /// 语音连接阶段。
@@ -339,6 +341,19 @@ final class VoiceTransportPhaseChangedEvent extends VoiceGatewayEvent {
 /// 系统音频设备列表发生变化（插拔耳机、蓝牙切换等）。
 final class VoiceAudioDevicesChangedEvent extends VoiceGatewayEvent {
   const VoiceAudioDevicesChangedEvent();
+}
+
+/// 收到房间数据通道消息；内容由上层按 topic 解析，网关不信任其语义。
+final class VoiceDataReceivedEvent extends VoiceGatewayEvent {
+  VoiceDataReceivedEvent({
+    required List<int> payload,
+    this.topic,
+    this.senderIdentity,
+  }) : payload = Uint8List.fromList(payload);
+
+  final Uint8List payload;
+  final String? topic;
+  final String? senderIdentity;
 }
 
 /// 连接意外断开（用户主动离开不会触发本事件）。

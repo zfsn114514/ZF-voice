@@ -128,5 +128,48 @@ void main() {
       expect(cursors, <String?>[null, 'older-page']);
       expect(controller.hasMore, isFalse);
     });
+
+    test('refreshLatest 合并最新消息并按 messageId 去重', () async {
+      int calls = 0;
+      Map<String, Object?> message(String id, String content) {
+        return <String, Object?>{
+          ...(loadExampleJson('message') as Map).cast<String, Object?>(),
+          'messageId': id,
+          'content': content,
+        };
+      }
+
+      final ChatController controller = ChatController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            calls += 1;
+            if (calls == 1) {
+              return jsonResponse(
+                pageBody(<Object?>[
+                  message('019a0000-0000-7000-8000-000000000005', '旧消息'),
+                ]),
+              );
+            }
+            return jsonResponse(
+              pageBody(<Object?>[
+                message('019a0000-0000-7000-8000-000000000007', '新消息'),
+                message('019a0000-0000-7000-8000-000000000005', '旧消息'),
+              ]),
+            );
+          },
+        ),
+        channelId: kChannelId,
+      );
+
+      await controller.load();
+      await controller.refreshLatest();
+      expect(
+        controller.messages.map((ChatMessage m) => m.content),
+        <String>['新消息', '旧消息'],
+      );
+
+      await controller.refreshLatest();
+      expect(controller.messages, hasLength(2));
+    });
   });
 }
