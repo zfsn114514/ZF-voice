@@ -4,11 +4,17 @@
 
 ## 当前已实现
 
-- 基于 Go 标准库的本机 HTTP 管理服务。
-- 默认只监听本机回环地址 `127.0.0.1:17890`，拒绝公网或局域网监听。
+- 本机管理操作统一走受保护的 IPC 通道（`server/internal/ipc`），安全设计见 [ADR-0001](../docs/architecture/decisions/0001-local-management-ipc.md)。
+- Windows 使用 Named Pipe（默认 `\\.\pipe\ZFVoiceHost.Mgmt.v1`）：
+  - 受保护 DACL `D:P(A;;GA;;;SY)(A;;GA;;;BA)` 仅允许 LocalSystem 与 Builtin Administrators，且核验客户端模拟令牌必须已提权（拒绝 UAC 非提权 filtered token），拒绝匿名/仅识别级模拟级别客户端；
+  - 拒绝远程 SMB 客户端（`PIPE_REJECT_REMOTE_CLIENTS`），首实例独占（`FILE_FLAG_FIRST_PIPE_INSTANCE`）防同名管道抢占；
+  - 每连接随机 `session`（常量时间比对）、递增 `seq` + 128 槽 `id` 去重 + ±30s 时间戳窗口防重放，协议版本协商（当前版本 1），严格 JSON 与 64 KiB 单帧上限，握手/空闲/请求超时与并发连接上限，内部错误统一脱敏。
+- 非 Windows 开发环境提供 Unix 域套接字替代（`0600` 权限，Linux 额外校验 `SO_PEERCRED` UID），仅供开发与单元测试，非生产等价物。
+- 基于 Go 标准库的本机 HTTP 只读健康接口，默认只监听本机回环地址 `127.0.0.1:17890`，拒绝公网或局域网监听；不提供任何 HTTP 管理路由。
 - `GET /healthz`：返回健康状态、版本和 UTC 时间。
-- `GET /readyz`：返回本机管理 API 的就绪状态；当前不代表 LiveKit 媒体服务已经就绪，LiveKit 独立状态接口仍待实现。
-- 收到停止信号时执行优雅关闭。
+- `GET /readyz`：返回本机管理 API 的就绪状态；当前不代表 LiveKit 媒体服务已经就绪，LiveKit 独立状态接口仍待实现（A-02）。
+- IPC 内建只读动作：`ping`、`host.info`（返回版本、平台、`service_mode`、协议版本、启动时间/运行时长，绝不返回密钥）；管理动作须通过 `ipc.Server.RegisterAction` 注册并经握手授权与 `RequireAdmin` 检查。
+- 收到停止信号时同时优雅关闭 HTTP 与 IPC 服务、关闭全部活跃连接并释放管道名，支持立即停止后使用同一管道名重启。
 - Windows Service 基础集成：安装、卸载、启动、停止、重启和状态查询。
 - Windows 服务默认配置为自动启动。
 - Windows Service 收到停止请求时，会取消服务上下文并等待 HTTP 服务优雅关闭。
@@ -28,14 +34,24 @@ go test ./...
 go run ./cmd/zfvoice-server
 ```
 
-然后访问 `http://127.0.0.1:17890/healthz`。
+然后访问 `http://127.0.0.1:17890/healthz` 查看只读健康状态。
 
-可以更改端口，但必须继续绑定回环地址：
+可以更改健康检查端口（必须继续绑定回环地址）或指定 IPC 管道名：
 
 ```bash
-ZFVOICE_LISTEN_ADDR=127.0.0.1:17891 go run ./cmd/zfvoice-server
-go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
+ZFVOICE_LISTEN_ADDR=127.0.0.1:17891 ZFVOICE_PIPE_NAME=\\.\pipe\ZFVoiceHost.Dev go run ./cmd/zfvoice-server
+go run ./cmd/zfvoice-server -listen 127.0.0.1:17891 -pipe \\.\pipe\ZFVoiceHost.Dev
 ```
+
+通过受保护 IPC 查询本机运行状态（Windows 下需**以管理员身份运行**终端）：
+
+```powershell
+.\zfvoice-server.exe status
+# 自定义管道名时：
+.\zfvoice-server.exe status -pipe \\.\pipe\ZFVoiceHost.Dev
+```
+
+若宿主/CI 需要验证 Linux 下的开发回退，可在 Linux 上运行 `go test ./...`（自动使用临时 Unix 域套接字路径测试 `Listen`/`DialClient` 与协议安全用例）。
 
 ## Windows 服务操作
 
@@ -56,7 +72,10 @@ go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 
 ## 当前安全边界与限制
 
-- 管理 HTTP API 仅监听本机回环地址，尚未实现管理 API 的身份验证和 IPC 授权协议。
+- 管理操作不经过 HTTP；HTTP 仅绑定回环地址并提供只读 `/healthz`、`/readyz`。若受保护 IPC 管道无法绑定（例如同名管道已存在），宿主进程会直接退出，不会退化为仅提供 HTTP 的半启动模式。
+- **权限与 UAC 约束**：管理 IPC 仅允许 `LocalSystem` 或已提权的 `Administrators` 成员访问。普通标准用户以及以非提权方式启动的管理员进程都会被拒绝（`forbidden` 或系统 `ERROR_ACCESS_DENIED`）。因此管理客户端/CLI 当前需要“以管理员身份运行”；后续若需非提权 UI 管理体验，将单独设计受控提权流程，不会放宽管道 DACL。
+- 非提权桌面 Flutter UI 直连 IPC 的提权引导/助手尚未实现；UI 仍不得读取或解密服务的 DPAPI 密钥。
+- LiveKit 控制等具体业务管理动作尚未逐个迁移到 IPC（目前内建 `ping`、`host.info` 与可扩展 `RegisterAction` 框架）；LiveKit 与主机详细状态映射属于 A-02。
 - LiveKit 安装、进程监管和健康探测已接入 Windows 主机服务生命周期；首次启动需要访问 GitHub 下载固定版本的 LiveKit。
 - Windows 已使用 Job Object 终止 LiveKit 进程树；尚未实现 LiveKit 应用层优雅关闭。若宿主环境不允许将子进程加入 Job Object，LiveKit 启动将失败，而不会降级为可能遗留进程的模式。
 - LiveKit v1.14.1 `GET /` 就绪探测（HTTP 200 表示节点就绪，非 200 视为未就绪）已接入 supervisor；服务启动和真实网络环境仍需在目标 Windows 主机验收。
@@ -67,15 +86,14 @@ go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 
 ## 后续实现顺序
 
-1. 本机 IPC 身份验证、请求授权和防重放。
-2. 为 LiveKit 启动状态增加服务 API 状态上报，并验证 Windows 服务恢复策略。
-3. 在真实 Windows 主机验证 DPAPI/ACL、LiveKit 首次下载、端口放行和公网连通性。
-4. 完善并验收 Windows 服务恢复策略、事件日志、图形化安装器和升级回滚。
-5. 服务器注册、心跳和服务器级权限策略。
-6. CPU、内存、磁盘、带宽指标、配额和服主仪表盘接口。
+1. 将 LiveKit 状态与控制等具体业务管理动作接入已认证的 IPC（A-02），并在桌面端明确提权交互。
+2. 在真实 Windows 主机验证 DPAPI/ACL、IPC DACL 与 LocalSystem 服务联调、LiveKit 首次下载、端口放行和公网连通性。
+3. 完善并验收 Windows 服务恢复策略、事件日志、图形化安装器和升级回滚。
+4. 服务器注册、心跳和服务器级权限策略。
+5. CPU、内存、磁盘、带宽指标、配额和服主仪表盘接口。
 
 
-Windows 服务身份：安装时显式配置为 `LocalSystem`。DPAPI 当前使用用户范围保护，因此密钥只能由该服务身份解密；管理 UI 不应直接读取或解密服务密钥，后续通过受认证的本机 IPC 请求服务完成配置操作。
+Windows 服务身份：安装时显式配置为 `LocalSystem`。DPAPI 当前使用用户范围保护，因此密钥只能由该服务身份解密；管理 UI 不应直接读取或解密服务密钥，管理请求通过受认证的 Named Pipe IPC 请求服务完成（UI/CLI 端需具备相应权限，详见上文 UAC 约束）。
 
 
 ### LiveKit 发行版安装器

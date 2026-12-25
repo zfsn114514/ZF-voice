@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/zfsn114514/ZF-voice/server/internal/ipc"
 )
 
 const defaultListenAddr = "127.0.0.1:17890"
@@ -13,10 +15,13 @@ const defaultListenAddr = "127.0.0.1:17890"
 // Config contains non-secret host-service settings.
 type Config struct {
 	ListenAddr string
+	// PipeName is the protected local management IPC endpoint (Windows named
+	// pipe path, or a Unix domain socket path for non-Windows development).
+	PipeName string
 }
 
-// Load returns the configured local API address. The host service API is
-// loopback-only until authenticated IPC and its privilege boundary are designed.
+// Load returns validated loopback health-check address and local IPC endpoint.
+// Management operations run over PipeName, never over plain loopback HTTP.
 func Load() (Config, error) {
 	addr := strings.TrimSpace(os.Getenv("ZFVOICE_LISTEN_ADDR"))
 	if addr == "" {
@@ -25,7 +30,23 @@ func Load() (Config, error) {
 	if err := ValidateListenAddr(addr); err != nil {
 		return Config{}, err
 	}
-	return Config{ListenAddr: addr}, nil
+	pipeName := strings.TrimSpace(os.Getenv("ZFVOICE_PIPE_NAME"))
+	if pipeName == "" {
+		pipeName = ipc.DefaultEndpoint()
+	}
+	if err := ValidatePipeName(pipeName); err != nil {
+		return Config{}, err
+	}
+	return Config{ListenAddr: addr, PipeName: pipeName}, nil
+}
+
+// ValidatePipeName validates the local IPC endpoint (Windows named pipe name or
+// non-Windows development Unix socket path).
+func ValidatePipeName(name string) error {
+	if err := ipc.ValidateEndpoint(name); err != nil {
+		return fmt.Errorf("invalid IPC pipe endpoint %q: %w", name, err)
+	}
+	return nil
 }
 
 // ValidateListenAddr rejects non-loopback binds to prevent accidental exposure

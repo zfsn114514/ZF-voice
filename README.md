@@ -44,7 +44,7 @@ Cloudflare 仅承担控制面职责，不作为实时媒体中继。网络条件
 
 仓库从文档先行阶段进入了首轮代码骨架阶段。当前代码范围刻意保持精简，不把尚未实现的功能伪装成可用功能。
 
-- `server/` —— Go 自托管主机服务，包含本机健康/就绪检查、Windows Service 基础能力，以及已实现的 LiveKit v1.14.1 Windows AMD64 发行资产校验和安全解压安装器。
+- `server/` —— Go 自托管主机服务，包含仅允许 SYSTEM/提权管理员访问的 Windows Named Pipe 认证管理 IPC、回环只读健康/就绪检查（`/healthz`、`/readyz`）、Windows Service 基础能力，以及 LiveKit v1.14.1 Windows AMD64 发行资产校验和安全解压安装器。管理 IPC 架构见 [ADR-0001](docs/architecture/decisions/0001-local-management-ipc.md)。
 - `client/` —— Flutter Windows / Android 客户端基础界面；平台工程生成与 Flutter 构建验证尚未完成。
 - `docs/DEVELOPMENT_SPEC.md` —— 产品需求与验收标准。
 - `docs/AGENT_TASKS.md` —— Agent 开发任务拆分、执行流程、测试标准和完成定义。

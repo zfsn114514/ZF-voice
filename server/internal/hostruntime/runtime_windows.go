@@ -30,7 +30,7 @@ func Run(ctx context.Context, cfg config.Config, version string) error {
 
 	apiErr := make(chan error, 1)
 	livekitErr := make(chan error, 1)
-	go func() { apiErr <- host.Run(runCtx, cfg, version) }()
+	go func() { apiErr <- host.Run(runCtx, cfg, version, host.WithServiceMode("windows-service")) }()
 	go func() { livekitErr <- runLiveKit(runCtx) }()
 
 	select {

@@ -399,7 +399,8 @@
 ### 22.2 复用决策
 
 - [x] LiveKit 本身仍是选定媒体服务器，但旧 Node 启动器不适合作为新 Windows 服务器管理器。
-- [ ] 使用 Go 重新实现生命周期管理：Windows Service 安装/卸载、启动/停止/重启、开机启动、健康检查、崩溃恢复、受控 LiveKit 子进程管理、认证 IPC 和升级/回滚。
+- [~] 使用 Go 重新实现生命周期管理：Windows Service 安装/卸载、启动/停止/重启、开机启动、健康检查、崩溃恢复、受控 LiveKit 子进程管理、认证 IPC 和升级/回滚。
+  - 当前进展（A-01）：认证 IPC 已实现为 Windows Named Pipe（受保护 DACL 仅 SYSTEM/Administrators、防抢占首实例、令牌模拟与模拟级别核验、每连接 session + 递增 seq + 128 槽 ID 去重 + 时间窗防重放、超时与并发上限、协议版本协商）；管理操作不再暴露于 loopback HTTP，HTTP 仅保留只读 `/healthz`、`/readyz`。管理界面不再依赖旧启动器的明文 token/密钥文件。升级/回滚与真实主机安装验收仍未完成。
 - [ ] 固定支持的 LiveKit 版本，并在安装前验证下载文件；定义更新回滚和兼容策略。
 - [ ] 用新的直连部署契约替换 Cloudflare Tunnel 假设。媒体不得经过 Workers 或 Tunnel。当前版本仍不包含 TURN，必须明确说明直连限制。
 - [ ] 使用 Windows 受保护存储（例如 DPAPI）保存 API 凭证，限制文件/注册表 ACL，并在诊断信息中脱敏。

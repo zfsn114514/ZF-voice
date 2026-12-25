@@ -63,7 +63,7 @@ Windows 安装包包含：
 
 Go 服务负责进程生命周期、健康检查、配置校验、服务器注册、心跳和资源上报。LiveKit 作为独立子进程运行，并由 Go 服务监管。
 
-管理界面通过受限的本地接口与 Go 服务通信。默认不得将该接口暴露到公网。
+管理界面通过受限的本地接口与 Go 服务通信。默认不得将该接口暴露到公网。管理操作走仅允许 LocalSystem 与 Administrators（且令牌已提权）访问的 Windows Named Pipe IPC，HTTP 仅保留回环只读健康检查；详见 [ADR-0001](architecture/decisions/0001-local-management-ipc.md)。
 
 Windows 服务必须满足：
 
@@ -74,7 +74,7 @@ Windows 服务必须满足：
 - 子进程异常退出后，按照有上限的恢复策略重新启动。
 - 软件升级时保留配置和用户数据。
 
-Windows 服务封装方式、IPC 身份验证、权限边界、安装程序及升级回滚机制仍需通过原型验证。
+IPC 身份验证与权限边界已确定（见 [ADR-0001](architecture/decisions/0001-local-management-ipc.md)）：Named Pipe 受保护 DACL + 令牌模拟核验 + 每连接会话/序列号/时间戳防重放。Windows 安装程序、非提权管理界面的 UAC 提权交互及升级回滚机制仍待实现与验证。
 
 ## 4. 直连网络策略
 
@@ -174,7 +174,11 @@ Go 服务应提供经过身份验证的本地健康和指标数据，包括：
 
 ## 10. 架构决策记录
 
-未来的重要技术决策应记录在 `docs/architecture/decisions/`，包括：
+重要技术决策记录在 `docs/architecture/decisions/`：
+
+- [ADR-0001：本机管理接口认证与 IPC 安全边界](architecture/decisions/0001-local-management-ipc.md)（已接受，A-01）
+
+后续需要记录的领域包括：
 
 - Windows 服务封装方式与 IPC。
 - LiveKit 端口和 TLS 拓扑。
