@@ -18,7 +18,7 @@ const (
 	secretSubdirName     = "Secrets"
 	secretFileName       = "livekit.dpapi"
 	maxSecretFileBytes   = 1 << 20
-	privateDirectorySDDL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	privateDirectorySDDL = "O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
 func DefaultPath() (string, error) {
@@ -112,6 +112,13 @@ func verifyPrivateDirectory(path string) error {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return fmt.Errorf("read protected directory ACL %q: %w", path, err)
+	}
+	return validatePrivateSecurityDescriptor(path, sd)
+}
+
+func validatePrivateSecurityDescriptor(path string, sd *windows.SECURITY_DESCRIPTOR) error {
+	if sd == nil {
+		return errors.New("protected directory security descriptor is missing")
 	}
 	owner, _, err := sd.Owner()
 	if err != nil || owner == nil || owner.String() != "S-1-5-18" {
