@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
+	"github.com/zfsn114514/ZF-voice/server/internal/host"
 	"github.com/zfsn114514/ZF-voice/server/internal/hostruntime"
 	"github.com/zfsn114514/ZF-voice/server/internal/servicecontrol"
 )
@@ -45,7 +46,10 @@ func main() {
 	}
 
 	run := func(ctx context.Context) error {
-		return hostruntime.Run(ctx, cfg, version)
+		if servicecontrol.IsWindowsService() {
+			return hostruntime.Run(ctx, cfg, version)
+		}
+		return host.Run(ctx, cfg, version)
 	}
 
 	if servicecontrol.IsWindowsService() {
