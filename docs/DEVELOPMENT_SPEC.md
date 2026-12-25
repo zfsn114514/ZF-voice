@@ -1,212 +1,256 @@
-# ZFVoice — Development Specification
+# ZFVoice — 开发规格说明
 
-**Version:** 1.0 (baseline)  
-**Status:** Requirements baseline; technical validation and source audit remain open.
+**版本：** 1.0（基线）  
+**状态：** 需求基线已建立；技术验证和源代码审计仍在进行。
 
-## 1. Product definition
+## 1. 产品定义
 
-ZFVoice is a new, independently published software project that turns the existing ZFVoice web application in [zfsn114514/ZFSN](https://github.com/zfsn114514/ZFSN) into a cross-platform product.
+ZFVoice 是一个全新、独立发布的软件项目，目标是将现有 [zfsn114514/ZFSN](https://github.com/zfsn114514/ZFSN) 网站中的 ZFVoice 功能发展为跨平台产品。
 
-This is not a greenfield Discord clone and not merely a webview wrapper. The existing implementation is the functional and behavioral baseline. The new product must retain its established capabilities while adding native Windows and Android experiences and a self-hosted server model.
+本项目不是从零开发的 Discord 克隆，也不是简单套壳 WebView。现有实现是功能和行为基准。新产品必须保留已有能力，同时提供原生 Windows、Android 体验和自托管服务器模式。
 
-The original ZFSN website remains separate. This repository owns the new application's source, documentation, release history, and distribution artifacts.
+原有 ZFSN 网站继续作为独立项目存在。本仓库负责新应用的源代码、文档、版本历史和发行文件。
 
-## 2. Platforms
+## 2. 平台
 
-- **Windows:** Flutter desktop client and optional self-hosted server installation on the same PC.
-- **Android:** Flutter client only; Android does not host a server.
-- **Web:** Existing web experience remains interoperable with the new clients. Its media path must converge on the shared LiveKit architecture.
+- **Windows：** Flutter 桌面客户端，并允许在同一台电脑上安装自托管服务器。
+- **Android：** Flutter 客户端；Android 不承担服务器托管功能。
+- **Web：** 保留现有 Web 使用场景，并与新客户端互通。媒体链路必须逐步统一到 LiveKit 架构。
 
-All three clients must be able to discover and join the same server/channel and communicate with one another.
+三个平台都必须能够发现并加入同一服务器和频道，并彼此通信。
 
-## 3. Confirmed technology decisions
+## 3. 已确认的技术决策
 
-- Flutter for Windows and Android clients.
-- Go for the self-hosted server control service.
-- LiveKit SFU as the single media architecture across platforms.
-- Cloudflare Workers + D1 for the control plane.
-- GitHub Releases for application distribution and update artifacts.
-- No TURN in the current version.
-- No Cloudflare media relay and no Cloudflare Tunnel for ordinary UDP media traffic.
+- Windows 和 Android 客户端使用 Flutter。
+- 自托管服务器控制服务使用 Go。
+- 所有平台统一使用 LiveKit SFU 作为实时媒体架构。
+- 控制平面使用 Cloudflare Workers + D1。
+- 应用通过 GitHub Releases 分发和更新。
+- 当前版本不使用 TURN。
+- Cloudflare 不承担媒体中继，也不使用 Cloudflare Tunnel 转发普通 UDP 媒体流量。
 
-Do not reintroduce the legacy Cloudflare SFU or mesh media paths as alternate production architectures.
+不得重新引入旧版 Cloudflare SFU 或 Mesh 媒体链路作为生产环境的替代架构。
 
-## 4. Accounts and identity
+## 4. 账户与身份
 
-Retain compatibility with the existing account system and support Google, GitHub, and Steam sign-in.
+保留现有账户系统的兼容性，并支持 Google、GitHub 和 Steam 登录。
 
-Preserve existing registration/login and profile behavior, including profile synchronization across supported devices.
+保留现有注册、登录和个人资料行为，包括支持设备之间的资料同步。
 
-Guest users may join public channels and use permitted channel features, but cannot administer channels or servers.
+访客可以加入公开频道并使用获准的频道功能，但不能管理频道或服务器。
 
-Identity migration and account-linking rules must be designed before changing production authentication. Do not silently create duplicate accounts when OAuth identities overlap.
+修改生产认证系统前，必须设计身份迁移和账户关联规则。OAuth 身份发生重叠时，不得静默创建重复账户。
 
-## 5. Server ownership and administration
+## 5. 服务器所有权与管理
 
-- A user may create at most one server.
-- A server owner administers only their own server and its channels.
-- Server-scoped roles and authorization must prevent cross-server privilege escalation.
-- Owners can configure maximum concurrent users, channel count, live-stream count, and per-user upload/download limits.
-- The management panel shows online state, users, channels, streams, CPU, memory, and network throughput.
-- Offline servers are marked offline and monitored for recovery.
+- 一个用户最多创建一个服务器。
+- 服主只能管理自己的服务器及其频道。
+- 服务器级角色和授权必须阻止跨服务器权限提升。
+- 服主可以配置最大同时在线人数、频道数量、直播数量，以及每位用户的上传/下载限制。
+- 管理面板展示在线状态、用户、频道、直播、CPU、内存和网络吞吐量。
+- 离线服务器必须被标记为离线，并监测其恢复状态。
 
-### Windows service lifecycle
+### Windows 服务生命周期
 
-The Windows server installation must provide a user-friendly lifecycle without requiring command-line operation:
+Windows 服务器安装必须提供无需命令行操作的友好管理方式：
 
-- Install and remove the service.
-- Start, stop, and restart it from the application.
-- Start automatically with Windows.
-- Continue running after the management window closes.
-- Run independently of an interactive desktop login.
-- Recover from unexpected process termination.
-- Manage the bundled Go control service and LiveKit process with explicit health checks.
+- 安装和卸载服务。
+- 在应用内启动、停止和重启服务。
+- 随 Windows 自动启动。
+- 关闭管理窗口后继续运行。
+- 不依赖交互式桌面登录。
+- 进程意外终止后自动恢复。
+- 对 Go 控制服务和 LiveKit 进程进行独立管理和健康检查。
 
-The exact Windows service wrapper, privilege model, installer, signing, and upgrade strategy require implementation validation.
+具体 Windows 服务封装、权限模型、安装程序、代码签名和升级策略需要在实现阶段验证。
 
-## 6. Channels and moderation
+## 6. 频道与管理
 
-Preserve channel creation, editing and deletion; public and private channels; optional channel passwords (off by default); member allowlists; owner, administrator, and ordinary-member roles; and kick, ban, and mute operations.
+保留以下功能：
 
-Permissions must be scoped to the owning server. Guests may join public channels but cannot perform management actions.
+- 创建、编辑和删除频道。
+- 公开频道和私密频道。
+- 可选频道密码（默认关闭）。
+- 成员白名单。
+- 服主、管理员和普通成员角色。
+- 踢出、封禁和禁言操作。
 
-## 7. Voice and audio
+权限必须限定在所属服务器范围内。访客可以加入公开频道，但不能执行管理操作。
 
-Preserve the existing feature set:
+## 7. 语音与音频
 
-- Multi-user real-time voice.
-- Noise suppression.
-- Echo cancellation.
-- Automatic gain control.
-- Push-to-talk.
-- Microphone and speaker device selection.
-- Per-user volume and mute controls.
-- Voice activity detection and speaking indicators.
+必须保留现有功能：
 
-Platform-specific audio behavior must be documented and tested. A feature is not preserved merely because a UI control exists; it must work.
+- 多人实时语音。
+- 降噪。
+- 回声消除。
+- 自动增益控制。
+- 按键通话（PTT）。
+- 麦克风和扬声器设备选择。
+- 用户独立音量和静音控制。
+- 语音活动检测（VAD）和发言状态指示。
 
-## 8. Chat and file transfer
+必须记录并测试各平台的音频行为。仅仅保留一个 UI 控件，不代表对应功能已经迁移成功。
 
-Preserve existing real-time text chat and file transfer, including validation and channel authorization behavior.
+## 8. 聊天与文件传输
 
-**New-project attachment limit: 5 GB (5,000,000,000 bytes) per file.** This supersedes the legacy 8 MiB limit. Large attachments must use resumable chunked uploads, server-side streaming to disk/object storage, integrity verification, and resumable/range-capable downloads. Do not buffer an entire multi-gigabyte file in Worker memory or proxy the full file through Cloudflare Workers, Cloudflare Tunnel, or KV.
+保留现有实时文字聊天和文件传输，包括文件校验及频道权限行为。
 
-The source audit must establish exact legacy supported file types, storage backends, retention behavior, and message persistence. The existing file-type allowlist is a migration baseline, not permission to silently narrow supported formats. Distinguish transient in-memory message buffers from durable chat history.
+**新项目单个附件上限：5 GB（5,000,000,000 字节）。** 该限制取代旧版 8 MiB 上限。大型附件必须使用可断点续传的分块上传、服务端流式写入磁盘/对象存储、完整性校验，以及支持续传和 Range 的下载机制。
 
-## 9. Screen sharing and live streaming
+不得将数 GB 文件整体缓存在 Worker 内存中，也不得通过 Cloudflare Workers、Cloudflare Tunnel 或 KV 代理完整文件。
 
-Preserve existing screen/window sharing, quality controls, system-audio capture where supported, and independent viewing windows.
+源代码审计必须明确旧版支持的文件类型、存储后端、保留策略和消息持久化行为。旧版文件类型白名单是迁移基准，不允许在没有说明的情况下缩减支持格式。必须区分内存消息缓冲区和持久化聊天记录。
 
-### Cross-server live directory
+## 9. 屏幕共享与直播
 
-The first release scope includes a directory of live streams across registered servers. Each listing shows its title, cover image, viewer count, and server/channel association.
+保留现有屏幕/窗口共享、画质控制、平台支持时的系统音频采集，以及独立观看窗口。
 
-Members request permission to stream; the server owner approves the request.
+### 跨服务器直播广场
 
-### Multi-stream viewing
+第一版包含跨已注册服务器的直播目录。每个直播条目显示：
 
-Support two or more simultaneous streams, with independent volume, independent movable/resizable windows, full-screen mode, and picture-in-picture where supported.
+- 直播标题。
+- 封面图片。
+- 观看人数。
+- 所属服务器和频道。
 
-Windows should support separate stream windows. Android should support in-app floating playback and native picture-in-picture where platform constraints permit.
+成员申请开播，由服务器服主审批。
 
-## 10. Networking and media
+### 多路直播观看
 
-All platforms use LiveKit. Each self-hosted server runs its own LiveKit SFU.
+支持同时观看两路或更多直播，并具备：
 
-The control plane supplies server discovery data and short-lived connection credentials. Clients then connect directly to that server's LiveKit endpoint.
+- 每路独立音量。
+- 可独立移动、调整大小的窗口。
+- 全屏模式。
+- 平台支持时的画中画（PiP）。
 
-Current connectivity policy:
+Windows 应支持独立直播窗口。Android 应支持应用内悬浮播放，并在系统能力允许时支持原生 PiP。
 
-1. UDP preferred.
-2. ICE/STUN candidate discovery and connectivity checks.
-3. TCP fallback where supported.
-4. TURN is not used in this version.
+## 10. 网络与媒体
 
-This is a deliberate reachability trade-off. Some symmetric NAT, CGNAT, and restrictive firewall combinations will fail. The application must report connection failure clearly and must not imply that STUN guarantees traversal.
+所有平台统一使用 LiveKit。每个自托管服务器运行自己的 LiveKit SFU。
 
-Exact LiveKit ports, DNS records, TLS termination, IPv4/IPv6 support, and reverse-proxy configuration are engineering decisions to validate. Historical port suggestions are not final LiveKit settings.
+控制平面提供服务器发现信息和短期连接凭证。客户端随后直接连接该服务器的 LiveKit 端点。
 
-## 11. Control plane
+当前连接策略：
 
-Cloudflare Workers + D1 provide account and identity operations, OAuth callbacks and account linking, server registration and discovery, channel directory metadata, server heartbeat and online status, authorization and short-lived LiveKit credentials, cross-server live directory metadata, and user profile synchronization.
+1. UDP 优先。
+2. ICE/STUN 候选地址发现和连通性检查。
+3. 在支持的情况下使用 TCP 回退。
+4. 当前版本不使用 TURN。
 
-The control plane does not relay voice, video, screen-share, or other real-time media.
+这是明确的网络可达性取舍。部分对称型 NAT、CGNAT 和严格防火墙组合会导致连接失败。应用必须清晰报告连接失败，不能暗示 STUN 可以保证穿透所有网络。
 
-Data ownership and persistence boundaries between D1, server-local storage, and file storage must be specified before implementation.
+LiveKit 的具体端口、DNS 记录、TLS 终止、IPv4/IPv6 支持和反向代理配置均需工程验证。历史端口建议不是最终配置。
 
-## 12. Appearance and help
+## 11. 控制平面
 
-Develop a new consistent theme and personalization system; the existing web appearance is not assumed to provide the required native theme system.
+Cloudflare Workers + D1 负责：
 
-Planned capabilities include multiple themes, custom backgrounds, GIF and video backgrounds, animation effects, and a GPU acceleration setting enabled by default.
+- 账户和身份操作。
+- OAuth 回调和账户关联。
+- 服务器注册与发现。
+- 频道目录元数据。
+- 服务器心跳和在线状态。
+- 权限校验和短期 LiveKit 凭证。
+- 跨服务器直播目录元数据。
+- 用户资料同步。
 
-A help/tutorial entry point is opened by the user through a “?” button. Tutorials must not automatically pop up or be pushed.
+控制平面不转发语音、视频、屏幕共享或其他实时媒体。
 
-## 13. Updates and distribution
+实现前必须明确 D1、服务器本地存储和文件存储之间的数据归属与持久化边界。
 
-- Publish independently through this repository's GitHub Releases.
-- Automatically check for and download updates.
-- Ask the user to confirm installation.
-- Do not require Cloudflare R2 for release distribution.
-- Keep client and server component compatibility explicit.
-- Protect server data and configuration during upgrades.
-- Android distribution/update behavior must respect Android platform rules.
+## 12. 外观与帮助
 
-## 14. Security
+重新开发统一的主题和个性化系统，不能假设现有 Web 外观已经具备原生主题能力。
 
-Use encrypted transport for control-plane and media connections. End-to-end encryption is not a requirement for the current scope.
+计划支持：
 
-Enforce server-scoped authorization on the server side; never trust client-side role flags. Use short-lived media credentials and protect server secrets. Do not commit secrets or production credentials. Preserve account ownership during migration.
+- 多种主题。
+- 自定义背景。
+- GIF 和视频背景。
+- 动画效果。
+- 默认开启的 GPU 加速设置。
 
-## 15. Migration and audit requirements
+帮助/教程入口由用户点击“？”按钮打开。教程不得自动弹出，也不得主动推送。
 
-Before replacing a legacy subsystem, audit its implementation and record its behavior, API/data dependencies, authorization rules, storage and retention behavior, platform assumptions, compatibility requirements, and tests proving feature parity.
+## 13. 更新与分发
 
-The migration checklist belongs in MIGRATION_AUDIT.md. The initial audit must inspect the actual source tree, not rely solely on old README claims or previous summaries.
+- 通过本仓库的 GitHub Releases 独立发布。
+- 自动检查并下载更新。
+- 由用户确认后再安装。
+- 不依赖 Cloudflare R2 分发发行文件。
+- 明确客户端与服务器组件的版本兼容关系。
+- 升级过程中保护服务器数据和配置。
+- Android 分发和更新必须遵守 Android 平台规则。
 
-## 16. Acceptance criteria
+## 14. 安全
 
-A release candidate must demonstrate:
+控制平面和媒体连接使用加密传输。当前范围不要求端到端加密（E2EE）。
 
-1. One account can sign in on Windows, Android, and Web.
-2. All three platforms can join the same server and channel.
-3. Cross-platform voice communication works.
-4. Existing audio processing and device controls work.
-5. Text chat and file transfer work with correct permissions.
-6. Screen sharing works on supported platforms.
-7. UDP-first connection and TCP fallback are exercised.
-8. No-TURN limitations are surfaced honestly.
-9. Server owners can administer only their own servers.
-10. Windows server service runs independently of the UI and recovers after restart.
-11. Server monitoring reports accurate state and resource use.
-12. The live directory discovers streams across servers.
-13. Multi-stream viewing works within platform limits.
-14. Existing account identity and data survive migration.
-15. Updates preserve server data and configuration.
-16. Every audited legacy feature has a documented parity result.
+必须在服务端执行服务器级权限校验，不能信任客户端角色标记。使用短期媒体凭证并保护服务器密钥。不得提交密钥或生产凭据。账户迁移必须保留账户所有权。
 
-## 17. Explicit exclusions and safeguards
+## 15. 迁移与审计要求
 
-- Do not remove existing ZFVoice functionality without explicit approval.
-- Do not turn this repository into a subdirectory or release channel of ZFSN.
-- Do not overwrite or disrupt the original website as part of this project.
-- Do not add TURN to the current network design.
-- Do not route media through Cloudflare Workers or Cloudflare Tunnel.
-- Do not give a server owner authority over another owner's server.
-- Do not add a friends system.
-- Do not make Android a hosting platform.
-- Do not delete or migrate production data before a tested migration plan exists.
+替换旧系统子模块之前，必须审计其真实实现，并记录：
 
-## 18. Open technical validation items
+- 源文件和函数。
+- 当前用户可见行为。
+- 数据/API 依赖。
+- 权限检查。
+- 存储和保留行为。
+- 新实现映射。
+- 兼容性和迁移风险。
+- 证明功能一致性的测试用例。
 
-- Exact LiveKit deployment ports and TLS/WSS topology.
-- Direct connectivity across IPv4, IPv6, DDNS, NAT, and CGNAT environments without TURN.
-- D1 versus server-local persistence boundaries.
-- Existing account/OAuth identity linking, especially Steam.
-- Windows service installation, elevation, signing, rollback, and recovery.
-- Flutter LiveKit SDK parity and web interoperability.
-- Android background audio and picture-in-picture limits.
-- Existing chat persistence and file storage semantics.
-- Cross-server stream discovery freshness and authorization.
+迁移清单维护在 `MIGRATION_AUDIT.md`。初始审计必须检查实际源代码目录，不能只依赖旧 README、部署文档或之前的总结。
 
-These are engineering investigations, not reversals of confirmed product requirements.
+## 16. 验收标准
+
+候选发布版本必须证明：
+
+1. 同一账户可以在 Windows、Android 和 Web 登录。
+2. 三个平台可以加入同一服务器和频道。
+3. 跨平台语音通信正常。
+4. 现有音频处理和设备控制正常。
+5. 文字聊天和文件传输具有正确的权限控制。
+6. 支持的平台可以正常屏幕共享。
+7. UDP 优先连接和 TCP 回退均经过测试。
+8. 如实呈现无 TURN 的网络限制。
+9. 服主只能管理自己的服务器。
+10. Windows 服务器服务独立于 UI 运行，并能在重启后恢复。
+11. 服务器监控准确报告状态和资源使用情况。
+12. 直播广场能够发现不同服务器的直播。
+13. 多路直播观看在平台能力范围内正常工作。
+14. 现有账户身份和数据在迁移后得到保留。
+15. 软件更新不会破坏服务器数据和配置。
+16. 每项经过审计的旧功能都有明确的迁移结果记录。
+
+## 17. 明确排除项与保护原则
+
+- 未经明确批准，不得删除现有 ZFVoice 功能。
+- 不得将本仓库变成 ZFSN 的子目录或发布渠道。
+- 本项目不得覆盖或破坏原有网站。
+- 当前网络设计不得加入 TURN。
+- 不得通过 Cloudflare Worker 或 Tunnel 中转实时媒体。
+- 不得把 5 GB 文件整体载入内存或通过 Worker/KV 中转。
+- 不得把 UI 中隐藏的按钮当作权限控制。
+- 不得将旧版临时消息缓冲区描述为永久聊天历史。
+- 不得宣称 Flutter 客户端已支持尚未在目标平台验证的浏览器 API。
+
+## 18. 尚待验证的技术事项
+
+以下事项必须通过原型、官方文档核验或自动化测试后才能冻结：
+
+- LiveKit 版本、端口范围、TLS/WSS 和 TCP 回退配置。
+- Windows Service 封装、权限提升、IPC 认证和升级回滚。
+- LiveKit 可执行文件下载校验、版本固定和供应链安全。
+- Windows 防火墙规则和安装/卸载回滚。
+- Flutter Windows/Android 音频设备枚举、路由、蓝牙和后台行为。
+- Android 屏幕共享、悬浮播放和原生 PiP 的平台限制。
+- OAuth 账户迁移、账户关联冲突和会话撤销。
+- 聊天历史、附件元数据、存储配额和删除策略。
+- 5 GB 断点续传的分块大小、并发和异常恢复策略。
+- 跨服务器直播目录的生命周期、审核、下线和观看人数统计。
