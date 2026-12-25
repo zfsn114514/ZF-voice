@@ -85,10 +85,15 @@ type Config struct {
 	// nil the attachment routes fail closed with 403 forbidden. It does not
 	// affect upload endpoints.
 	AttachmentPolicy AttachmentPolicy
-	// Idempotency overrides the in-memory idempotency cache used by create and
-	// complete. When nil a bounded cache is created from IdempotencyTTL,
-	// MaxIdempotencyEntries and Clock.
+	// Idempotency overrides the idempotency cache used by create and complete.
+	// When nil a cache is created from IdempotencyTTL, MaxIdempotencyEntries,
+	// Clock and (when set) IdempotencyDir.
 	Idempotency *IdempotencyCache
+	// IdempotencyDir, when non-empty and Idempotency is nil, backs the default
+	// idempotency cache with on-disk records in that directory (created with
+	// 0700 permissions) so completed create/complete responses replay after a
+	// host restart. When empty the default cache is process-local only.
+	IdempotencyDir string
 	// MaxRequestBytes bounds JSON request bodies (default 64 KiB). Larger
 	// bodies return 413 payload_too_large both from Content-Length and while
 	// streaming.
@@ -97,7 +102,8 @@ type Config struct {
 	// (24 hours).
 	SessionTTL time.Duration
 	// IdempotencyTTL is the lifetime of a cached idempotent response when
-	// Idempotency is nil (default 24 hours).
+	// Idempotency is nil (default 24 hours). It also bounds how long a
+	// persisted record created by this process remains replayable.
 	IdempotencyTTL time.Duration
 	// MaxIdempotencyEntries bounds the default cache when Idempotency is nil
 	// (default 4096).
@@ -201,7 +207,20 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	idem := cfg.Idempotency
 	if idem == nil || idem.entries == nil {
-		idem = newIdempotencyCache(idemTTL, maxIdem, clock)
+		if cfg.IdempotencyDir != "" {
+			persistent, err := OpenPersistentIdempotencyCache(PersistentIdempotencyConfig{
+				Dir:        cfg.IdempotencyDir,
+				TTL:        idemTTL,
+				MaxEntries: maxIdem,
+				Clock:      clock,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("hostdata: persistent idempotency: %w", err)
+			}
+			idem = persistent
+		} else {
+			idem = newIdempotencyCache(idemTTL, maxIdem, clock)
+		}
 	}
 	return &handler{
 		engine:             cfg.Engine,

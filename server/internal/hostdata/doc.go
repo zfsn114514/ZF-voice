@@ -45,10 +45,20 @@
 //     wrong-secret tokens 401 unauthorized, and foreign-server/attachment or
 //     wrong-token-type requests (including a download token on DELETE) 403
 //     forbidden. A nil policy also fails closed with 403.
-//   - Create/complete idempotency is an in-memory, bounded, TTL cache. It is
-//     lost on restart; after a restart a retried Idempotency-Key creates a new
-//     upload session (the engine itself still makes Complete idempotent for
-//     identical parameters).
+//   - Create/complete idempotency uses a bounded, TTL cache keyed by
+//     sha256(scope, serverId, token jti, resource, Idempotency-Key). When
+//     Config.IdempotencyDir is set (host.Run passes <data root>/idempotency)
+//     completed responses are persisted there as 0600 JSON records written
+//     atomically through a synced temp file and rename, then reloaded on the
+//     next start, so an identical retry replays the stored response
+//     (Idempotency-Replayed: true) across a host restart while a different
+//     body still conflicts. Records store only the key hash, request-body
+//     hash, status, body and expiry (never the raw key, Idempotency-Key or
+//     upload token). Expired or key-hash-mismatched records are removed on
+//     open; corrupt, oversized or unknown files are ignored without failing
+//     startup, and a failed write degrades to process-local replay. The store
+//     is single-host: it is not shared between hosts, and a replayed create
+//     may reference a session that has since expired or been aborted.
 //   - Upload/download bandwidth limits are enforced in this handler through
 //     Config.UploadBytesPerSecond / Config.DownloadBytesPerSecond: one shared
 //     token bucket per direction paces chunk PUT bodies and attachment GET

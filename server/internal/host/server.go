@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
@@ -167,11 +168,16 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 			}
 			attachmentPolicy = downloadPolicy
 		}
+		// Persist completed create/complete idempotent responses under the
+		// data volume so retries with the same Idempotency-Key replay across
+		// host restarts; Reconcile ignores this directory.
+		idempotencyDir := filepath.Join(cfg.DataRootDir, "idempotency")
 		handler, err := hostdata.NewHandler(hostdata.Config{
 			Engine:                           engine,
 			ServerID:                         serverID,
 			UploadTokenSecret:                cfg.UploadTokenSecret,
 			AttachmentPolicy:                 attachmentPolicy,
+			IdempotencyDir:                   idempotencyDir,
 			UploadBytesPerSecond:             cfg.DataUploadBytesPerSecond,
 			DownloadBytesPerSecond:           cfg.DataDownloadBytesPerSecond,
 			UploadServerRequestsPerMinute:    cfg.DataUploadServerRequestsPerMinute,

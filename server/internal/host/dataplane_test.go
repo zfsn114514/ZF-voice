@@ -665,3 +665,165 @@ func TestRunInstallsDefaultDownloadTokenPolicy(t *testing.T) {
 		t.Fatal("host did not stop after context cancellation")
 	}
 }
+
+func TestRunReplaysIdempotentCreateAcrossRestart(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a host process")
+	}
+	cfg := dataPlaneConfig(t)
+	httpsClient := &http.Client{
+		Timeout: 3 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12},
+		},
+	}
+
+	const (
+		channelID = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9c05"
+		userID    = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9c06"
+		uploadJti = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9c03"
+		idemKey   = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9c04"
+	)
+	content := []byte("hello world!")
+	sum := sha256.Sum256(content)
+	now := time.Now().UTC().Unix()
+	token := signHostTestToken(t, cfg.UploadTokenSecret, map[string]any{
+		"typ":       "zfvoice-upload-v1",
+		"serverId":  testServerID,
+		"channelId": channelID,
+		"userId":    userID,
+		"maxBytes":  int64(5000000000),
+		"chunkSize": int64(1048576),
+		"iat":       now,
+		"exp":       now + 900,
+		"jti":       uploadJti,
+	})
+	createBody := func(filename string) []byte {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{
+			"filename":   filename,
+			"mimeType":   "text/plain",
+			"totalBytes": int64(len(content)),
+			"sha256Hex":  hex.EncodeToString(sum[:]),
+		})
+		if err != nil {
+			t.Fatalf("marshal create body: %v", err)
+		}
+		return raw
+	}
+	// start launches a host process over cfg's data root and returns its
+	// data-plane base URL plus a stop function.
+	start := func() (string, func()) {
+		t.Helper()
+		runCfg := cfg
+		runCfg.ListenAddr = freeLoopbackAddr(t)
+		runCfg.PipeName = testPipeEndpoint(t)
+		runCfg.DataListenAddr = freeLoopbackAddr(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- Run(ctx, runCfg, "test") }()
+		baseURL := "https://" + runCfg.DataListenAddr
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			resp, err := httpsClient.Get(baseURL + "/v1/host/uploads")
+			if err == nil {
+				_ = resp.Body.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				cancel()
+				t.Fatalf("host data plane did not start: %v", err)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		stop := func() {
+			t.Helper()
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("Run() error = %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("host did not stop after context cancellation")
+			}
+		}
+		return baseURL, stop
+	}
+	postCreate := func(baseURL string, body []byte) (*http.Response, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, baseURL+"/v1/host/uploads", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("new create request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Idempotency-Key", idemKey)
+		resp, err := httpsClient.Do(req)
+		if err != nil {
+			t.Fatalf("create request: %v", err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read create response: %v", err)
+		}
+		return resp, raw
+	}
+
+	// First host process executes the create and persists the response.
+	base1, stop1 := start()
+	resp1, body1 := postCreate(base1, createBody("note.txt"))
+	if resp1.StatusCode != http.StatusCreated {
+		stop1()
+		t.Fatalf("first create status = %d; body=%s", resp1.StatusCode, body1)
+	}
+	if got := resp1.Header.Get("Idempotency-Replayed"); got != "" {
+		stop1()
+		t.Fatalf("first create Idempotency-Replayed = %q, want empty", got)
+	}
+	var session filetransfer.UploadSession
+	if err := json.Unmarshal(body1, &session); err != nil || !filetransfer.IsUUIDv7(session.UploadSessionID) {
+		stop1()
+		t.Fatalf("decode first create: %v; body=%s", err, body1)
+	}
+	stop1()
+
+	idempotencyDir := filepath.Join(cfg.DataRootDir, "idempotency")
+	entries, err := os.ReadDir(idempotencyDir)
+	if err != nil {
+		t.Fatalf("read persisted idempotency directory: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("persisted idempotency files = %d, want 1", len(entries))
+	}
+
+	// Second host process over the same data root replays the stored 201
+	// response for the identical Idempotency-Key and request body.
+	base2, stop2 := start()
+	resp2, body2 := postCreate(base2, createBody("note.txt"))
+	if resp2.StatusCode != http.StatusCreated {
+		stop2()
+		t.Fatalf("replay after restart status = %d; body=%s", resp2.StatusCode, body2)
+	}
+	if got := resp2.Header.Get("Idempotency-Replayed"); got != "true" {
+		stop2()
+		t.Fatalf("replay after restart Idempotency-Replayed = %q, want true", got)
+	}
+	if !bytes.Equal(body1, body2) {
+		stop2()
+		t.Fatalf("replay body differs after restart:/nfirst: %s\nreplay: %s", body1, body2)
+	}
+	if entries, err := os.ReadDir(idempotencyDir); err != nil || len(entries) != 1 {
+		stop2()
+		t.Fatalf("persisted idempotency files after replay = %d (err=%v), want 1", len(entries), err)
+	}
+
+	// Reusing the key with a different body still conflicts after restart.
+	resp3, body3 := postCreate(base2, createBody("other.txt"))
+	if resp3.StatusCode != http.StatusConflict || !strings.Contains(string(body3), "idempotency_conflict") {
+		stop2()
+		t.Fatalf("conflict after restart status = %d; body=%s", resp3.StatusCode, body3)
+	}
+	stop2()
+}

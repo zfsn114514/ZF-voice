@@ -102,6 +102,13 @@
 - Flutter 下载：`AttachmentController.preview` 在重新获取附件元数据后，优先使用 `Attachment.downloadUrl` 中的 `download_token` 作为 `HostDataClient` 下载凭据，地址未携带令牌时回退会话令牌；下载地址缺失或形状不符时显示明确错误。`HostDataClient.downloadAttachment` 仍只发送 `Authorization: Bearer`（主机两种入口等价）。
 - Flutter 删除：`sendJsonRequest`/`ApiCaller` 支持可选的 `onHeaders` 回调（小写键响应头，在判断状态码前调用）；`AttachmentsApi.getAttachmentAccess` 读取 `GET /v1/attachments/{id}` 的 `X-Attachment-Delete-Token`（头部名大小写不敏感，去除首尾空白；缺失、为空、超过 4096 字符或含空白/控制字符时按 null fail closed），`getAttachment` 保持只返回契约内 `Attachment`。`HostDataClient.deleteAttachment` 新增可选 `deleteToken` 覆盖默认凭据，本地拒绝含空白/控制字符或超长的令牌（`validation_error`，不发请求），只经 `Authorization: Bearer` 提交、不使用 `?download_token=`。`AttachmentController.delete` 先取元数据与删除令牌：下载地址缺失/形状不符返回 403 `forbidden`（不访问主机）；无删除令牌（非上传者且非 `owner`/`admin`，或响应头畸形）返回 403 `forbidden`「当前账号无权删除该附件」且不访问主机；有令牌时直连主机 `DELETE /v1/host/attachments/{id}`，204 后记录 `lastDeletedAttachmentId` 并清空预览状态，主机错误信封原样映射；频道页新增「删除附件」按钮。删除令牌不进入 `ResponseMeta`/日志/URL。
 
+### 12. 创建/完成幂等响应的跨重启持久化（`hostdata.IdempotencyCache`）
+
+- `IdempotencyCache` 以 `sha256(scope, serverId, token jti, resource, Idempotency-Key)` 作为内存索引键与磁盘文件名，原始缓存键（含上传令牌 `jti` 与 `Idempotency-Key`）不落盘；并发同键同体请求仍合并为一次执行，同键异体返回 `idempotency_conflict`。
+- 当 `hostdata.Config.IdempotencyDir` 非空（`host.Run` 自动传入 `<ZFVOICE_DATA_ROOT>/idempotency/`；该目录不属于 `filetransfer` 存储布局，启动对账不触碰）时，`finish` 在唤醒等待者之前把成功响应写成 `0600` JSON 记录：`version/keyHash/requestHash/status/body(base64)/expiresAt`。写入经同目录临时文件 `.tmp-*`、`fsync` 与 `os.Rename` 原子替换；失败只降级为进程内重放，不影响在线响应；pending 执行不落盘，失败执行不写记录。
+- 打开时（`OpenPersistentIdempotencyCache`）创建 `0700` 目录并加载未过期记录：过期或 `keyHash` 与文件名不符的记录删除；损坏 JSON、未知字段、超长（>128 KiB）、非 2xx、空 `expiresAt` 或请求体哈希非 64 位十六进制的记录忽略；`*.json` 之外的未知文件保留不动，`.tmp-*` 残留清除。加载后超过 `MaxIdempotencyEntries` 时按最接近过期优先淘汰并删除文件；运行期淘汰/过期同样删除对应文件。
+- 语义边界：持久化记录仅本机单实例可重放，不跨主机/多实例共享；记录 TTL 为写入时的 `IdempotencyTTL`（默认 24 小时，与进程内一致）；缓存键包含上传令牌 `jti`，因此必须使用同一令牌（未重新签发）才会重放，新令牌会重新执行；重放出的创建/完成响应可能指向已过期或已中止的上传会话（与进程内缓存语义相同，客户端应以会话查询结果为准）。
+
 ## 验证证据
 
 - 命令（工作目录 `server/`，Go 1.23.12 windows/amd64）：
@@ -125,14 +132,18 @@
   - Worker：`node --test`（`control-plane/worker`）→ 184/184 通过（`uploads.test.js` 新增下载令牌结构/签名/用户绑定/缺少密钥 503 用例，以及删除令牌仅签发给上传者或 `owner`/`admin`、普通成员无响应头、软删除附件 404 且不泄露令牌、令牌不进 `downloadUrl` 等用例）；`node --test docs/contracts` → 8/8 通过。
   - Flutter（删除流程新增，Flutter 3.24.5 / Dart 3.5.4）：`flutter analyze` → No issues found；`flutter test` → 192/192 通过（其中删除流程新增 9 项：`getAttachmentAccess` 读取响应头删除令牌且 `getAttachment` 不变、普通成员无头/空白/含空白/控制字符/超长按无权限处理、`parseAttachmentDeleteToken` 大小写与边界、失败响应不产生访问对象、`HostDataClient.deleteAttachment` 显式令牌覆盖默认凭据与非法令牌本地拒绝、控制器删除成功并清理预览状态/无删除令牌 403 不访问主机/下载地址形状不符/主机 404 如实返回）。
   - 未验证：真实 Worker→主机→Flutter 跨进程联调与真实网络下载/删除未做；未在真机/模拟器运行删除界面；令牌无逐令牌撤销（仅短 TTL 与密钥轮换）；未运行 `go test -race`（本机无 gcc）。
+- 幂等响应持久化验证（新增部分）：
+  - `gofmt -l internal/hostdata internal/host internal/filetransfer internal/config internal/ratelimit` → 空；`go vet ./...` → 通过；`go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` → 16 个包全部 `ok`（hostdata 约 4.3 s、host 约 1.2 s）；未运行 `go test -race`（本机无 gcc）。
+  - `hostdata/idempotency_store_test.go` 覆盖：创建响应跨处理器重启重放（`Idempotency-Replayed: true`、响应体与会话 ID 相同、同键异体仍 409、新键新建会话、无残留 `.tmp-*`）、完成响应跨重启重放与冲突、记录 TTL（1 分钟）过期后打开即删除文件并重新执行、损坏/未知字段/超长/键哈希不符/未知文件/残留临时文件共存时仍正常加载且只删除键哈希不符记录与临时文件、条数上限在写盘与重新打开时均淘汰并删文件、记录文件不含原始 `Idempotency-Key`/`jti`/上传令牌/共享密钥且仅含 `keyHash`、非 Windows 平台权限 `0600` 且文件名为 `sha256(缓存键)`、`IdempotencyDir` 指向普通文件时 `NewHandler` 失败而显式 `Idempotency` 缓存优先、写盘失败后仍在内存重放并释放等待者且失败执行不落盘；`host/dataplane_test.go` 的 `TestRunReplaysIdempotentCreateAcrossRestart` 启动两个真实主机进程（同一数据卷、不同监听地址）验证创建跨进程重启重放与冲突。
+  - 未验证：多机共享数据卷的跨实例幂等共享未实现；重启后重放指向已过期/已中止会话时的客户端处理未做真实联调；写盘与并发淘汰的极端交错未做压力/模糊测试。
 
 ## 已知限制与未完成项
 
-- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；带宽整形见 §8，按维度请求级限流、`X-RateLimit-*` 响应头与 429 `rate_limited` + `Retry-After` 见 §9，启动存储对账见 §10，下载/删除授权令牌见 §11。
+- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；带宽整形见 §8，按维度请求级限流、`X-RateLimit-*` 响应头与 429 `rate_limited` + `Retry-After` 见 §9，启动存储对账见 §10，下载/删除授权令牌见 §11，创建/完成幂等响应的跨重启持久化见 §12。
 - **删除令牌仅覆盖内置策略路径**：Worker 仅在元数据读取响应头向附件上传者或服务器 `owner`/`admin` 签发 300 秒删除令牌，主机只接受 Bearer 删除令牌；Flutter 已接入 `X-Attachment-Delete-Token` 读取与删除调用（无令牌时本地 403 且不访问主机），若部署把主机 `AttachmentPolicy` 替换为接受会话令牌的自定义策略，删除令牌缺失时客户端仍会以 403 拒绝。角色降级/成员移除后已签发删除令牌最多在 TTL 内仍有效。Flutter 仍无完整下载界面（仅前 1 KB Range 预览）。
 - **令牌为 bearer 凭据**：300 秒 TTL，无逐令牌撤销列表；成员/封禁变更最多在 TTL 内继续有效，密钥轮换同时废止所有上传、下载与删除令牌；下载令牌位于 URL 查询参数，部署侧需避免日志/Referer 泄露完整 `downloadUrl`。
 - **未实测真实 5 GB 传输**：上限、块数、写入封印与完成阶段均以边界逻辑与拒绝路径验证，未在真实磁盘/网络写入 5 GB；真实带宽与并发最优分块大小仍待验证（E-02 契约中标注为工程参数待验证）。
-- **未实现**多段 Range、S3 兼容后端、运行期周期性孤儿对账（仅启动时对账；不一致条目仅报告不自动修复）、跨重启/跨实例共享的请求限流计数。
+- **未实现**多段 Range、S3 兼容后端、运行期周期性孤儿对账（仅启动时对账；不一致条目仅报告不自动修复）、跨重启/跨实例共享的请求限流计数、跨实例共享的幂等响应（幂等记录只在本机数据卷内跨重启有效）。
 - 请求级限流与带宽整形均为进程内实现，未在真实网络环境做压力/吞吐验收。
 - 二进制签名校验仅覆盖魔数/前缀，不解析 OOXML 包结构或 MP4 内部盒，不替代病毒扫描或更深层格式校验。
 - 本机无 gcc，未运行 `go test -race`；并发正确性由每会话互斥锁、原子重命名与并发测试验证。
