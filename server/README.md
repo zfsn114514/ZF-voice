@@ -5,7 +5,7 @@
 ## 当前实现
 
 - 标准库 HTTP 服务。
-- 默认只监听本机回环地址 `127.0.0.1:17890`。
+- 仅监听本机回环地址，默认 `127.0.0.1:17890`；程序会拒绝公网或局域网绑定。
 - `GET /healthz`：返回服务健康状态、版本和 UTC 时间。
 - `GET /readyz`：返回当前就绪状态。
 - 收到 SIGINT / SIGTERM 时执行优雅关闭。
@@ -22,14 +22,14 @@ go run ./cmd/zfvoice-server
 
 然后访问 `http://127.0.0.1:17890/healthz`。
 
-可通过环境变量或参数修改监听地址：
+可以更改端口，但必须继续绑定回环地址：
 
 ```bash
-ZFVOICE_LISTEN_ADDR=127.0.0.1:17890 go run ./cmd/zfvoice-server
-go run ./cmd/zfvoice-server -listen 127.0.0.1:17890
+ZFVOICE_LISTEN_ADDR=127.0.0.1:17891 go run ./cmd/zfvoice-server
+go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 ```
 
-**安全边界：** 当前只实现无敏感数据的本机健康检查。尚未实现管理 API、Windows Service 安装、LiveKit 进程管理或远程控制。不要把监听地址改为公网地址。
+**安全边界：** 当前只实现不包含敏感数据的本机健康检查。尚未实现管理 API、Windows Service 安装、LiveKit 进程管理或远程控制。公网/LAN 监听被程序主动拒绝。
 
 ## 后续实现顺序
 
