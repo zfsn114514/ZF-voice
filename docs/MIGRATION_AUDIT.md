@@ -97,3 +97,67 @@ For every inspected feature, record source files and functions, current user-vis
 ## 9. Completion gate
 
 Do not declare migration complete until every applicable checklist item has a source reference, target mapping, and passing acceptance test or a clearly documented platform limitation approved by the project owner.
+
+
+## 10. First-pass source findings (verified)
+
+The following findings were checked directly against the current source files. They are documented as migration facts, not as completed target implementation.
+
+### Authentication and identity — partial source audit
+
+Sources: `src/voice-auth.js`, `src/voice-core.js`, `src/voice-social.js`.
+
+- [x] Session identity is stored in a D1-backed `voice_sessions` table; the database stores a SHA-256 hash of the session token rather than the raw token.
+- [x] The primary session cookie is HttpOnly. Cookie configuration uses SameSite=Lax and HTTPS-aware Secure behavior.
+- [x] Remembered sessions are configured for 30 days; short sessions use a browser-session cookie with a 12-hour server-side expiry. The core module also defines legacy 7-day session handling and a 90-day absolute sliding-renewal ceiling.
+- [x] Password records use PBKDF2-SHA512 through the shared library implementation. The source comments identify a 100,000-iteration Workers WebCrypto constraint; this must be re-evaluated for the new authentication service rather than blindly copied.
+- [x] Google, GitHub, and Steam providers exist. Google uses OIDC authorization code + PKCE; GitHub uses OAuth App authorization code; Steam uses OpenID 2.0 `check_authentication` and does not require a Steam Web API key for sign-in.
+- [x] First-time social sign-in can create a ZFVoice account and link the provider identity. Identity records use provider + provider subject as a composite key.
+- [ ] Full account-linking, collision, recovery, and production migration paths still require end-to-end review and tests.
+
+### Chat attachments — partial source audit
+
+Source: `src/voice-auth.js`; room message handling in `src/voice-room.js`.
+
+- [x] The upload size limit is 8 MiB.
+- [x] The declared MIME allowlist includes JPEG, PNG, WebP, GIF, PDF, plain text, ZIP, legacy Word/Excel/PowerPoint, DOCX/XLSX/PPTX, MP3, and MP4.
+- [x] The upload path performs server-side content-signature checks for the listed binary formats; plain text is accepted by MIME path.
+- [x] The default storage path uses the existing Worker MEDIA KV binding. An optional local file service can be used when `VOICE_FILE_BASE` and `VOICE_FILE_SECRET` are configured.
+- [x] Downloads are routed through Worker session and channel visibility checks; the source describes channelId-based isolation.
+- [ ] The full file-service implementation, object key lifecycle, cleanup/retention, and maximum KV object/chunk behavior still need inspection.
+- [ ] The client-side upload UX, progress, retry, preview, and download behavior still need a separate UI audit.
+
+### Room signaling and message retention — partial source audit
+
+Source: `src/voice-room.js`.
+
+- [x] The legacy room runtime is a Cloudflare Durable Object using WebSocket Hibernation and serialized WebSocket attachments for member state.
+- [x] The join response returns the latest 50 in-memory chat messages.
+- [x] The room class initializes `chatMessages` as an in-memory array. This alone does not establish durable message history; persistence and eviction behavior require further inspection.
+- [x] The legacy room signaling path includes a `signal` message for relaying peer SDP/ICE data, so the old mesh path must be removed from the new production media architecture.
+- [ ] Complete message event handling, moderation broadcasts, member cleanup, and DO persistence behavior still need review.
+
+### Legacy deployment documentation — verified architecture mismatch
+
+Source: `docs/voice-deploy.md`.
+
+- [x] The legacy deployment guide describes Cloudflare Worker + Durable Object + D1 + KV + Cloudflare Realtime SFU as the default production architecture.
+- [x] It describes Cloudflare TURN as an optional media connectivity service.
+- [x] It describes self-hosted LiveKit as an optional advanced mode, not the default.
+- [x] This legacy deployment guide is not an authoritative deployment plan for the new project. The new project requirements supersede it: LiveKit is the unified media layer, each owner's Windows host runs its own LiveKit SFU, and TURN is excluded from the current version.
+- [ ] Existing deployment scripts and configuration files still need a file-by-file review before deciding what can be reused.
+
+### Security observations to preserve or improve
+
+- [x] The source uses parameterized D1 queries in the inspected authentication paths.
+- [x] The source comments specify Origin checks on write operations.
+- [x] Room tickets are HMAC-signed, expire after five minutes, and are bound to a channel identifier in `voice-core.js`.
+- [ ] The new design must replace global-admin assumptions with explicit server-scoped ownership and role checks. Every mutation endpoint must be audited for authorization at the service boundary.
+
+## 11. Next audit targets
+
+1. Inspect the complete `voice-realtime.js` route handlers for channel ownership, global-admin checks, and LiveKit token issuance.
+2. Inspect `voice-room.js` in full for chat persistence, kick/mute enforcement, and legacy mesh signaling.
+3. Inspect frontend modules under `voice/` for the complete user-facing feature inventory and current UI/interaction behavior.
+4. Inspect schema migrations and file-service scripts for data ownership, indexes, storage semantics, and cleanup behavior.
+5. Convert each verified behavior into migration tests before replacing the legacy endpoint or media path.
