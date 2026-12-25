@@ -1,0 +1,55 @@
+name: Go 验证
+
+on:
+  push:
+    paths:
+      - "server/**"
+      - ".github/workflows/go.yml"
+  pull_request:
+    paths:
+      - "server/**"
+      - ".github/workflows/go.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 测试与静态检查
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 设置 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.x"
+          cache-dependency-path: server/go.sum
+      - name: 下载依赖
+        run: go mod download
+      - name: 运行测试
+        run: go test ./...
+      - name: 静态检查
+        run: go vet ./...
+
+  windows-build:
+    name: Windows AMD64 交叉编译
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 设置 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.x"
+          cache-dependency-path: server/go.sum
+      - name: 下载依赖
+        run: go mod download
+      - name: 编译 Windows 服务
+        run: GOOS=windows GOARCH=amd64 go build -o /tmp/zfvoice-server.exe ./cmd/zfvoice-server
