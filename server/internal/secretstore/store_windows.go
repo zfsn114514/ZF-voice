@@ -133,7 +133,7 @@ func verifyPrivateDirectory(path string) error {
 		}
 		requiredFlags := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
-			ace.Header.AceFlags&requiredFlags != requiredFlags ||
+			ace.Header.AceFlags != requiredFlags ||
 			ace.Mask != 0x001F01FF {
 			return fmt.Errorf("protected directory %q has an unexpected access rule", path)
 		}
