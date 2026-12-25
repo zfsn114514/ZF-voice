@@ -71,7 +71,6 @@ func TestServerConfigRejectsInvalidPortRange(t *testing.T) {
 	}
 }
 
-
 func TestServerConfigRejectsTCPUDPPortCollision(t *testing.T) {
 	cfg := DefaultServerConfig(Credentials{
 		APIKey:    "ZFVOICE_TEST_KEY_123456",
