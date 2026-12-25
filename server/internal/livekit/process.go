@@ -237,7 +237,6 @@ func (w *rotatingLog) Close() error {
 
 var _ io.WriteCloser = (*rotatingLog)(nil)
 
-
 // Wait blocks until the current process exits or ctx is cancelled.
 func (m *ProcessManager) Wait(ctx context.Context) error {
 	m.mu.Lock()
