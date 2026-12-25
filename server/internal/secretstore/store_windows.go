@@ -1,0 +1,196 @@
+//go:build windows
+
+package secretstore
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	secretDirectoryName = "ZFVoice"
+	secretSubdirName    = "Secrets"
+	secretFileName      = "livekit.dpapi"
+	maxSecretFileBytes  = 1 << 20
+	privateDirectorySDDL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+)
+
+func DefaultPath() (string, error) {
+	programData := os.Getenv("ProgramData")
+	if programData == "" {
+		programData = `C:\ProgramData`
+	}
+	return filepath.Join(programData, secretDirectoryName, secretSubdirName, secretFileName), nil
+}
+
+// SaveDefault protects a secret with the LocalSystem service account's DPAPI
+// profile and atomically replaces the encrypted file inside a SYSTEM/Admin-only
+// directory. It must be called by the Windows service, not the interactive UI.
+func SaveDefault(plaintext []byte) error {
+	path, err := DefaultPath()
+	if err != nil {
+		return err
+	}
+	if err := ensurePrivateDirectory(filepath.Dir(filepath.Dir(path))); err != nil {
+		return err
+	}
+	if err := ensurePrivateDirectory(filepath.Dir(path)); err != nil {
+		return err
+	}
+	protected, err := Protect(plaintext)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(path, protected)
+}
+
+// LoadDefault verifies the protected directory ACL before reading and
+// decrypting the service secret.
+func LoadDefault() ([]byte, error) {
+	path, err := DefaultPath()
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyPrivateDirectory(filepath.Dir(filepath.Dir(path))); err != nil {
+		return nil, err
+	}
+	if err := verifyPrivateDirectory(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("inspect protected secret file: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxSecretFileBytes {
+		return nil, errors.New("protected secret file has an invalid type or size")
+	}
+	blob, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read protected secret file: %w", err)
+	}
+	return Unprotect(blob)
+}
+
+func ensurePrivateDirectory(path string) error {
+	sd, err := windows.SecurityDescriptorFromString(privateDirectorySDDL)
+	if err != nil {
+		return fmt.Errorf("build private directory security descriptor: %w", err)
+	}
+	sa := &windows.SecurityAttributes{
+		Length:             uint32(unsafe.Sizeof(windows.SecurityAttributes{})),
+		SecurityDescriptor: sd,
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	err = windows.CreateDirectory(name, sa)
+	runtime.KeepAlive(sd)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return fmt.Errorf("create protected directory %q: %w", path, err)
+	}
+	return verifyPrivateDirectory(path)
+}
+
+func verifyPrivateDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect protected directory %q: %w", path, err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("protected path %q is not a normal directory", path)
+	}
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("read protected directory ACL %q: %w", path, err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil || owner.String() != "S-1-5-18" {
+		return fmt.Errorf("protected directory %q is not owned by LocalSystem", path)
+	}
+	control, _, err := sd.Control()
+	if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
+		return fmt.Errorf("protected directory %q does not have a protected DACL", path)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil || dacl.AceCount != 2 {
+		return fmt.Errorf("protected directory %q has an unexpected DACL", path)
+	}
+	seenSystem, seenAdmins := false, false
+	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, index, &ace); err != nil || ace == nil {
+			return fmt.Errorf("read protected directory ACE: %w", err)
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
+			ace.Header.AceFlags&(windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE) != windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE ||
+			ace.Mask != windows.FILE_ALL_ACCESS {
+			return fmt.Errorf("protected directory %q has an unexpected access rule", path)
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		switch sid.String() {
+		case "S-1-5-18":
+			seenSystem = true
+		case "S-1-5-32-544":
+			seenAdmins = true
+		default:
+			return fmt.Errorf("protected directory %q grants access to an unexpected principal", path)
+		}
+	}
+	if !seenSystem || !seenAdmins {
+		return fmt.Errorf("protected directory %q is missing required access rules", path)
+	}
+	return nil
+}
+
+func atomicWrite(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	temp, err := os.CreateTemp(dir, ".secret-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create protected secret staging file: %w", err)
+	}
+	tempPath := temp.Name()
+	defer os.Remove(tempPath)
+	if _, err := io.Copy(temp, bytesReader(data)); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("write protected secret: %w", err)
+	}
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("flush protected secret: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("close protected secret: %w", err)
+	}
+	from, err := windows.UTF16PtrFromString(tempPath)
+	if err != nil {
+		return err
+	}
+	to, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	if err := windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
+		return fmt.Errorf("commit protected secret: %w", err)
+	}
+	return nil
+}
+
+type byteReader struct { data []byte; offset int }
+func bytesReader(data []byte) *byteReader { return &byteReader{data: data} }
+func (r *byteReader) Read(p []byte) (int, error) {
+	if r.offset >= len(r.data) { return 0, io.EOF }
+	n := copy(p, r.data[r.offset:])
+	r.offset += n
+	return n, nil
+}
