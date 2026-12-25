@@ -40,7 +40,7 @@ type ProcessManager struct {
 	startedAt time.Time
 	exitError string
 	logFile   *rotatingLog
-	job       processJob
+	job       *processJob
 }
 
 // NewProcessManager validates and prepares a process manager.
