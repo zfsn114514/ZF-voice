@@ -426,3 +426,15 @@ Sources: `tools/livekit/voice-media-server.mjs`, `tools/livekit/livekit.example.
 - [ ] Design firewall rules narrowly for the selected LiveKit version and configured UDP/TCP ports; request elevation only when required and provide a clear rollback path.
 - [ ] Replace port-based process killing with service identity/PID ownership checks and graceful shutdown.
 - [ ] Build an owner-facing dashboard for service state, LiveKit health, online users, rooms, active streams, CPU, memory, disk, network throughput, and configured limits.
+
+
+## 23. Live broadcast directory — legacy absence confirmed
+
+Sources checked: `voice/index.html`, `voice/voice.js`, `voice/transport.js`, `src/voice-realtime.js`, `src/voice-room.js`, and `schema/0003_voice.sql`.
+
+- [x] The inspected legacy product provides in-channel screen sharing, but no separate public live-broadcast directory or cross-server live-stream discovery feature.
+- [x] The inspected legacy API and schema contain no stream application/approval workflow, persistent stream listing, cover/title metadata, stream viewer-count registry, or multi-stream viewing session model.
+- [x] Therefore the requested cross-server live plaza, host application and owner approval, stream title/cover, viewer count, and multi-stream playback are new product capabilities—not legacy features that can be migrated by copying existing code.
+- [ ] Design stream publication lifecycle and authorization: application, approval/rejection, go-live, heartbeat, offline detection, end, moderation, and retention.
+- [ ] Define server-scoped ownership and visibility for public directory entries, plus abuse/reporting and privacy controls.
+- [ ] Implement multi-stream subscriptions with independent audio gain and resource limits; test at least two simultaneous streams on Windows and Android.
