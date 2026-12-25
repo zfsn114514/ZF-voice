@@ -32,7 +32,7 @@ The current design uses UDP-first connectivity with ICE/STUN discovery and TCP f
 
 ## Feature preservation
 
-The migration baseline includes existing accounts and third-party sign-in, voice processing and device controls, push-to-talk, text chat, file transfer, channel and member permissions, screen sharing, and moderation/admin behavior. The new product also includes cross-server live discovery and multi-stream viewing.
+The migration baseline includes existing accounts and third-party sign-in, voice processing and device controls, push-to-talk, text chat, file transfer (target maximum 5 GB per attachment), channel and member permissions, screen sharing, and moderation/admin behavior. The new product also includes cross-server live discovery and multi-stream viewing.
 
 See [Development Specification](docs/DEVELOPMENT_SPEC.md) and [Migration Audit](docs/MIGRATION_AUDIT.md).
 
