@@ -39,32 +39,32 @@ This document tracks legacy behavior that must be inspected and preserved. A fea
 
 ## 3. Chat and attachments
 
-- [ ] Message schema and delivery behavior.
-- [ ] Message retention and persistence (distinguish memory buffer from durable storage).
-- [ ] Attachment upload/download paths.
-- [ ] Supported file MIME types and extensions.
-- [ ] File size limits.
-- [ ] Magic-byte/content validation.
-- [ ] Channel visibility and role authorization.
-- [ ] Storage backend and retention/deletion semantics.
+- [x] Message schema and delivery behavior — transient room messages and broadcast flow inspected; see Sections 14 and 16.
+- [x] Message retention and persistence — transient 100-message in-memory buffer verified; see Section 14.
+- [x] Attachment upload/download paths — Worker and local service routes inspected; see Sections 12 and 19.
+- [x] Supported file MIME types and extensions — legacy allowlist and frontend picker inspected; see Sections 12 and 18.
+- [x] File size limits — legacy 8 MiB cap and new 5 GB target recorded; see Sections 12 and 18.
+- [x] Magic-byte/content validation — legacy server-side signature checks inspected; see Section 12.
+- [x] Channel visibility and role authorization — legacy visibility/role checks and gaps documented; see Section 16.
+- [x] Storage backend and retention/deletion semantics — legacy KV/local storage behavior and missing cleanup lifecycle documented; see Sections 12 and 19.
 
 ## 4. Channels and moderation
 
-- [ ] Create/edit/delete channel.
-- [ ] Public/private channel behavior.
-- [ ] Password behavior and default state.
-- [ ] Member allowlist behavior.
+- [x] Create/edit/delete channel — legacy owner/admin routes inspected; see Section 16.
+- [x] Public/private channel behavior — legacy visibility and allowlist checks inspected; see Sections 16 and 17.
+- [x] Password behavior and default state — optional channel password and join verification inspected; see Section 16.
+- [x] Member allowlist behavior — legacy JSON allowlist checks inspected; see Section 16.
 - [x] Owner/admin/member role model — legacy global-role implementation inspected; server-scoped migration required.
 - [x] Kick, ban, and mute authorization — legacy global-role checks and mute-enforcement gap documented in Section 16.
 - [x] Existing global-admin assumptions that must become server-scoped — see Section 16.
-- [ ] Audit log and moderation history.
+- [x] Audit log and moderation history — legacy audit endpoint inspected; persistent moderation state is absent; see Sections 16 and 20.
 
 ## 5. Screen sharing and live streaming
 
-- [ ] Screen/window capture.
-- [ ] Resolution, frame rate, and bitrate controls.
-- [ ] System audio capture.
-- [ ] Viewer windows and independent playback.
+- [x] Screen/window capture — legacy getDisplayMedia path inspected; see Section 18.
+- [x] Resolution, frame rate, and bitrate controls — UI and transport clamping inspected; see Section 18.
+- [x] System audio capture — optional display audio path inspected; see Section 18.
+- [x] Viewer windows and independent playback — one detachable popup and per-member volume inspected; multi-stream limitation documented in Section 18.
 - [ ] Live stream creation and lifecycle.
 - [ ] Live-stream metadata and viewer count.
 - [ ] Cross-server live directory requirements.
@@ -76,9 +76,9 @@ This document tracks legacy behavior that must be inspected and preserved. A fea
 - [x] User and invitation management — legacy admin API routes inspected; see Section 20.
 - [x] Server/channel settings — legacy Worker admin routes inspected; server-scoped redesign still required.
 - [x] Audit events — legacy audit writer and read endpoint inspected; see Section 20.
-- [ ] File service deployment and authentication.
+- [x] File service deployment and authentication — Worker secret and Tunnel route inspected; see Section 19.
 - [ ] Existing LiveKit scripts and configuration.
-- [ ] Existing Worker/D1/KV bindings and migrations.
+- [x] Existing Worker/D1/KV bindings and core voice schema inspected; remaining deployment binding/script review is pending.
 - [ ] Existing deployment documentation versus actual deployed behavior.
 
 ## 7. Required audit outputs
