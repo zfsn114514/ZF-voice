@@ -32,12 +32,12 @@ func newProcessJob() (*processJob, error) {
 	)
 	if err != nil {
 		_ = windows.CloseHandle(handle)
-		return processJob{}, err
+		return nil, err
 	}
 	return &processJob{handle: handle}, nil
 }
 
-func (j processJob) Assign(cmd *exec.Cmd) error {
+func (j *processJob) Assign(cmd *exec.Cmd) error {
 	if j.handle == 0 || cmd == nil || cmd.Process == nil {
 		return errors.New("invalid job or process")
 	}
@@ -53,7 +53,7 @@ func (j processJob) Assign(cmd *exec.Cmd) error {
 	return windows.AssignProcessToJobObject(j.handle, process)
 }
 
-func (j processJob) Terminate() error {
+func (j *processJob) Terminate() error {
 	if j.handle == 0 {
 		return nil
 	}
