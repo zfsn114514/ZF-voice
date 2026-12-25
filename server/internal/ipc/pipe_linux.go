@@ -46,6 +46,13 @@ func Listen(endpoint string) (Listener, error) {
 		if info.Mode()&os.ModeSocket == 0 || info.Mode()&os.ModeSymlink != 0 {
 			return nil, errors.New("refusing to replace non-socket path at IPC endpoint")
 		}
+		// Never unlink a socket that already has a live listener (unlinking a
+		// bound Unix socket path lets a second process hijack the endpoint).
+		probe, dialErr := net.DialTimeout("unix", endpoint, 300*time.Millisecond)
+		if dialErr == nil {
+			_ = probe.Close()
+			return nil, errors.New("IPC socket endpoint is already served by an active listener")
+		}
 		if err := os.Remove(endpoint); err != nil {
 			return nil, err
 		}

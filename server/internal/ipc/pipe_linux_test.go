@@ -42,4 +42,17 @@ func TestLinuxDevUnixSocketFallback(t *testing.T) {
 	if info["version"] != "linux-dev" {
 		t.Fatalf("unexpected host.info: %+v", info)
 	}
+
+	// A second listener must NOT hijack an active Unix socket path by unlinking it.
+	dup, dupErr := ipc.Listen(sockPath)
+	if dupErr == nil {
+		_ = dup.Close()
+		t.Fatal("second Listen succeeded on an already-served Unix socket path")
+	}
+	// Original server must still be reachable on its socket path.
+	c2, err := ipc.DialClient(ctx, sockPath, "linux-test-2")
+	if err != nil {
+		t.Fatalf("original listener broken after rejected duplicate Listen: %v", err)
+	}
+	_ = c2.Close()
 }

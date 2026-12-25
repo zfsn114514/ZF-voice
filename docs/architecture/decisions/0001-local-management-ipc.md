@@ -83,7 +83,7 @@ Go 主机服务以 Windows Service `ZFVoiceHost`（LocalSystem）运行，持有
 
 ### 7. 非 Windows 开发替代方案
 
-- Linux：使用 `0600` 权限的 Unix 域套接字，通过 `SO_PEERCRED` 核验对端 UID（`uid=0` 视为 `IsSystem`，与服务进程相同 `euid` 的开发用户视作开发环境管理员，其余 UID 拒绝）。陈旧套接字仅在确认其为 socket 且非符号链接时清理，拒绝覆盖普通文件。
+- Linux：使用 `0600` 权限的 Unix 域套接字，通过 `SO_PEERCRED` 核验对端 UID（`uid=0` 视为 `IsSystem`，与服务进程相同 `euid` 的开发用户视作开发环境管理员，其余 UID 拒绝）。若目标路径已存在 socket：先尝试 `net.DialTimeout("unix", ..., 300ms)` 探测是否有活跃监听——**有活跃监听则拒绝启动**（防止像 `unlink` 活跃套接字那样被同名抢占），仅在无活跃监听时才清理确认非符号链接的 socket 文件；普通文件一律拒绝覆盖。
 - 其他非 Windows/非 Linux 系统：仅作开发回退的 `0600` Unix 套接字。
 - 非 Windows 回退**仅供开发与 CI 单元测试**，不是生产安全等价物；ZFVoice 自托管生产主机仅支持 Windows。
 
