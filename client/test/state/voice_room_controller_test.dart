@@ -33,7 +33,8 @@ void main() {
           requests.add(request);
           if (request.uri.path.endsWith('/livekit-token')) {
             if (tokenStatus != 200) {
-              return errorResponse('forbidden', '拒绝签发', statusCode: tokenStatus);
+              return errorResponse('forbidden', '拒绝签发',
+                  statusCode: tokenStatus);
             }
             return jsonResponse(tokenBody ?? loadExampleJson('livekitToken'));
           }
@@ -87,7 +88,9 @@ void main() {
         VoiceConnectionPhase.connecting,
         VoiceConnectionPhase.connected,
       ]);
-      expect(requests.map((ApiHttpRequest r) => '${r.method} ${r.uri.path}'), <String>[
+      expect(
+          requests.map((ApiHttpRequest r) => '${r.method} ${r.uri.path}'),
+          <String>[
         'POST /v1/channels/$kChannelId/join',
         'POST /v1/channels/$kChannelId/livekit-token',
       ]);
@@ -143,7 +146,9 @@ void main() {
       expect(second, isTrue);
       expect(controller.phase, VoiceConnectionPhase.connected);
       expect(gateway.connects, hasLength(2));
-      expect(requests.where((ApiHttpRequest r) => r.uri.path.endsWith('/livekit-token')),
+      expect(
+          requests.where(
+              (ApiHttpRequest r) => r.uri.path.endsWith('/livekit-token')),
           hasLength(2));
     });
 
@@ -171,7 +176,8 @@ void main() {
       )));
       await pumpEventQueue();
       expect(
-        controller.participants.where((VoiceParticipant p) => p.identity == 'ghost-9'),
+        controller.participants
+            .where((VoiceParticipant p) => p.identity == 'ghost-9'),
         isEmpty,
       );
     });
@@ -387,22 +393,24 @@ void main() {
           pttEnabled: true,
           pttKeyId: LogicalKeyboardKey.f8.keyId,
           pttKeyLabel: 'F8',
+          soundsEnabled: false,
         );
       final AppSessionController session = await buildSession();
-      final VoiceRoomController controller =
-          build(session, settingsStore: store);
+      final VoiceRoomController controller = build(session, settingsStore: store);
 
       await controller.settingsReady;
       expect(controller.processing.noiseSuppression, isFalse);
       expect(controller.pttEnabled, isTrue);
       expect(controller.pttKey, LogicalKeyboardKey.f8);
+      expect(controller.soundsEnabled, isFalse);
 
       await controller.join(channelId: kChannelId);
       await pumpEventQueue();
 
       expect(controller.selectedAudioInputId, 'mic-2');
       expect(controller.selectedAudioOutputId, 'spk-1');
-      expect(gateway.selectedDeviceIds, containsAll(<String>['mic-2', 'spk-1']));
+      expect(
+          gateway.selectedDeviceIds, containsAll(<String>['mic-2', 'spk-1']));
       expect(gateway.processingRequests, isNotEmpty);
       expect(gateway.processingRequests.last.noiseSuppression, isFalse);
       expect(gateway.processingRequests.last.highPassFilter, isTrue);
@@ -486,13 +494,68 @@ void main() {
       );
       await controller.selectAudioInput('mic-2');
       await controller.setPttEnabled(true);
+      await controller.setSoundsEnabled(false);
 
       expect(store.settings, isNotNull);
       expect(store.settings!.processing.noiseSuppression, isFalse);
       expect(store.settings!.inputDeviceId, 'mic-2');
       expect(store.settings!.pttEnabled, isTrue);
       expect(store.settings!.pttKey, LogicalKeyboardKey.f8);
+      expect(store.settings!.soundsEnabled, isFalse);
       expect(store.saveCalls, greaterThan(0));
+    });
+
+    test('成员音量可调整、限制在 0–2 并写入设置存储', () async {
+      final MemoryVoiceSettingsStore store = MemoryVoiceSettingsStore();
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller =
+          build(session, settingsStore: store);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(controller.participantVolume('remote-1'), 1.0);
+      expect(await controller.setParticipantVolume('remote-1', 0.35), isTrue);
+      expect(controller.participantVolume('remote-1'), 0.35);
+      expect(gateway.participantVolumes['remote-1'], 0.35);
+
+      expect(await controller.setParticipantVolume('remote-1', 5), isTrue);
+      expect(controller.participantVolume('remote-1'), 2.0);
+      expect(gateway.participantVolumes['remote-1'], 2.0);
+      expect(store.settings!.participantVolumes['remote-1'], 2.0);
+
+      // 本地成员没有可调音量；未连接时也不接受修改。
+      expect(await controller.setParticipantVolume('local-1', 0.5), isFalse);
+      await controller.leave();
+      expect(await controller.setParticipantVolume('remote-1', 0.5), isFalse);
+    });
+
+    test('音量应用失败保留旧值并展示错误', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      gateway.participantVolumeFails = true;
+      expect(await controller.setParticipantVolume('remote-1', 0.2), isFalse);
+      expect(controller.participantVolume('remote-1'), 1.0);
+      expect(controller.errorText, isNotNull);
+    });
+
+    test('进房后恢复已保存的成员音量', () async {
+      final MemoryVoiceSettingsStore store = MemoryVoiceSettingsStore()
+        ..settings = const VoiceSettings(
+          participantVolumes: <String, double>{'remote-1': 0.4},
+        );
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller =
+          build(session, settingsStore: store);
+
+      await controller.settingsReady;
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(controller.participantVolume('remote-1'), 0.4);
+      expect(gateway.participantVolumes['remote-1'], 0.4);
     });
 
     test('加入过程中重复点击不会发起第二次连接', () async {

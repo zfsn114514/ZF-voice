@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/livekit_voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
+import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
+import 'package:zfvoice_client/features/voice/voice_sound_player.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/attachment_controller.dart';
 import 'package:zfvoice_client/state/channels_controller.dart';
@@ -26,6 +28,7 @@ class ChannelPage extends StatefulWidget {
     required this.channel,
     this.voiceGateway,
     this.voiceSettingsStore,
+    this.voiceSoundPlayer,
   });
 
   final AppSessionController session;
@@ -37,6 +40,9 @@ class ChannelPage extends StatefulWidget {
 
   /// 语音设置存储；测试可注入内存实现，生产默认写入应用支持目录。
   final VoiceSettingsStore? voiceSettingsStore;
+
+  /// 提示音播放器；测试注入静音实现，生产使用打包音效。
+  final VoiceSoundPlayer? voiceSoundPlayer;
 
   @override
   State<ChannelPage> createState() => _ChannelPageState();
@@ -53,6 +59,10 @@ class _ChannelPageState extends State<ChannelPage> {
     gateway: (widget.voiceGateway ?? LiveKitVoiceGateway.new)(),
     settingsStore: widget.voiceSettingsStore ?? FileVoiceSettingsStore(),
   );
+  late final VoiceSoundPlayer _sounds =
+      widget.voiceSoundPlayer ?? AssetVoiceSoundPlayer();
+  late final VoicePresenceSoundTracker _presence =
+      VoicePresenceSoundTracker(_sounds);
 
   final TextEditingController _messageInput = TextEditingController();
   final TextEditingController _joinPassword = TextEditingController();
@@ -62,20 +72,36 @@ class _ChannelPageState extends State<ChannelPage> {
   @override
   void initState() {
     super.initState();
+    _voice.addListener(_onVoiceChanged);
     unawaited(_chat.load());
   }
 
   @override
   void dispose() {
+    _voice.removeListener(_onVoiceChanged);
     _chat.dispose();
     _channels.dispose();
     _attachments.dispose();
     _voice.dispose();
+    unawaited(_sounds.dispose());
     _messageInput.dispose();
     _joinPassword.dispose();
     _filePath.dispose();
     _attachmentId.dispose();
     super.dispose();
+  }
+
+  /// 只在已连接阶段比较远端成员集合；首次快照与重连恢复不播放提示音。
+  void _onVoiceChanged() {
+    _presence.update(
+      inRoom: _voice.phase.isInRoom,
+      reconnecting: _voice.phase == VoiceConnectionPhase.reconnecting,
+      remoteIdentities: <String>[
+        for (final VoiceParticipant participant in _voice.participants)
+          if (!participant.isLocal) participant.identity,
+      ],
+      soundsEnabled: _voice.soundsEnabled,
+    );
   }
 
   Future<void> _join() async {

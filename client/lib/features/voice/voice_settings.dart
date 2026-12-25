@@ -21,6 +21,8 @@ class VoiceSettings {
     this.pttEnabled = false,
     this.pttKeyId,
     this.pttKeyLabel,
+    this.participantVolumes = const <String, double>{},
+    this.soundsEnabled = true,
   });
 
   final VoiceAudioProcessingOptions processing;
@@ -30,6 +32,12 @@ class VoiceSettings {
   final int? pttKeyId;
   final String? pttKeyLabel;
 
+  /// 远端成员音量偏好（identity → 0.0–2.0）；未记录的成员按 1.0 播放。
+  final Map<String, double> participantVolumes;
+
+  /// 是否播放成员加入/离开提示音。
+  final bool soundsEnabled;
+
   VoiceSettings copyWith({
     VoiceAudioProcessingOptions? processing,
     String? inputDeviceId,
@@ -37,6 +45,8 @@ class VoiceSettings {
     bool? pttEnabled,
     int? pttKeyId,
     String? pttKeyLabel,
+    Map<String, double>? participantVolumes,
+    bool? soundsEnabled,
     bool clearInputDevice = false,
     bool clearOutputDevice = false,
     bool clearPttKey = false,
@@ -49,8 +59,9 @@ class VoiceSettings {
           clearOutputDevice ? null : (outputDeviceId ?? this.outputDeviceId),
       pttEnabled: pttEnabled ?? this.pttEnabled,
       pttKeyId: clearPttKey ? null : (pttKeyId ?? this.pttKeyId),
-      pttKeyLabel:
-          clearPttKey ? null : (pttKeyLabel ?? this.pttKeyLabel),
+      pttKeyLabel: clearPttKey ? null : (pttKeyLabel ?? this.pttKeyLabel),
+      participantVolumes: participantVolumes ?? this.participantVolumes,
+      soundsEnabled: soundsEnabled ?? this.soundsEnabled,
     );
   }
 
@@ -68,6 +79,8 @@ class VoiceSettings {
       'pttEnabled': pttEnabled,
       'pttKeyId': pttKeyId,
       'pttKeyLabel': pttKeyLabel,
+      'participantVolumes': participantVolumes,
+      'soundsEnabled': soundsEnabled,
     };
   }
 
@@ -83,6 +96,22 @@ class VoiceSettings {
 
     final Object? keyId = json['pttKeyId'];
     final Object? keyLabel = json['pttKeyLabel'];
+    final Object? rawVolumes = json['participantVolumes'];
+    final Map<String, double> participantVolumes = <String, double>{};
+    if (rawVolumes is Map) {
+      for (final MapEntry<Object?, Object?> entry in rawVolumes.entries) {
+        final Object? identity = entry.key;
+        final Object? volume = entry.value;
+        if (identity is! String ||
+            identity.trim().isEmpty ||
+            volume is! num ||
+            !volume.isFinite) {
+          continue;
+        }
+        participantVolumes[identity] =
+            volume.toDouble().clamp(0.0, 2.0).toDouble();
+      }
+    }
     return VoiceSettings(
       processing: VoiceAudioProcessingOptions(
         noiseSuppression: readBool('noiseSuppression', true),
@@ -95,6 +124,8 @@ class VoiceSettings {
       pttEnabled: json['pttEnabled'] == true,
       pttKeyId: keyId is int ? keyId : null,
       pttKeyLabel: _readString(keyLabel),
+      participantVolumes: Map<String, double>.unmodifiable(participantVolumes),
+      soundsEnabled: json['soundsEnabled'] != false,
     );
   }
 
@@ -128,7 +159,8 @@ abstract class VoiceSettingsStore {
 /// 任何 IO/解析错误都按“无设置”处理：语音功能优先，设置损坏不应阻塞加入房间。
 class FileVoiceSettingsStore implements VoiceSettingsStore {
   FileVoiceSettingsStore({Future<Directory> Function()? directoryProvider})
-      : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
+      : _directoryProvider =
+            directoryProvider ?? getApplicationSupportDirectory;
 
   final Future<Directory> Function() _directoryProvider;
 

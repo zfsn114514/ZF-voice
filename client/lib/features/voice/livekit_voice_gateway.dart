@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import 'package:zfvoice_client/features/voice/voice_failure_mapping.dart';
@@ -43,6 +44,9 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
   bool _captureOptionsDirty = false;
 
   StreamSubscription<List<lk.MediaDevice>>? _deviceSubscription;
+
+  /// 远端成员音量偏好；成员重新发布轨道时继续应用。
+  final Map<String, double> _participantVolumes = <String, double>{};
 
   @override
   Stream<VoiceGatewayEvent> get events => _events.stream;
@@ -142,8 +146,7 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
   ) async {
     _listenDeviceChanges();
     try {
-      final List<lk.MediaDevice> devices =
-          kind == VoiceAudioDeviceKind.input
+      final List<lk.MediaDevice> devices = kind == VoiceAudioDeviceKind.input
               ? await lk.Hardware.instance.audioInputs()
               : await lk.Hardware.instance.audioOutputs();
       return <VoiceAudioDevice>[
@@ -246,6 +249,40 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
       throw VoiceGatewayFailure(
         VoiceFailureKind.media,
         '音频处理设置未能应用，请重试',
+      );
+    }
+  }
+
+  @override
+  Future<void> setParticipantVolume(String identity, double volume) async {
+    final double clamped = volume.clamp(0.0, 2.0).toDouble();
+    _participantVolumes[identity] = clamped;
+    final lk.RemoteParticipant? participant =
+        _room?.remoteParticipants[identity];
+    if (participant == null) {
+      // 成员可能已离开；音量偏好保留，等其重新加入时应用。
+      return;
+    }
+    bool sawTrack = false;
+    bool applied = false;
+    for (final lk.RemoteTrackPublication<lk.RemoteAudioTrack> publication
+        in participant.audioTrackPublications) {
+      final lk.RemoteAudioTrack? track = publication.track;
+      if (track == null) {
+        continue;
+      }
+      sawTrack = true;
+      try {
+        await rtc.Helper.setVolume(clamped, track.mediaStreamTrack);
+        applied = true;
+      } catch (_) {
+        // 单条轨道失败不应丢弃其他轨道的音量设置。
+      }
+    }
+    if (sawTrack && !applied) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '无法调整该成员的音量，请重试',
       );
     }
   }
@@ -361,6 +398,23 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
         return;
       }
       _emit(VoiceParticipantUpdatedEvent(_toParticipant(event.participant)));
+    });
+    listener.on<lk.TrackSubscribedEvent>((lk.TrackSubscribedEvent event) {
+      final lk.Track track = event.track;
+      if (track is! lk.RemoteAudioTrack) {
+        return;
+      }
+      final double? volume = _participantVolumes[event.participant.identity];
+      if (volume == null) {
+        return;
+      }
+      unawaited(
+        rtc.Helper.setVolume(volume, track.mediaStreamTrack).catchError(
+          (Object _) {
+            // 轨道已结束时忽略；用户可再次调整音量。
+          },
+        ),
+      );
     });
     listener.on<lk.ActiveSpeakersChangedEvent>(
       (lk.ActiveSpeakersChangedEvent event) {

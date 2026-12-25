@@ -23,10 +23,14 @@ void main() {
         pttEnabled: true,
         pttKeyId: LogicalKeyboardKey.f8.keyId,
         pttKeyLabel: 'F8',
+        participantVolumes: <String, double>{
+          'remote-1': 0.45,
+          'remote-2': 2,
+        },
+        soundsEnabled: false,
       );
 
-      final VoiceSettings restored =
-          VoiceSettings.fromJson(source.toJson());
+      final VoiceSettings restored = VoiceSettings.fromJson(source.toJson());
 
       expect(restored.processing, source.processing);
       expect(restored.inputDeviceId, 'mic-2');
@@ -34,6 +38,11 @@ void main() {
       expect(restored.pttEnabled, isTrue);
       expect(restored.pttKey, LogicalKeyboardKey.f8);
       expect(restored.pttKeyLabel, 'F8');
+      expect(restored.participantVolumes, <String, double>{
+        'remote-1': 0.45,
+        'remote-2': 2,
+      });
+      expect(restored.soundsEnabled, isFalse);
     });
 
     test('缺失或非法字段回落到默认值', () {
@@ -41,6 +50,13 @@ void main() {
         <String, Object?>{
           'processing': <String, Object?>{'noiseSuppression': 'bad'},
           'pttKeyId': '70',
+          'participantVolumes': <Object?, Object?>{
+            'remote-1': 'loud',
+            'remote-2': -3,
+            'remote-3': 9,
+            '': 1,
+            1: 0.5,
+          },
         },
       );
 
@@ -49,6 +65,10 @@ void main() {
       expect(restored.pttEnabled, isFalse);
       expect(restored.pttKeyId, isNull);
       expect(restored.pttKey, isNull);
+      expect(restored.participantVolumes, <String, double>{
+        'remote-2': 0,
+        'remote-3': 2,
+      });
     });
   });
 
@@ -90,8 +110,8 @@ void main() {
     });
 
     test('损坏 JSON 按无设置处理', () async {
-      final File file =
-          File('${directory.path}${Platform.pathSeparator}${FileVoiceSettingsStore.fileName}');
+      final File file = File(
+          '${directory.path}${Platform.pathSeparator}${FileVoiceSettingsStore.fileName}');
       await file.writeAsString('{not-json');
 
       expect(await store.load(), isNull);

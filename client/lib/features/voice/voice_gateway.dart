@@ -6,7 +6,8 @@ import 'package:zfvoice_client/features/voice/voice_models.dart';
 
 /// 网关操作失败（已脱敏，可安全展示）。
 class VoiceGatewayFailure implements Exception {
-  VoiceGatewayFailure(this.kind, String message) : message = redactSensitive(message);
+  VoiceGatewayFailure(this.kind, String message)
+      : message = redactSensitive(message);
 
   final VoiceFailureKind kind;
   final String message;
@@ -45,6 +46,12 @@ abstract class VoiceRoomGateway {
 
   /// 应用麦克风处理选项；已在采集时会重启采集轨道，可能造成极短中断。
   Future<void> applyAudioProcessing(VoiceAudioProcessingOptions options);
+
+  /// 调整某个远端成员的播放音量（0.0 静音，1.0 原始，最大 2.0）。
+  ///
+  /// 实现应记住音量，并在该成员后续发布/订阅音频轨道时继续应用；
+  /// 成员已离开时可安全忽略。
+  Future<void> setParticipantVolume(String identity, double volume);
 
   /// 释放底层资源；实现必须保证幂等。
   Future<void> dispose();

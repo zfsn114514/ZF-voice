@@ -35,7 +35,8 @@ class VoiceRoomPanel extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(Icons.graphic_eq, size: 20, color: theme.colorScheme.primary),
+                Icon(Icons.graphic_eq,
+                    size: 20, color: theme.colorScheme.primary),
                 const SizedBox(width: 8),
                 Text('语音房间', style: theme.textTheme.titleSmall),
                 if (voice.roomName != null) ...<Widget>[
@@ -156,7 +157,16 @@ class VoiceRoomPanel extends StatelessWidget {
             runSpacing: 8,
             children: <Widget>[
               for (final VoiceParticipant participant in voice.participants)
-                _ParticipantChip(participant: participant),
+                _ParticipantChip(
+                  participant: participant,
+                  volume: voice.participantVolume(participant.identity),
+                  onVolumeTap: participant.isLocal
+                      ? null
+                      : () => _showParticipantVolume(
+                            context,
+                            participant,
+                          ),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -231,6 +241,110 @@ class VoiceRoomPanel extends StatelessWidget {
 
   void _toggleMic(VoiceRoomController controller) {
     unawaited(controller.toggleMicrophone());
+  }
+
+  Future<void> _showParticipantVolume(
+    BuildContext context,
+    VoiceParticipant participant,
+  ) async {
+    double value = voice.participantVolume(participant.identity);
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            final ThemeData theme = Theme.of(context);
+            return AlertDialog(
+              title: Text('${participant.name} 的音量'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        value == 0
+                            ? Icons.volume_off
+                            : (value < 1 ? Icons.volume_down : Icons.volume_up),
+                        size: 18,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text('${(value * 100).round()}%'),
+                    ],
+                  ),
+                  Slider(
+                    key: Key('voice-volume-slider-${participant.identity}'),
+                    value: value,
+                    min: 0,
+                    max: 2,
+                    divisions: 20,
+                    label: '${(value * 100).round()}%',
+                    onChanged: (double next) {
+                      setState(() => value = next);
+                    },
+                    onChangeEnd: (double next) {
+                      unawaited(voice.setParticipantVolume(
+                        participant.identity,
+                        next,
+                      ));
+                    },
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: <Widget>[
+                      TextButton(
+                        onPressed: () {
+                          setState(() => value = 0);
+                          unawaited(voice.setParticipantVolume(
+                            participant.identity,
+                            0,
+                          ));
+                        },
+                        child: const Text('静音'),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => value = 1);
+                          unawaited(voice.setParticipantVolume(
+                            participant.identity,
+                            1,
+                          ));
+                        },
+                        child: const Text('100%'),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => value = 2);
+                          unawaited(voice.setParticipantVolume(
+                            participant.identity,
+                            2,
+                          ));
+                        },
+                        child: const Text('200%'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '只影响本机播放，不改变其他成员听到的音量。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  key: const Key('voice-volume-close'),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('完成'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 }
 
@@ -341,8 +455,7 @@ class _AudioSettingsSectionState extends State<_AudioSettingsSection> {
     if (event is KeyUpEvent && _voice.pttHeld) {
       return _voice.handlePttKey(event.logicalKey, pressed: false);
     }
-    if (!(ModalRoute.of(context)?.isCurrent ?? true) ||
-        _isTextFieldFocused()) {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true) || _isTextFieldFocused()) {
       return false;
     }
     return _voice.handlePttKey(
@@ -426,6 +539,15 @@ class _AudioSettingsSectionState extends State<_AudioSettingsSection> {
           ),
         const SizedBox(height: 4),
         SwitchListTile(
+          key: const Key('voice-sounds-enabled'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: voice.soundsEnabled,
+          onChanged: (bool value) => unawaited(voice.setSoundsEnabled(value)),
+          title: const Text('加入/离开提示音'),
+          subtitle: const Text('仅本机播放，不进入语音轨道'),
+        ),
+        SwitchListTile(
           key: const Key('voice-ptt-enabled'),
           dense: true,
           contentPadding: EdgeInsets.zero,
@@ -442,9 +564,7 @@ class _AudioSettingsSectionState extends State<_AudioSettingsSection> {
           subtitle: Text(
             _capturing
                 ? '请按下要绑定的按键（Esc 取消）'
-                : (voice.pttEnabled
-                    ? _keyLabel(voice.pttKey)
-                    : '启用 PTT 后可绑定'),
+                : (voice.pttEnabled ? _keyLabel(voice.pttKey) : '启用 PTT 后可绑定'),
           ),
           trailing: TextButton(
             key: const Key('voice-ptt-rebind'),
@@ -604,9 +724,15 @@ class _AudioSettingsSectionState extends State<_AudioSettingsSection> {
 }
 
 class _ParticipantChip extends StatelessWidget {
-  const _ParticipantChip({required this.participant});
+  const _ParticipantChip({
+    required this.participant,
+    required this.volume,
+    this.onVolumeTap,
+  });
 
   final VoiceParticipant participant;
+  final double volume;
+  final VoidCallback? onVolumeTap;
 
   @override
   Widget build(BuildContext context) {
@@ -639,6 +765,26 @@ class _ParticipantChip extends StatelessWidget {
             participant.isLocal ? '${participant.name}（我）' : participant.name,
             style: theme.textTheme.labelMedium,
           ),
+          if (onVolumeTap != null) ...<Widget>[
+            const SizedBox(width: 2),
+            IconButton(
+              key: Key('voice-volume-${participant.identity}'),
+              onPressed: onVolumeTap,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              padding: EdgeInsets.zero,
+              tooltip: '调整 ${participant.name} 的音量',
+              icon: Icon(
+                volume == 0
+                    ? Icons.volume_off
+                    : (volume < 1 ? Icons.volume_down : Icons.volume_up),
+                size: 14,
+                color: volume == 0
+                    ? theme.colorScheme.outline
+                    : theme.colorScheme.primary,
+              ),
+            ),
+          ],
           if (participant.isSpeaking) ...<Widget>[
             const SizedBox(width: 4),
             Icon(

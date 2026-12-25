@@ -111,6 +111,12 @@ void main() {
     expect(find.byKey(const Key('voice-output-select')), findsOneWidget);
     expect(find.byKey(const Key('voice-noise-suppression')), findsOneWidget);
     expect(find.byKey(const Key('voice-high-pass')), findsOneWidget);
+    expect(find.byKey(const Key('voice-sounds-enabled')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('voice-sounds-enabled')));
+    await tester.tap(find.byKey(const Key('voice-sounds-enabled')));
+    await tester.pumpAndSettle();
+    expect(controller.soundsEnabled, isFalse);
 
     await tester.tap(find.byKey(const Key('voice-noise-suppression')));
     await tester.pumpAndSettle();
@@ -124,6 +130,37 @@ void main() {
 
     expect(gateway.selectedDeviceIds.last, 'mic-2');
     expect(controller.selectedAudioInputId, 'mic-2');
+  });
+
+  testWidgets('可打开成员音量弹窗并调整', (WidgetTester tester) async {
+    final (VoiceRoomController controller, FakeVoiceGateway gateway) =
+        await pumpPanel(tester);
+
+    await tester.tap(find.byKey(const Key('voice-join-button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('voice-volume-remote-1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('小林 的音量'), findsOneWidget);
+    expect(
+      find.byKey(const Key('voice-volume-slider-remote-1')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('静音'));
+    await tester.pumpAndSettle();
+    expect(controller.participantVolume('remote-1'), 0);
+    expect(gateway.participantVolumes['remote-1'], 0);
+
+    await tester.tap(find.text('200%'));
+    await tester.pumpAndSettle();
+    expect(controller.participantVolume('remote-1'), 2);
+    expect(gateway.participantVolumes['remote-1'], 2);
+
+    await tester.tap(find.byKey(const Key('voice-volume-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('小林 的音量'), findsNothing);
   });
 
   testWidgets('PTT 开关、快捷键绑定与按住说话', (WidgetTester tester) async {

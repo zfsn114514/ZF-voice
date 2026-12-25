@@ -69,10 +69,13 @@ class FakeVoiceGateway implements VoiceRoomGateway {
   final List<String> selectedDeviceIds = <String>[];
   final List<VoiceAudioProcessingOptions> processingRequests =
       <VoiceAudioProcessingOptions>[];
+  final Map<String, double> participantVolumes = <String, double>{};
+  final List<String> participantVolumeCalls = <String>[];
 
   bool outputSelectionSupported = true;
   bool devicesFail = false;
   bool processingFails = false;
+  bool participantVolumeFails = false;
 
   @override
   Stream<VoiceGatewayEvent> get events => _events.stream;
@@ -153,6 +156,18 @@ class FakeVoiceGateway implements VoiceRoomGateway {
       throw VoiceGatewayFailure(
         VoiceFailureKind.media,
         '音频处理设置未能应用，请重试',
+      );
+    }
+  }
+
+  @override
+  Future<void> setParticipantVolume(String identity, double volume) async {
+    participantVolumes[identity] = volume;
+    participantVolumeCalls.add(identity);
+    if (participantVolumeFails) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '无法调整该成员的音量，请重试',
       );
     }
   }

@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/errors.dart';
+import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/profile_controller.dart';
@@ -29,6 +31,12 @@ class _ProfilePageState extends State<ProfilePage> {
   final TextEditingController _displayName = TextEditingController();
   final TextEditingController _bio = TextEditingController();
   final TextEditingController _statusMessage = TextEditingController();
+  final TextEditingController _currentPassword = TextEditingController();
+  final TextEditingController _newPassword = TextEditingController();
+  final TextEditingController _confirmPassword = TextEditingController();
+
+  bool _passwordBusy = false;
+  String? _passwordError;
 
   int _loadedVersion = -1;
 
@@ -37,6 +45,9 @@ class _ProfilePageState extends State<ProfilePage> {
     _displayName.dispose();
     _bio.dispose();
     _statusMessage.dispose();
+    _currentPassword.dispose();
+    _newPassword.dispose();
+    _confirmPassword.dispose();
     super.dispose();
   }
 
@@ -70,6 +81,63 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
     );
+  }
+
+  Future<void> _changePassword() async {
+    final String current = _currentPassword.text;
+    final String next = _newPassword.text;
+    final String confirm = _confirmPassword.text;
+    if (current.isEmpty) {
+      setState(() => _passwordError = '请输入当前密码');
+      return;
+    }
+    if (next.length < Contract.minPasswordLength) {
+      setState(
+        () => _passwordError = '新密码至少 ${Contract.minPasswordLength} 个字符',
+      );
+      return;
+    }
+    if (next.length > Contract.maxPasswordLength) {
+      setState(
+        () => _passwordError = '新密码不能超过 ${Contract.maxPasswordLength} 个字符',
+      );
+      return;
+    }
+    if (next != confirm) {
+      setState(() => _passwordError = '两次输入的新密码不一致');
+      return;
+    }
+    if (next == current) {
+      setState(() => _passwordError = '新密码不能与当前密码相同');
+      return;
+    }
+    setState(() {
+      _passwordBusy = true;
+      _passwordError = null;
+    });
+    final Result<void> result = await widget.session.client.auth.changePassword(
+      ChangePasswordRequest(
+        currentPassword: current,
+        newPassword: next,
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    result.when(
+      success: (Object? _) {
+        _currentPassword.clear();
+        _newPassword.clear();
+        _confirmPassword.clear();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('密码已修改，其他设备会话已退出')),
+        );
+      },
+      failure: (AppError error) {
+        _passwordError = error.safeMessage;
+      },
+    );
+    setState(() => _passwordBusy = false);
   }
 
   @override
@@ -146,6 +214,51 @@ class _ProfilePageState extends State<ProfilePage> {
                   padding: EdgeInsets.only(top: 12),
                   child: LinearProgressIndicator(),
                 ),
+              const Divider(height: 40),
+              Text('账户安全', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                '修改密码后，其他设备上的登录会话会被撤销；当前设备保持登录。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('profile-current-password'),
+                controller: _currentPassword,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: '当前密码'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('profile-new-password'),
+                controller: _newPassword,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: '新密码（至少 ${Contract.minPasswordLength} 个字符）',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('profile-confirm-password'),
+                controller: _confirmPassword,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: '再次输入新密码'),
+              ),
+              if (_passwordError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _passwordError!,
+                    key: const Key('profile-password-error'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              FilledButton.tonal(
+                key: const Key('profile-change-password'),
+                onPressed: _passwordBusy ? null : () => unawaited(_changePassword()),
+                child: Text(_passwordBusy ? '正在修改…' : '修改密码'),
+              ),
             ],
           ),
         );

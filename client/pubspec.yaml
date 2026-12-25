@@ -18,8 +18,10 @@ dependencies:
   # 固定原生 WebRTC 版本：livekit_client 2.3.3 允许 ^0.12.5，但 0.12.6 起使用
   # Flutter 3.27+ 的 TextureRegistry.SurfaceProducer，在 Flutter 3.24.5 上无法编译。
   flutter_webrtc: 0.12.5+hotfix.2
-  # 语音设置（设备、处理开关、PTT）持久化到应用支持目录；版本与 lock 一致。
+  # 语音设置（设备、处理开关、PTT、成员音量）持久化到应用支持目录；版本与 lock 一致。
   path_provider: 2.1.5
+  # 加入/离开提示音本地播放；5.2.1 为兼容 Flutter 3.24 的最后一个 5.x 版本。
+  audioplayers: 5.2.1
 
 dev_dependencies:
   flutter_test:
@@ -30,3 +32,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/audio/

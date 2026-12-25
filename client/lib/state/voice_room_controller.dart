@@ -129,14 +129,16 @@ class VoiceRoomController extends ChangeNotifier {
   bool _pttOpenedMic = false;
   bool _pttMicChanging = false;
 
+  final Map<String, double> _participantVolumes = <String, double>{};
+  bool _soundsEnabled = true;
+
   /// 已选择的麦克风；`null` 表示使用系统默认。
   String? get selectedAudioInputId => _selectedAudioInputId;
 
   /// 已选择的扬声器；`null` 表示使用系统默认。
   String? get selectedAudioOutputId => _selectedAudioOutputId;
 
-  VoiceAudioProcessingOptions _processing =
-      const VoiceAudioProcessingOptions();
+  VoiceAudioProcessingOptions _processing = const VoiceAudioProcessingOptions();
 
   /// 当前麦克风采集处理选项（关闭麦克风时修改会在下次开启时生效）。
   VoiceAudioProcessingOptions get processing => _processing;
@@ -160,6 +162,13 @@ class VoiceRoomController extends ChangeNotifier {
 
   /// 当前是否按住 PTT 键（用于界面提示）。
   bool get pttHeld => _pttHeld;
+
+  /// 某个远端成员的播放音量；未单独设置时为 1.0。
+  double participantVolume(String identity) =>
+      _participantVolumes[identity] ?? 1.0;
+
+  /// 是否播放成员加入/离开提示音。
+  bool get soundsEnabled => _soundsEnabled;
 
   bool _leaving = false;
   bool _disposed = false;
@@ -259,7 +268,9 @@ class VoiceRoomController extends ChangeNotifier {
       return true;
     } on TimeoutException {
       await _safeDisconnect();
-      _fail(VoiceFailureKind.timeout, describeVoiceFailure(
+      _fail(
+          VoiceFailureKind.timeout,
+          describeVoiceFailure(
         TimeoutException('连接语音服务器超时'),
         kind: VoiceFailureKind.timeout,
       ));
@@ -509,6 +520,43 @@ class VoiceRoomController extends ChangeNotifier {
     return true;
   }
 
+  /// 调整某个远端成员的播放音量（0.0–2.0）；成功返回 true。
+  Future<bool> setParticipantVolume(String identity, double volume) async {
+    if (_disposed || !_phase.isInRoom || identity == _localIdentity) {
+      return false;
+    }
+    final double clamped = volume.clamp(0.0, 2.0).toDouble();
+    try {
+      await _gateway.setParticipantVolume(identity, clamped);
+      _participantVolumes[identity] = clamped;
+      _settingsTouched = true;
+      _errorText = null;
+      _notify();
+      await _persistSettings();
+      return true;
+    } on VoiceGatewayFailure catch (failure) {
+      _errorText = describeVoiceFailure(failure, kind: failure.kind);
+      _notify();
+      return false;
+    } catch (error) {
+      _errorText = describeVoiceFailure(error);
+      _notify();
+      return false;
+    }
+  }
+
+  /// 启用/关闭加入离开提示音；只影响本机播放。
+  Future<bool> setSoundsEnabled(bool enabled) async {
+    if (_soundsEnabled == enabled) {
+      return true;
+    }
+    _soundsEnabled = enabled;
+    _settingsTouched = true;
+    _notify();
+    await _persistSettings();
+    return true;
+  }
+
   /// 处理 PTT 按键事件；返回 true 表示事件已被语音层消费。
   bool handlePttKey(LogicalKeyboardKey key, {required bool pressed}) {
     final LogicalKeyboardKey? bound = _pttKey;
@@ -583,6 +631,9 @@ class VoiceRoomController extends ChangeNotifier {
         pttEnabled: _pttEnabled,
         pttKeyId: _pttKey?.keyId,
         pttKeyLabel: _pttKey?.keyLabel,
+        participantVolumes:
+            Map<String, double>.unmodifiable(_participantVolumes),
+        soundsEnabled: _soundsEnabled,
       ));
     } catch (_) {
       // 设置持久化失败不影响当前会话。
@@ -605,6 +656,10 @@ class VoiceRoomController extends ChangeNotifier {
       _pttEnabled = settings.pttEnabled;
       _pttKey = settings.pttKey ??
           (settings.pttEnabled ? LogicalKeyboardKey.f8 : null);
+      _participantVolumes
+        ..clear()
+        ..addAll(settings.participantVolumes);
+      _soundsEnabled = settings.soundsEnabled;
       _notify();
     } catch (_) {
       // 读取失败按无设置处理。
@@ -647,8 +702,25 @@ class VoiceRoomController extends ChangeNotifier {
     if (_settingsStore != null) {
       await _runAudioAction(() => _gateway.applyAudioProcessing(_processing));
     }
+    for (final VoiceParticipant participant in _participants) {
+      if (!participant.isLocal) {
+        await _applySavedParticipantVolume(participant.identity);
+      }
+    }
     if (dirty) {
       await _persistSettings();
+    }
+  }
+
+  Future<void> _applySavedParticipantVolume(String identity) async {
+    final double? volume = _participantVolumes[identity];
+    if (volume == null) {
+      return;
+    }
+    try {
+      await _gateway.setParticipantVolume(identity, volume);
+    } catch (_) {
+      // 成员可能已离开或轨道尚未订阅；网关会在后续订阅时再次应用。
     }
   }
 
@@ -701,6 +773,9 @@ class VoiceRoomController extends ChangeNotifier {
         unawaited(_applyInitialAudioSettings());
       case VoiceParticipantJoinedEvent():
         _upsert(event.participant);
+        if (!event.participant.isLocal) {
+          unawaited(_applySavedParticipantVolume(event.participant.identity));
+        }
       case VoiceParticipantUpdatedEvent():
         _updateKnown(event.participant);
       case VoiceParticipantLeftEvent():
