@@ -344,3 +344,17 @@ Sources: `voice/index.html`, `voice/voice.js`, and `voice/transport.js`.
 - [ ] Keep the web client interoperable with the same LiveKit server and token/permission model used by Windows and Android.
 - [ ] Keep feature availability capability-driven rather than assuming that browser-only APIs exist on every native platform.
 - [ ] Add acceptance tests for the legacy UI behaviors listed above and separate platform-specific tests for Flutter clients.
+
+
+## 19. Legacy local attachment service — complete route review
+
+Source: `tools/voice-files/server.mjs`.
+
+- [x] The service binds to `127.0.0.1` and defaults to port 8791. Its documented legacy deployment exposes `/voice-files/*` through Cloudflare Tunnel, with a shared secret header between Worker and local service.
+- [x] The `/health` route is handled before the shared-secret check and returns the local data directory and configured 8 MiB maximum. If the Tunnel route exposes this path, it discloses local filesystem path information without authentication; the new service health endpoint must expose only non-sensitive status and require an appropriate local/management trust boundary.
+- [x] The upload route accepts an ID in a restricted hexadecimal format and writes to `<id>.bin`. It buffers all request chunks in memory, concatenates them, writes a temporary file, and renames it into place.
+- [x] The service enforces an 8 MiB request cap but has no resumable/chunked upload protocol, per-server quota, bandwidth limit, or upload concurrency policy.
+- [x] Uploading an existing ID can replace the existing file; the legacy service has no explicit immutable-object/collision policy.
+- [x] The download route requires the shared secret, supports a single HTTP byte range, and streams the file from disk. It returns generic `application/octet-stream` content and does not provide a metadata-backed content disposition policy.
+- [x] The inspected service has no delete route, metadata database, retention policy, orphan cleanup, or storage accounting.
+- [ ] The new Go file service must implement authenticated metadata-backed upload sessions, collision-safe IDs, bounded streaming, resumable chunks, finalization/integrity checks, range downloads, deletion, expiry cleanup, quota accounting, and structured operational logs.
