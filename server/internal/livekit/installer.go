@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -25,8 +27,16 @@ func PinnedWindowsAsset() ReleaseAsset {
 
 // InstallWindowsRelease adapts pinned release metadata to the shared installer.
 func InstallWindowsRelease(ctx context.Context, root string, asset ReleaseAsset, client *http.Client) (string, error) {
-	if !strings.HasPrefix(asset.Version, "v") || len(asset.Version) < 2 {
+	if !filepath.IsAbs(root) {
+		return "", errors.New("LiveKit install root must be an absolute path")
+	}
+	if !strings.HasPrefix(asset.Version, "v") || len(asset.Version) < 2 || strings.ContainsAny(asset.Version, `/\\:`) {
 		return "", errors.New("invalid LiveKit release version")
+	}
+	if _, err := os.Stat(filepath.Join(root, asset.Version)); err == nil {
+		return "", errors.New("LiveKit release version is already installed")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
 	return (Installer{Client: client}).Install(ctx, root, Release{
 		Version:     strings.TrimPrefix(asset.Version, "v"),
