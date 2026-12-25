@@ -24,6 +24,12 @@ CORS_ALLOWED_ORIGINS = ""
 # any https:// redirect URI is accepted (must match the provider console).
 OAUTH_ALLOWED_REDIRECT_URIS = ""
 
+# Cron trigger for bounded maintenance sweeps (90-day message retention,
+# expired sessions/idempotency/OAuth states, livestream offline transition).
+# Every 10 minutes keeps expiry lag small with bounded batch work per run.
+[triggers]
+crons = ["*/10 * * * *"]
+
 # Secrets (set with `wrangler secret put <NAME>`, NEVER commit values):
 #   LIVEKIT_API_KEY, LIVEKIT_API_SECRET      LiveKit HS256 token signing
 #   UPLOAD_TOKEN_SECRET                      HMAC key shared with the Go host data plane

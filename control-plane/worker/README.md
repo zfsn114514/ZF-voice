@@ -10,8 +10,9 @@ Cloudflare Workers 控制平面实现。零运行时依赖，仅使用 Web 标�
 
 ```
 src/
-  index.js              Worker 入口（默认导出 fetch）
+  index.js              Worker 入口（默认导出 fetch 与 scheduled）
   app.js                createApp(deps)：路由匹配、版本协商、错误信封、限流头
+  maintenance.js         定时维护：消息 90 天保留清理、过期会话/幂等/OAuth 状态清理、直播掉线置 offline
   router.js             method + 路径匹配（支持 :param），405 带 Allow
   http/
     errors.js           23 个契约错误码 + ApiError + 脱敏错误信封
@@ -44,7 +45,20 @@ test/
   infra.test.js         基础设施测试
   auth.test.js          认证/角色/令牌/审计测试
   oauth.test.js         OAuth 23 项测试（无真实网络）
+  legacy-migration.test.js  旧账户迁移脚本与旧哈希登录升级（17 项）
+  maintenance.test.js   定时维护 sweep、批量上限、scheduled 入口与脱敏日志
 ```
+
+## 定时维护（Cron）
+
+`wrangler.toml` 配置 `[triggers] crons = ["*/10 * * * *"]`，Worker `scheduled` 入口调用 `runScheduledMaintenance(env)`；每次运行受 `MAINTENANCE_BATCH_LIMIT`（500）与 `MAINTENANCE_MAX_BATCHES`（20）限制，剩余记录由下次 cron 继续清理，不修改 `audit_logs` 与账户：
+
+- `messages`：删除 `expires_at <= now` 的消息（90 天保留期，不是永久历史）；关联 `attachment_metadata.message_id` 按外键置 NULL；
+- `sessions`：删除已过期会话（已撤销但未过期者保留至自然过期）；
+- `idempotency_keys`、`oauth_idempotency_keys`、`oauth_authorization_states`、`oauth_link_requests`：删除已过期记录；
+- `live_streams`：`state='live'` 且心跳租约 `expires_at <= now` 的直播推进为 `offline`（三次 15 秒心跳缺失）。
+
+未在真实 Cloudflare Cron/Workers 环境验证执行频率与时区行为；`scheduled` 使用当前时间，测试通过 `now` 注入验证。
 
 ## 运行测试
 
@@ -55,7 +69,7 @@ node --test
 npm test
 ```
 
-需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。
+需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。当前全量 169 项通过。
 
 ## 编写业务域路由的约定
 
@@ -90,5 +104,5 @@ npm test
 - 限流默认为每 isolate 内存实现（非全局精确）；可注入自定义 `rateLimiter` 或后续接入 Rate Limiting binding。
 - CORS 未启用（`wrangler.toml` 预留 `CORS_ALLOWED_ORIGINS`）；原生 Flutter 客户端不需要，Web 互通前需按部署域名配置。
 - 业务域路由见 `src/routes/` 与 `docs/AGENT_TASKS.md` B-03/B-04/C-01/C-02/C-03/E-01/F-02 状态。
-- OAuth：未在真实 Google/GitHub/Steam 网络环境验证；Steam 回调 `code` 长度限制下无法携带完整 OpenID 断言（走 `check_authentication` + Web API 资料，生产前需决策完整验签）；Google ID token 仅校验 nonce/aud 声明，资料经 TLS userinfo 获取；旧 `voice_users`/`voice_identities`/`voice_sessions` 一次性兼容迁移脚本仍未实现（B-04 剩余）。
+- OAuth：未在真实 Google/GitHub/Steam 网络环境验证；Steam 回调 `code` 长度限制下无法携带完整 OpenID 断言（走 `check_authentication` + Web API 资料，生产前需决策完整验签）；Google ID token 仅校验 nonce/aud 声明，资料经 TLS userinfo 获取；旧 `voice_*` 账户迁移脚本（`control-plane/tools/legacy-account-migration.mjs`）与登录时旧哈希透明升级已实现并有本地测试，但未在真实 D1 或生产旧库演练。
 - 访客受限凭据（`authenticated-or-guest` 端点）在冻结契约与 schema 中无定义，相关端点当前要求有效 Session。
