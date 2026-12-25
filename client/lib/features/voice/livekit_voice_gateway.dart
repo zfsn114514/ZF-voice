@@ -141,14 +141,17 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
   bool get supportsOutputSelection => lk.lkPlatformIsDesktop();
 
   @override
+  bool get supportsScreenShare => lk.lkPlatformIsDesktop();
+
+  @override
   Future<List<VoiceAudioDevice>> listAudioDevices(
     VoiceAudioDeviceKind kind,
   ) async {
     _listenDeviceChanges();
     try {
       final List<lk.MediaDevice> devices = kind == VoiceAudioDeviceKind.input
-              ? await lk.Hardware.instance.audioInputs()
-              : await lk.Hardware.instance.audioOutputs();
+          ? await lk.Hardware.instance.audioInputs()
+          : await lk.Hardware.instance.audioOutputs();
       return <VoiceAudioDevice>[
         for (final lk.MediaDevice device in devices)
           VoiceAudioDevice(
@@ -306,6 +309,58 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
     }
   }
 
+  @override
+  Future<void> setScreenShareEnabled(
+    bool enabled, {
+    VoiceScreenShareOptions options = const VoiceScreenShareOptions(),
+  }) async {
+    if (!supportsScreenShare) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '当前平台暂不支持屏幕共享，请使用桌面端',
+      );
+    }
+    final lk.LocalParticipant? local = _room?.localParticipant;
+    if (local == null) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.signaling,
+        '尚未连接到语音房间，无法共享屏幕',
+      );
+    }
+    try {
+      if (enabled) {
+        final lk.LocalTrackPublication? publication =
+            await local.setScreenShareEnabled(
+          true,
+          screenShareCaptureOptions: lk.ScreenShareCaptureOptions(
+            maxFrameRate: options.maxFrameRate.toDouble(),
+            params: lk.VideoParameters(
+              dimensions: lk.VideoDimensions(options.width, options.height),
+              encoding: lk.VideoEncoding(
+                maxFramerate: options.maxFrameRate,
+                maxBitrate: options.maxBitrate,
+              ),
+            ),
+          ),
+        );
+        _emit(
+          VoiceScreenShareChangedEvent(
+            enabled: publication?.track != null,
+            track: publication?.track,
+          ),
+        );
+      } else {
+        await local.setScreenShareEnabled(false);
+        _emit(const VoiceScreenShareChangedEvent(enabled: false));
+      }
+    } catch (_) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        enabled ? '屏幕共享未能开始，请检查系统录屏权限' : '屏幕共享未能停止，请重试',
+      );
+    }
+  }
+
   lk.LocalAudioTrack? get _localAudioTrack {
     final List<lk.LocalTrackPublication<lk.LocalAudioTrack>>? publications =
         _room?.localParticipant?.audioTrackPublications;
@@ -420,6 +475,17 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
     });
     listener.on<lk.TrackSubscribedEvent>((lk.TrackSubscribedEvent event) {
       final lk.Track track = event.track;
+      if (track is lk.RemoteVideoTrack &&
+          event.publication.source == lk.TrackSource.screenShareVideo) {
+        _emit(
+          VoiceRemoteScreenShareEvent(
+            identity: event.participant.identity,
+            enabled: true,
+            track: track,
+          ),
+        );
+        return;
+      }
       if (track is! lk.RemoteAudioTrack) {
         return;
       }
@@ -432,6 +498,17 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
           (Object _) {
             // 轨道已结束时忽略；用户可再次调整音量。
           },
+        ),
+      );
+    });
+    listener.on<lk.TrackUnsubscribedEvent>((lk.TrackUnsubscribedEvent event) {
+      if (event.publication.source != lk.TrackSource.screenShareVideo) {
+        return;
+      }
+      _emit(
+        VoiceRemoteScreenShareEvent(
+          identity: event.participant.identity,
+          enabled: false,
         ),
       );
     });

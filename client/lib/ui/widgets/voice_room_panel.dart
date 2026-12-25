@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:zfvoice_client/features/voice/voice_models.dart';
+import 'package:zfvoice_client/features/voice/voice_screen_view.dart';
 import 'package:zfvoice_client/state/voice_room_controller.dart';
 
 class VoiceRoomPanel extends StatelessWidget {
@@ -221,6 +222,8 @@ class VoiceRoomPanel extends StatelessWidget {
           const SizedBox(height: 8),
           _AudioSettingsSection(voice: voice),
           const SizedBox(height: 4),
+          _ScreenShareSection(voice: voice),
+          const SizedBox(height: 4),
           Text(
             '仅 STUN + TCP 回退（不使用 TURN），部分受限网络可能无法连通。',
             style: theme.textTheme.bodySmall?.copyWith(
@@ -396,6 +399,106 @@ class _PhaseChip extends StatelessWidget {
         key: const Key('voice-phase-chip'),
         style: theme.textTheme.labelSmall?.copyWith(color: foreground),
       ),
+    );
+  }
+}
+
+class _ScreenShareSection extends StatelessWidget {
+  const _ScreenShareSection({required this.voice});
+
+  final VoiceRoomController voice;
+
+  String _displayName(String identity) {
+    for (final VoiceParticipant participant in voice.participants) {
+      if (participant.identity == identity) {
+        return participant.name;
+      }
+    }
+    return identity;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final Map<String, Object> remote = voice.remoteScreenShares;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Icon(Icons.screen_share_outlined,
+                size: 18, color: theme.colorScheme.primary),
+            const SizedBox(width: 6),
+            Text('屏幕共享', style: theme.textTheme.titleSmall),
+            const Spacer(),
+            if (voice.supportsScreenShare)
+              FilledButton.tonalIcon(
+                key: const Key('voice-screen-share-button'),
+                onPressed: voice.screenShareBusy
+                    ? null
+                    : () => unawaited(
+                          voice.setScreenShareEnabled(!voice.screenSharing),
+                        ),
+                icon: voice.screenShareBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        voice.screenSharing
+                            ? Icons.stop_screen_share
+                            : Icons.screen_share,
+                      ),
+                label: Text(voice.screenSharing ? '停止共享' : '共享屏幕'),
+              ),
+          ],
+        ),
+        if (!voice.supportsScreenShare)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '当前平台暂不支持屏幕共享，桌面端可用。',
+              key: const Key('voice-screen-share-unsupported'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          )
+        else ...<Widget>[
+          const SizedBox(height: 6),
+          if (voice.localScreenShareTrack != null) ...<Widget>[
+            VoiceScreenView(
+              key: const Key('voice-screen-share-local'),
+              track: voice.localScreenShareTrack,
+            ),
+            const SizedBox(height: 4),
+            Text('本机正在共享', style: theme.textTheme.bodySmall),
+          ],
+          for (final MapEntry<String, Object> entry in remote.entries) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${_displayName(entry.key)} 正在共享',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            VoiceScreenView(
+              key: Key('voice-screen-share-remote-${entry.key}'),
+              track: entry.value,
+            ),
+          ],
+          if (voice.localScreenShareTrack == null && remote.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '暂无共享画面；只共享画面，不含系统音频。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            ),
+        ],
+      ],
     );
   }
 }

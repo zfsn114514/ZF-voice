@@ -88,6 +88,28 @@ class VoiceRoomController extends ChangeNotifier {
   /// 本地参与者在房间内的 identity。
   String? get localIdentity => _localIdentity;
 
+  bool _screenSharing = false;
+  bool _screenShareBusy = false;
+  Object? _localScreenShareTrack;
+
+  final Map<String, Object> _remoteScreenShares = <String, Object>{};
+
+  /// 当前平台是否支持屏幕共享。
+  bool get supportsScreenShare => _gateway.supportsScreenShare;
+
+  /// 本机是否正在共享屏幕。
+  bool get screenSharing => _screenSharing;
+
+  /// 屏幕共享操作是否进行中。
+  bool get screenShareBusy => _screenShareBusy;
+
+  /// 本机共享轨道（SDK 对象，仅交给预览控件）。
+  Object? get localScreenShareTrack => _localScreenShareTrack;
+
+  /// 远端成员共享轨道（identity → SDK 视频轨道）。
+  Map<String, Object> get remoteScreenShares =>
+      Map<String, Object>.unmodifiable(_remoteScreenShares);
+
   String? _roomName;
 
   /// LiveKit 房间名（来自控制平面响应）。
@@ -282,9 +304,9 @@ class VoiceRoomController extends ChangeNotifier {
       _fail(
           VoiceFailureKind.timeout,
           describeVoiceFailure(
-        TimeoutException('连接语音服务器超时'),
-        kind: VoiceFailureKind.timeout,
-      ));
+            TimeoutException('连接语音服务器超时'),
+            kind: VoiceFailureKind.timeout,
+          ));
       return false;
     } on VoiceGatewayFailure catch (failure) {
       await _safeDisconnect();
@@ -594,6 +616,44 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
+  /// 开始/停止本机屏幕共享；仅桌面端开放，失败保留原状态并展示错误。
+  Future<bool> setScreenShareEnabled(bool enabled) async {
+    if (_disposed || !_phase.isInRoom) {
+      return false;
+    }
+    if (!supportsScreenShare) {
+      _errorText = '当前平台暂不支持屏幕共享，请使用桌面端';
+      _notify();
+      return false;
+    }
+    if (_screenShareBusy) {
+      return false;
+    }
+    _screenShareBusy = true;
+    _errorText = null;
+    _notify();
+    try {
+      await _gateway.setScreenShareEnabled(enabled);
+      _screenSharing = enabled;
+      if (!enabled) {
+        _localScreenShareTrack = null;
+      }
+      _screenShareBusy = false;
+      _notify();
+      return true;
+    } on VoiceGatewayFailure catch (failure) {
+      _errorText = describeVoiceFailure(failure, kind: failure.kind);
+      _screenShareBusy = false;
+      _notify();
+      return false;
+    } catch (error) {
+      _errorText = describeVoiceFailure(error);
+      _screenShareBusy = false;
+      _notify();
+      return false;
+    }
+  }
+
   /// 处理 PTT 按键事件；返回 true 表示事件已被语音层消费。
   bool handlePttKey(LogicalKeyboardKey key, {required bool pressed}) {
     final LogicalKeyboardKey? bound = _pttKey;
@@ -849,6 +909,16 @@ class VoiceRoomController extends ChangeNotifier {
         _participants.removeWhere(
           (VoiceParticipant p) => p.identity == event.identity,
         );
+        _remoteScreenShares.remove(event.identity);
+      case VoiceScreenShareChangedEvent():
+        _screenSharing = event.enabled;
+        _localScreenShareTrack = event.track;
+      case VoiceRemoteScreenShareEvent():
+        if (event.enabled && event.track != null) {
+          _remoteScreenShares[event.identity] = event.track!;
+        } else {
+          _remoteScreenShares.remove(event.identity);
+        }
       case VoiceActiveSpeakersChangedEvent():
         _applySpeakers(event.identities);
       case VoiceAudioDevicesChangedEvent():
@@ -979,6 +1049,10 @@ class VoiceRoomController extends ChangeNotifier {
     _selectedAudioInputId = null;
     _selectedAudioOutputId = null;
     _deviceLoadError = null;
+    _screenSharing = false;
+    _screenShareBusy = false;
+    _localScreenShareTrack = null;
+    _remoteScreenShares.clear();
     _resetPttState();
   }
 
@@ -998,6 +1072,10 @@ class VoiceRoomController extends ChangeNotifier {
     _micEnabled = false;
     _canPublish = false;
     _canSubscribe = false;
+    _screenSharing = false;
+    _screenShareBusy = false;
+    _localScreenShareTrack = null;
+    _remoteScreenShares.clear();
   }
 
   void _notify() {

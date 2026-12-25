@@ -7,7 +7,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:zfvoice_client/features/control_plane/models.dart' show IceServer;
+import 'package:zfvoice_client/features/control_plane/models.dart'
+    show IceServer;
 
 /// 语音连接阶段。
 enum VoiceConnectionPhase {
@@ -96,18 +97,12 @@ extension VoiceFailureKindText on VoiceFailureKind {
 
   /// 可执行的下一步建议（不承诺全网络可用）。
   String get hint => switch (this) {
-        VoiceFailureKind.discovery =>
-          '请确认服务器地址正确且主机在线，稍后重试。',
-        VoiceFailureKind.authorization =>
-          '请重新登录，或向服主确认频道密码、白名单与封禁状态。',
-        VoiceFailureKind.token =>
-          '控制平面暂时无法签发语音凭据，请稍后重试。',
-        VoiceFailureKind.tls =>
-          '服务器证书校验未通过，请确认主机使用有效证书。',
-        VoiceFailureKind.signaling =>
-          '信令端口不可达，请确认主机端口开放且房间存在。',
-        VoiceFailureKind.media =>
-          '媒体端口不可达。当前版本不使用 TURN，受限 NAT 或防火墙下可能无法连通。',
+        VoiceFailureKind.discovery => '请确认服务器地址正确且主机在线，稍后重试。',
+        VoiceFailureKind.authorization => '请重新登录，或向服主确认频道密码、白名单与封禁状态。',
+        VoiceFailureKind.token => '控制平面暂时无法签发语音凭据，请稍后重试。',
+        VoiceFailureKind.tls => '服务器证书校验未通过，请确认主机使用有效证书。',
+        VoiceFailureKind.signaling => '信令端口不可达，请确认主机端口开放且房间存在。',
+        VoiceFailureKind.media => '媒体端口不可达。当前版本不使用 TURN，受限 NAT 或防火墙下可能无法连通。',
         VoiceFailureKind.timeout => '网络响应超时，请检查网络后重试。',
         VoiceFailureKind.internal => '请重试；若持续失败请查看主机日志。',
       };
@@ -176,8 +171,7 @@ class VoiceParticipant {
 enum VoiceAudioDeviceKind { input, output }
 
 extension VoiceAudioDeviceKindText on VoiceAudioDeviceKind {
-  String get label =>
-      this == VoiceAudioDeviceKind.input ? '麦克风' : '扬声器';
+  String get label => this == VoiceAudioDeviceKind.input ? '麦克风' : '扬声器';
 }
 
 /// 可枚举的音频设备。
@@ -256,8 +250,8 @@ class VoiceAudioProcessingOptions {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(noiseSuppression, echoCancellation, autoGainControl, highPassFilter);
+  int get hashCode => Object.hash(
+      noiseSuppression, echoCancellation, autoGainControl, highPassFilter);
 }
 
 /// 建立媒体连接所需的凭据。
@@ -329,6 +323,42 @@ final class VoiceActiveSpeakersChangedEvent extends VoiceGatewayEvent {
   const VoiceActiveSpeakersChangedEvent(this.identities);
 
   final Set<String> identities;
+}
+
+/// 屏幕共享画面参数；当前只开放桌面端，移动端明确禁用。
+final class VoiceScreenShareOptions {
+  const VoiceScreenShareOptions({
+    this.width = 1920,
+    this.height = 1080,
+    this.maxFrameRate = 15,
+    this.maxBitrate = 3000000,
+  });
+
+  final int width;
+  final int height;
+  final int maxFrameRate;
+  final int maxBitrate;
+}
+
+/// 本机屏幕共享状态变化；[track] 是 SDK 视频轨道的不透明引用，供预览控件使用。
+final class VoiceScreenShareChangedEvent extends VoiceGatewayEvent {
+  const VoiceScreenShareChangedEvent({required this.enabled, this.track});
+
+  final bool enabled;
+  final Object? track;
+}
+
+/// 远端成员开始/停止共享屏幕；[track] 为 SDK 视频轨道的不透明引用。
+final class VoiceRemoteScreenShareEvent extends VoiceGatewayEvent {
+  const VoiceRemoteScreenShareEvent({
+    required this.identity,
+    required this.enabled,
+    this.track,
+  });
+
+  final String identity;
+  final bool enabled;
+  final Object? track;
 }
 
 /// 传输层阶段变化（重连中 / 已恢复）。

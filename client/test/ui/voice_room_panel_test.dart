@@ -123,7 +123,9 @@ void main() {
     expect(controller.processing.noiseSuppression, isFalse);
     expect(gateway.processingRequests.single.noiseSuppression, isFalse);
 
-    await tester.tap(find.byKey(const Key('voice-input-select')));
+    final Finder inputSelect = find.byKey(const Key('voice-input-select'));
+    await tester.ensureVisible(inputSelect);
+    await tester.tap(inputSelect);
     await tester.pumpAndSettle();
     await tester.tap(find.text('USB 麦克风').last);
     await tester.pumpAndSettle();
@@ -198,6 +200,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.micEnabled, isFalse);
     expect(gateway.micRequests.last, isFalse);
+  });
+
+  testWidgets('屏幕共享按钮可开始与停止共享', (WidgetTester tester) async {
+    final (VoiceRoomController controller, FakeVoiceGateway gateway) =
+        await pumpPanel(tester);
+
+    await tester.tap(find.byKey(const Key('voice-join-button')));
+    await tester.pumpAndSettle();
+
+    final Finder button = find.byKey(const Key('voice-screen-share-button'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(gateway.screenShareRequests, <bool>[true]);
+    expect(controller.screenSharing, isTrue);
+    expect(find.text('停止共享'), findsOneWidget);
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(gateway.screenShareRequests, <bool>[true, false]);
+    expect(controller.screenSharing, isFalse);
+    expect(find.text('共享屏幕'), findsOneWidget);
   });
 
   testWidgets('连接失败展示分类文案与重试入口', (WidgetTester tester) async {

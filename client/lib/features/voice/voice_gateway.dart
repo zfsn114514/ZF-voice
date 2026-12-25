@@ -56,6 +56,17 @@ abstract class VoiceRoomGateway {
   /// 通过 LiveKit 数据通道发送可靠消息；未连接时抛出 [VoiceGatewayFailure]。
   Future<void> sendData(List<int> payload, {String? topic});
 
+  /// 当前平台是否支持屏幕共享；当前仅在桌面端开放。
+  bool get supportsScreenShare;
+
+  /// 开始/停止本机屏幕共享。轨道就绪后由网关发出
+  /// [VoiceScreenShareChangedEvent]；远端轨道通过
+  /// [VoiceRemoteScreenShareEvent] 通知。
+  Future<void> setScreenShareEnabled(
+    bool enabled, {
+    VoiceScreenShareOptions options = const VoiceScreenShareOptions(),
+  });
+
   /// 释放底层资源；实现必须保证幂等。
   Future<void> dispose();
 }

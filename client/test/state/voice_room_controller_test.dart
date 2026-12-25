@@ -92,9 +92,9 @@ void main() {
       expect(
           requests.map((ApiHttpRequest r) => '${r.method} ${r.uri.path}'),
           <String>[
-        'POST /v1/channels/$kChannelId/join',
-        'POST /v1/channels/$kChannelId/livekit-token',
-      ]);
+            'POST /v1/channels/$kChannelId/join',
+            'POST /v1/channels/$kChannelId/livekit-token',
+          ]);
       expect(decodeJsonBody(requests.first)['channelPassword'], 'secret-123');
       expect(gateway.connects, hasLength(1));
       expect(gateway.connects.single.url, 'wss://voice.example.com');
@@ -397,7 +397,8 @@ void main() {
           soundsEnabled: false,
         );
       final AppSessionController session = await buildSession();
-      final VoiceRoomController controller = build(session, settingsStore: store);
+      final VoiceRoomController controller =
+          build(session, settingsStore: store);
 
       await controller.settingsReady;
       expect(controller.processing.noiseSuppression, isFalse);
@@ -520,11 +521,13 @@ void main() {
       expect(await controller.announceChatUpdate('msg-1'), isTrue);
       final Map<String, Object?> sent = (jsonDecode(
         utf8.decode(gateway.sentData.single.payload),
-      ) as Map).cast<String, Object?>();
+      ) as Map)
+          .cast<String, Object?>();
       expect(sent['type'], 'chat.updated');
       expect(sent['channelId'], kChannelId);
       expect(sent['messageId'], 'msg-1');
-      expect(gateway.sentData.single.topic, VoiceRoomController.chatSignalTopic);
+      expect(
+          gateway.sentData.single.topic, VoiceRoomController.chatSignalTopic);
 
       void emit({String channel = kChannelId, String topic = 'zfvoice.chat'}) {
         gateway.emitData(
@@ -652,6 +655,88 @@ void main() {
       gate.complete();
       expect(await first, isTrue);
       expect(gateway.connects, hasLength(1));
+    });
+
+    test('开始与停止屏幕共享同步状态', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(await controller.setScreenShareEnabled(true), isTrue);
+      expect(controller.screenSharing, isTrue);
+      expect(gateway.screenShareRequests, <bool>[true]);
+
+      expect(await controller.setScreenShareEnabled(false), isTrue);
+      expect(controller.screenSharing, isFalse);
+      expect(gateway.screenShareRequests, <bool>[true, false]);
+    });
+
+    test('平台不支持时拒绝屏幕共享并提示', () async {
+      gateway.screenShareSupported = false;
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(await controller.setScreenShareEnabled(true), isFalse);
+      expect(controller.screenSharing, isFalse);
+      expect(controller.errorText, contains('桌面端'));
+      expect(gateway.screenShareRequests, isEmpty);
+    });
+
+    test('屏幕共享失败保留状态并展示错误', () async {
+      gateway.screenShareFails = true;
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(await controller.setScreenShareEnabled(true), isFalse);
+      expect(controller.screenSharing, isFalse);
+      expect(controller.screenShareBusy, isFalse);
+      expect(controller.errorText, isNotNull);
+    });
+
+    test('远端共享事件增删轨道，成员离开时清理', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      final Object track = Object();
+      gateway.emit(
+        VoiceRemoteScreenShareEvent(
+          identity: 'remote-1',
+          enabled: true,
+          track: track,
+        ),
+      );
+      await pumpEventQueue();
+      expect(controller.remoteScreenShares['remote-1'], same(track));
+
+      gateway.emit(
+        const VoiceRemoteScreenShareEvent(
+          identity: 'remote-1',
+          enabled: false,
+        ),
+      );
+      await pumpEventQueue();
+      expect(controller.remoteScreenShares, isEmpty);
+
+      gateway.emit(
+        VoiceRemoteScreenShareEvent(
+          identity: 'remote-1',
+          enabled: true,
+          track: track,
+        ),
+      );
+      await pumpEventQueue();
+      gateway.emit(
+        const VoiceParticipantLeftEvent('remote-1'),
+      );
+      await pumpEventQueue();
+      expect(controller.remoteScreenShares, isEmpty);
     });
   });
 }

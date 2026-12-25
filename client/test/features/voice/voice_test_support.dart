@@ -73,12 +73,15 @@ class FakeVoiceGateway implements VoiceRoomGateway {
   final List<String> participantVolumeCalls = <String>[];
   final List<({List<int> payload, String? topic})> sentData =
       <({List<int> payload, String? topic})>[];
+  final List<bool> screenShareRequests = <bool>[];
 
   bool outputSelectionSupported = true;
   bool devicesFail = false;
   bool processingFails = false;
   bool participantVolumeFails = false;
   bool sendDataFails = false;
+  bool screenShareSupported = true;
+  bool screenShareFails = false;
 
   @override
   Stream<VoiceGatewayEvent> get events => _events.stream;
@@ -122,6 +125,9 @@ class FakeVoiceGateway implements VoiceRoomGateway {
 
   @override
   bool get supportsOutputSelection => outputSelectionSupported;
+
+  @override
+  bool get supportsScreenShare => screenShareSupported;
 
   @override
   Future<List<VoiceAudioDevice>> listAudioDevices(
@@ -184,6 +190,21 @@ class FakeVoiceGateway implements VoiceRoomGateway {
       );
     }
     sentData.add((payload: List<int>.of(payload), topic: topic));
+  }
+
+  @override
+  Future<void> setScreenShareEnabled(
+    bool enabled, {
+    VoiceScreenShareOptions options = const VoiceScreenShareOptions(),
+  }) async {
+    screenShareRequests.add(enabled);
+    if (screenShareFails) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '屏幕共享未能开始，请检查系统录屏权限',
+      );
+    }
+    emit(VoiceScreenShareChangedEvent(enabled: enabled));
   }
 
   /// 模拟收到远端数据通道消息。
