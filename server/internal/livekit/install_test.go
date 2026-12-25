@@ -57,13 +57,13 @@ func TestInstallerDownloadsVerifiesAndInstalls(t *testing.T) {
 
 	root := t.TempDir()
 	release := Release{
-		Version: "test",
-		GOOS: "windows",
-		GOARCH: "amd64",
-		AssetName: "test.zip",
+		Version:     "test",
+		GOOS:        "windows",
+		GOARCH:      "amd64",
+		AssetName:   "test.zip",
 		DownloadURL: "https://example.invalid/test.zip",
-		SHA256: hex.EncodeToString(sum[:]),
-		BinaryName: "livekit-server.exe",
+		SHA256:      hex.EncodeToString(sum[:]),
+		BinaryName:  "livekit-server.exe",
 	}
 	path, err := (Installer{Client: client}).Install(context.Background(), root, release)
 	if err != nil {
@@ -93,8 +93,10 @@ func TestInstallerRejectsChecksumMismatch(t *testing.T) {
 		}, nil
 	})}
 	release := Release{
-		Version: "test", DownloadURL: "https://example.invalid/test.zip",
-		SHA256: strings.Repeat("0", 64), BinaryName: "livekit-server.exe",
+		Version:     "test",
+		DownloadURL: "https://example.invalid/test.zip",
+		SHA256:      strings.Repeat("0", 64),
+		BinaryName:  "livekit-server.exe",
 	}
 	if _, err := (Installer{Client: client}).Install(context.Background(), t.TempDir(), release); err == nil {
 		t.Fatal("Install() accepted a checksum mismatch")
@@ -103,8 +105,10 @@ func TestInstallerRejectsChecksumMismatch(t *testing.T) {
 
 func TestInstallerRejectsNonHTTPSURL(t *testing.T) {
 	release := Release{
-		Version: "test", DownloadURL: "http://example.invalid/test.zip",
-		SHA256: strings.Repeat("0", 64), BinaryName: "livekit-server.exe",
+		Version:     "test",
+		DownloadURL: "http://example.invalid/test.zip",
+		SHA256:      strings.Repeat("0", 64),
+		BinaryName:  "livekit-server.exe",
 	}
 	if _, err := (Installer{}).Install(context.Background(), t.TempDir(), release); err == nil {
 		t.Fatal("Install() accepted an HTTP URL")
@@ -113,7 +117,8 @@ func TestInstallerRejectsNonHTTPSURL(t *testing.T) {
 
 func TestValidateReleaseRejectsPathTraversal(t *testing.T) {
 	release := Release{
-		Version: "../outside", SHA256: strings.Repeat("a", 64),
+		Version:    "../outside",
+		SHA256:     strings.Repeat("a", 64),
 		BinaryName: "livekit-server.exe",
 	}
 	if err := validateRelease(release); err == nil {
