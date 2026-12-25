@@ -20,6 +20,16 @@ PROTOCOL_VERSION = "1"
 # Comma-separated public origins allowed for browser (Web client) CORS. Empty
 # means no CORS headers are emitted; native Flutter clients do not need CORS.
 CORS_ALLOWED_ORIGINS = ""
+# Optional comma-separated allow-list of exact OAuth redirect URIs. Empty means
+# any https:// redirect URI is accepted (must match the provider console).
+OAUTH_ALLOWED_REDIRECT_URIS = ""
+
+# Secrets (set with `wrangler secret put <NAME>`, NEVER commit values):
+#   LIVEKIT_API_KEY, LIVEKIT_API_SECRET      LiveKit HS256 token signing
+#   UPLOAD_TOKEN_SECRET                      HMAC key shared with the Go host data plane
+#   OAUTH_GOOGLE_CLIENT_ID, OAUTH_GOOGLE_CLIENT_SECRET
+#   OAUTH_GITHUB_CLIENT_ID, OAUTH_GITHUB_CLIENT_SECRET
+#   OAUTH_STEAM_API_KEY
 
 # Optional Cloudflare Rate Limiting binding. When absent, the worker falls back
 # to a per-isolate in-memory fixed-window limiter (best effort, not global).

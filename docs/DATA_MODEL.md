@@ -1,6 +1,6 @@
 # ZFVoice — D1 数据模型、迁移与数据归属（B-02）
 
-**状态：** 迁移 SQL（`0001_init.sql`、`0002_channel_description.sql`、`0003_api_contract_alignment.sql`、`0004_account_profile_fields.sql`）与本地 SQLite 自动化测试已落地，**已按冻结的 B-01 `docs/API_CONTRACT.md` v1 收敛**；Cloudflare D1 远端/本地 `migrations apply` 尚未执行。第 8 节记录各冲突项的**决策与落地位置**及少量待 B-03/后续任务验证的未决项。
+**状态：** 迁移 SQL（`0001_init.sql`、`0002_channel_description.sql`、`0003_api_contract_alignment.sql`、`0004_account_profile_fields.sql`、`0005_oauth_states.sql`）与本地 SQLite 自动化测试已落地，**已按冻结的 B-01 `docs/API_CONTRACT.md` v1 收敛**；Cloudflare D1 远端/本地 `migrations apply` 尚未执行。第 8 节记录各冲突项的**决策与落地位置**及少量待 B-03/后续任务验证的未决项。
 
 **权威依据：** `docs/API_CONTRACT.md` v1（最高权威）、`DEVELOPMENT_SPEC.md`、`ARCHITECTURE.md`（尤其 §7 数据归属）、`MIGRATION_AUDIT.md`、`AGENT_TASKS.md`、`architecture/decisions/0002-host-livekit-status-api.md`、`architecture/decisions/0004-d1-data-model.md`。迁移文件位于 `control-plane/migrations/`。
 
@@ -39,13 +39,16 @@
 
 ## 3. 表与 API 字段映射概览
 
-共 **21 张表 + 1 个派生视图 `v_server_directory`**；完整 DDL 见 `control-plane/migrations/0001_init.sql`（初始）、`0002_channel_description.sql`（追加频道简介）、`0003_api_contract_alignment.sql`（契约 v1 对齐与受控表重建）、`0004_account_profile_fields.sql`（账户资料字段 `avatar_url`/`bio`/`status_message`/`profile_version`）。
+共 **24 张表 + 1 个派生视图 `v_server_directory`**；完整 DDL 见 `control-plane/migrations/0001_init.sql`（初始）、`0002_channel_description.sql`（追加频道简介）、`0003_api_contract_alignment.sql`（契约 v1 对齐与受控表重建）、`0004_account_profile_fields.sql`（账户资料字段 `avatar_url`/`bio`/`status_message`/`profile_version`）、`0005_oauth_states.sql`（OAuth PKCE/state、待确认关联请求与 OAuth 公共幂等）。
 
 | 表 / 视图 | 用途 | 关键唯一/约束 |
 |---|---|---|
-| `schema_migrations` | 迁移版本、名称、正文校验和、应用时间 | `version PK`, `name UNIQUE`；已记录版本 1/2/3/4 |
+| `schema_migrations` | 迁移版本、名称、正文校验和、应用时间 | `version PK`, `name UNIQUE`；已记录版本 1/2/3/4/5 |
 | `accounts` | 全局账户、资料、状态、平台运维角色 | `id PK`, `username COLLATE NOCASE UNIQUE`, `email COLLATE NOCASE UNIQUE`；`status='deleted'` 必带 `deleted_at` |
 | `oauth_identities` | Google / GitHub / Steam 身份关联 | `UNIQUE(provider, provider_subject)` 防止静默重复账户；`UNIQUE(account_id, provider)`；`ON DELETE CASCADE` |
+| `oauth_authorization_states` | OAuth 授权 state（仅 SHA-256 哈希）、PKCE `code_verifier`、nonce、intent 与一次性消费 | `state_hash UNIQUE`；`provider IN ('google','github','steam')`；`intent IN ('login','link')`；`consumed_at` 在 `[created_at, expires_at]` 内；link intent 必须绑定 `link_account_id` |
+| `oauth_link_requests` | 新身份显式关联确认的一次性 `linkToken`（仅哈希）与待关联资料 | `token_hash UNIQUE`；`account_id` 外键 `ON DELETE CASCADE`；`consumed_at` 一次性；`expires_at > created_at` |
+| `oauth_idempotency_keys` | 匿名 OAuth start/callback 的公共幂等记录 | `PK(scope, key)`；`request_hash`、`principal`；`response_body_json` 必须 `json_valid`；`expires_at > created_at` |
 | `sessions` | 登录会话、过期与撤销 | `token_hash UNIQUE`（仅 SHA-256）；`expires_at > created_at`；`ON DELETE CASCADE` |
 | `idempotency_keys` | 写请求幂等键与缓存响应 | `PK(scope, account_id, key)`；`request_hash`、`expires_at > created_at` |
 | `servers` | 服务器目录、公开字段、配额、密钥哈希 | `owner_account_id UNIQUE`（**一个账户最多一个服务器**）；`secret_hash` 仅存 SHA-256（**兼容保留，B-03 起以 `host_tokens` 为准**）；`description`/`region`/`discovery_visible`/`livekit_url`/`ice_servers_json`/`online_user_count`；内部 `status` 仍为 `active\|suspended\|deleted` |
@@ -166,8 +169,8 @@ SELECT chunk_index, size_bytes FROM upload_chunks WHERE upload_session_id = ? OR
 
 - **双层记录：** Wrangler / `cf d1 migrations apply` 自动维护 `d1_migrations`（绑定到具体数据库，默认目录 `migrations`，可用 `migrations_dir` 配置）；应用另维护 `schema_migrations(version, name, checksum_sha256, applied_at, notes)` 供 Worker 启动自检与审计。
 - **校验和定义：** 文件内 `-- @checksum-boundary:` 之前全部正文的 SHA-256（小写十六进制）。**已应用的迁移文件禁止修改**；任何变更必须新增迁移文件，否则自检应报错。
-- **命名：** `NNNN_short_description.sql`，四位数字递增，例如 `0001_init.sql`、`0002_channel_description.sql`、`0003_api_contract_alignment.sql`、`0004_account_profile_fields.sql`。创建可用 `cf d1 migrations create <message>`（或 `wrangler d1 migrations create`）；apply 时优先使用**数据库名**而非 binding 名，避免绑定改名误操作。
-- **幂等层级：** `0001_init.sql` 全部 DDL 使用 `CREATE TABLE/INDEX IF NOT EXISTS`、版本行使用 `INSERT OR IGNORE`，裸重复执行安全；`0002`/`0003`/`0004` 包含 `ALTER TABLE ADD COLUMN`，SQLite/D1 **没有 `ADD COLUMN IF NOT EXISTS`**，其幂等依赖版本记录跳过（与 D1 CLI 行为一致）。测试通过 `force=True` 显式证明这一差异。
+- **命名：** `NNNN_short_description.sql`，四位数字递增，例如 `0001_init.sql`、`0002_channel_description.sql`、`0003_api_contract_alignment.sql`、`0004_account_profile_fields.sql`、`0005_oauth_states.sql`。创建可用 `cf d1 migrations create <message>`（或 `wrangler d1 migrations create`）；apply 时优先使用**数据库名**而非 binding 名，避免绑定改名误操作。
+- **幂等层级：** `0001_init.sql` 全部 DDL 使用 `CREATE TABLE/INDEX IF NOT EXISTS`、版本行使用 `INSERT OR IGNORE`，裸重复执行安全；`0002`/`0003`/`0004` 包含 `ALTER TABLE ADD COLUMN`，`0005` 包含 `CREATE TABLE/INDEX IF NOT EXISTS` 与 `INSERT OR IGNORE`，SQLite/D1 **没有 `ADD COLUMN IF NOT EXISTS`**，其幂等依赖版本记录跳过（与 D1 CLI 行为一致）。测试通过 `force=True` 显式证明这一差异。
 - **0003 受控表重建：** 为把 `channels.max_members`、`upload_sessions.total_size_bytes` 收敛为可 NULL 并更换 CHECK/枚举，`0003` 使用 D1 兼容的 `PRAGMA defer_foreign_keys = ON`（`foreign_keys` 保持 ON）：先将 9 张受影响表数据备份到 `_b02_*_backup`，按子表→父表顺序 `DROP TABLE`（使 `ON DELETE CASCADE` 无子行可删），再按契约 v1 DDL 重建、映射旧枚举回填、重建全部索引、删除备份表并 `PRAGMA defer_foreign_keys = OFF`。`test_controlled_rebuild_preserves_data_indexes_and_maps_legacy_enums` 用 `0002` 后的真实数据验证行数、字段、枚举迁移、`PRAGMA foreign_key_check` 与 `PRAGMA quick_check`。
 
 ### 7.2 D1 / SQLite `ALTER TABLE` 限制
@@ -258,8 +261,8 @@ D1 默认强制外键（等价于每事务 `PRAGMA foreign_keys = ON`），且 P
 
 ## 10. 验证与实现状态
 
-- **已实现：** `0001_init.sql`、`0002_channel_description.sql`、`0003_api_contract_alignment.sql`、`0004_account_profile_fields.sql`（21 张表 + `v_server_directory` 视图，`schema_migrations` 版本 1/2/3/4 与真实正文 SHA-256 校验和）；C2–C12 的数据库层收敛；`0004` 为 `accounts` 增加契约资料字段 `avatar_url`、`bio`、`status_message`、`profile_version`（不新增表，B-03 profiles 路由依赖）。
-- **已测试通过：** `python -m unittest discover -s control-plane/migrations -v` → `Ran 30 tests ... OK`（Python 3.13.14，内存 SQLite，外键强制开启，真实执行全部 4 个迁移文件）。覆盖原有 19 项 + 版本 3/4 校验和与幂等、0004 账户资料列、0002 后真实数据受控重建与旧枚举迁移、派生 `Server.status` 与端点分离/STUN-only、一次性注册令牌消费、主机令牌唯一活跃与轮换、NULL `maxMembers`/`totalBytes`、服务器级审核字段、guest 消息幂等与 `editedAt`、契约上传枚举与 5 GB/索引 0..596 边界、直播申请/举报复合外键、审计新目标类型。契约只读回归 `node --test docs/contracts` → `8/8 pass`。
+- **已实现：** `0001_init.sql`、`0002_channel_description.sql`、`0003_api_contract_alignment.sql`、`0004_account_profile_fields.sql`、`0005_oauth_states.sql`（24 张表 + `v_server_directory` 视图，`schema_migrations` 版本 1/2/3/4/5 与真实正文 SHA-256 校验和）；C2–C12 的数据库层收敛；`0004` 为 `accounts` 增加契约资料字段 `avatar_url`、`bio`、`status_message`、`profile_version`（不新增表，B-03 profiles 路由依赖）；`0005` 新增 OAuth 授权状态、待确认关联请求与公共幂等表（B-04 oauth 路由依赖，仅存 state/linkToken 的 SHA-256 哈希）。
+- **已测试通过：** `python -m unittest discover -s control-plane/migrations -v` → `Ran 30 tests ... OK`（Python 3.13.14，内存 SQLite，外键强制开启，真实执行全部 5 个迁移文件）。覆盖原有 19 项 + 全部版本校验和与幂等、0004 账户资料列、0005 OAuth 表约束、0002 后真实数据受控重建与旧枚举迁移、派生 `Server.status` 与端点分离/STUN-only、一次性注册令牌消费、主机令牌唯一活跃与轮换、NULL `maxMembers`/`totalBytes`、服务器级审核字段、guest 消息幂等与 `editedAt`、契约上传枚举与 5 GB/索引 0..596 边界、直播申请/举报复合外键、审计新目标类型。契约只读回归 `node --test docs/contracts` → `8/8 pass`。
 - **仅静态检查通过：** 迁移 SQL 对 D1/SQLite 语法子集的兼容性（无显式 BEGIN/COMMIT，`PRAGMA defer_foreign_keys` 受控使用）与 `docs/API_CONTRACT.md` v1 字段/枚举逐项对照；未连接真实 D1 执行。
 - **未测试：** Cloudflare D1 远端/本地 Worker 绑定执行（`wrangler`/`cf` 未安装，且未连接真实 D1 数据库）；Go Host 与 Worker 的集成读写；真实 5 GB 文件流式上传与 Range 下载。
 - **仍未实现（不在 B-02 范围）：** Worker API 路由与鉴权/介质授权（B-03）、OAuth 回调与旧账户迁移（B-04）、服务器/频道/权限管理业务（C-01/C-02/C-03）、聊天与 5 GB 数据传输服务（E-01/E-02/E-03）、直播业务（F-02）。

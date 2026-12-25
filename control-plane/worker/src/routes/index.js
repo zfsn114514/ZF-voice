@@ -17,10 +17,12 @@ import { registerLiveKitRoutes } from './livekit.js';
 import { registerMessageRoutes } from './messages.js';
 import { registerUploadRoutes } from './uploads.js';
 import { registerLivestreamRoutes } from './livestreams.js';
+import { registerOAuthRoutes } from './oauth.js';
 
 export function registerRoutes(router, deps) {
   registerAccountRoutes(router, deps);
   registerProfileRoutes(router, deps);
+  registerOAuthRoutes(router, deps);
   registerServerRoutes(router, deps);
   registerChannelRoutes(router, deps);
   registerLiveKitRoutes(router, deps);

@@ -114,10 +114,14 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 验收：`node --test`（`control-plane/worker`）124+ 项通过，覆盖认证/授权矩阵、跨服务器 ID 越权拒绝、输入校验、限流 429、幂等重放/冲突、分页游标、心跳过期/恢复、LiveKit JWT 签名校验、响应字段集合与脱敏断言；`python -m unittest discover -s control-plane/migrations` 30/30 通过。
   - 边界说明：未在真实 Cloudflare Workers/D1 部署或使用 `wrangler` 验证；限流默认为每 isolate 内存实现（非全局精确）；访客受限凭据签发在已冻结契约与 schema 中无定义，`authenticated-or-guest` 端点本轮要求有效 Session，属已记录缺口；OAuth 五个端点属 B-04。
 
-- [ ] **B-04 OAuth 与账户兼容迁移**
+- [~] **B-04 OAuth 与账户兼容迁移**
   - 目标：支持 Google、GitHub、Steam 登录，兼容旧账户和身份关联。
   - 要求：审计旧账户字段和会话行为；设计 PKCE/state/nonce、回调校验、账户关联确认、冲突处理、Session 撤销和恢复流程。
   - 验收：首次登录、重复登录、身份冲突、解绑、封禁、账户删除、回调重放和会话撤销均有测试；不得静默创建重复账户。
+  - 已实现（OAuth 端点）：迁移 `control-plane/migrations/0005_oauth_states.sql`（`oauth_authorization_states` 仅存 `state_hash`、PKCE `code_verifier`、nonce；`oauth_link_requests`；`oauth_idempotency_keys`）；`control-plane/worker/src/auth/oauth.js`（PKCE S256、state/nonce、脱敏资料、Google/GitHub/Steam 真实 HTTPS 适配器，可注入 fetch）；`src/routes/oauth.js` 注册 5 个契约端点（start/callback/identities/link/unlink），接入 `src/routes/index.js`。同一 `(provider, provider_subject)` 只归属一个账户，新身份不静默合并；链接确认走一次性 `linkToken`（仅存哈希）；停用/删除账户拒绝登录；`oauth_authorization_states` 一次性消费防回调重放；provider 凭据只从 `ctx.env` 读取，缺失返回 503，错误与审计脱敏。
+  - 验证：`node --test`（`control-plane/worker`）148/148 通过，其中 `test/oauth.test.js` 23 项覆盖首次/重复登录、身份冲突、链接确认、解绑与唯一登录方式、停用/删除账户、state 过期/重放/跨 provider/redirect 不匹配、PKCE 不匹配、幂等重放/冲突、分页与真实适配器错误脱敏；`python -m unittest discover -s control-plane/migrations` 30/30 通过（应用 0005）；`node --test docs/contracts` 8/8。
+  - 剩余：旧 `voice_users`/`voice_identities`/`voice_sessions` 到新表的一次性兼容迁移脚本与冲突处理（Q5）；Steam OpenID 完整断言验签（当前回调 `code` 长度限制下用 `check_authentication` 验证，需生产前决策）；Google ID token 目前只校验 nonce/aud 声明、资料经 TLS userinfo 获取（未做本地 JWT 验签）；真实 Cloudflare Workers/D1 与真实 Google/GitHub/Steam 环境未验证。
+  - 已知设计取舍：state 重放/过期/provider/PKCE 失败按契约可用错误码映射为 `409 conflict`/`400 bad_request`（契约未单列 `replay_rejected`）；解绑唯一登录方式返回 `conflict`（`oauth.yaml` 未列但 `API_CONTRACT.md §2.2` 要求）。
 
 ### 阶段 C：服务器、频道和权限
 
@@ -152,10 +156,12 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 
 ### 阶段 E：聊天、历史和 5 GB 附件
 
-- [ ] **E-01 聊天消息服务**
+- [~] **E-01 聊天消息服务**
   - 目标：实现实时文字聊天，并明确是否提供持久化历史、保留期限、分页、导出和删除。
   - 要求：旧版最多保留最近 100 条内存消息，不等于永久历史；新项目必须显式决定并实现持久化策略。
   - 验收：消息顺序、重复提交、重连补拉、权限撤销、保留清理和删除行为有测试。
+  - 已实现（控制平面）：`control-plane/worker/src/routes/messages.js` 提供 `GET/POST /v1/channels/{channelId}/messages` 与 `DELETE /v1/channels/{channelId}/messages/{messageId}`，含 500 字符校验、v1 单附件、频道可见性/成员/封禁/私密白名单服务端校验、cursor 分页、`Idempotency-Key`（`messages.idempotency_key_hash` 部分唯一索引）与作者/管理员删除；消息写入 `expires_at = created_at + 90 天`（设计保留期，非永久历史）；`messages.test.js` 覆盖顺序、重复提交、权限撤销与删除。
+  - 剩余：实时投递（WebSocket/LiveKit data）与重连补拉端到端；过期消息清理任务（sweep）与导出/恢复策略；访客受限凭据（契约未定义，当前要求 Session）；主机侧权威聊天存储；Flutter/Web 聊天界面。
 
 - [~] **E-02 5 GB 分块上传与续传**
   - 目标：支持单附件最大 5,000,000,000 字节。
@@ -181,9 +187,11 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 目标：迁移屏幕/窗口采集、480p 至 4K 画质选项、帧率、码率、内容类型预设和平台支持时的系统音频。
   - 验收：按平台记录权限弹窗、采集源、系统音频和停止/重连行为；不支持的能力明确禁用或说明。
 
-- [ ] **F-02 跨服务器直播广场**
+- [~] **F-02 跨服务器直播广场**
   - 目标：实现直播申请、服主审批、标题/封面、在线状态、观看人数和跨服务器目录。
   - 验收：申请、批准、拒绝、开播、心跳、掉线、结束、封面校验、隐私和举报/下线流程均可测试。
+  - 已实现（控制平面）：`control-plane/worker/src/routes/livestreams.js` 提供 9 个契约端点（公开目录/详情、申请、审批列表与决策、开播心跳、结束、viewer-token、举报），含封面 URL 校验、`livekitUrl`/STUN-only、host-or-streamer 鉴权、幂等与审计；`livestreams.test.js` 覆盖申请/批准/拒绝/开播/心跳/掉线/结束/观看人数/举报与跨服越权。
+  - 剩余：服主主机实际推流与 LiveKit 房间/录制联动、掉线自动判定与 `offline` 状态推进、观看人数由主机上报的周期任务、举报/下线后的实际媒体切断、Flutter/Web 直播广场与服主管理 UI。
 
 - [ ] **F-03 多路直播观看**
   - 目标：同时观看两路或更多直播，每路独立音量，支持独立窗口、拖动、缩放、全屏和平台支持时 PiP。
@@ -261,8 +269,8 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 - 本机管理操作已改为通过受保护 IPC（Windows Named Pipe DACL + 令牌提权核验 + 会话/序列号/时间戳防重放）执行，HTTP 只保留只读 `/healthz` 与 `/readyz`；A-01 已通过 GitHub Actions #98 验证。
 - A-02 已在受保护 IPC 上提供 `host.status` 与 `livekit.status`，按五个独立维度上报管理 API、LiveKit 进程、LiveKit 健康、控制平面注册与公网可达；`/readyz` 仍只表示管理 API 就绪，真实注册与 UDP 媒体可达仍分别保持 `unconfigured` / `unverified`。
 - 跨平台 API 契约 v1 已冻结于 `docs/API_CONTRACT.md` 与 `docs/contracts/`（B-01，ADR-0003），含 OpenAPI 3.1、25 个 JSON Schema 与契约一致性测试；除 2 个 Host 健康检查外其余端点尚未实现。
-- D1 数据模型与版本化迁移已设计并通过本地 SQLite 测试（B-02，ADR-0004，详见 `docs/DATA_MODEL.md`）；跨平台 API 契约 v1 已冻结（B-01，ADR-0003）。
-- Cloudflare Worker 控制平面（B-03）已实现全部 51 个控制平面端点并通过 Node 测试（内存 D1 适配器）；未在真实 Workers/D1 部署验证。访客凭据签发在契约与 schema 中无定义，属已记录缺口；OAuth 五个端点属 B-04。
+- D1 数据模型与版本化迁移已设计并通过本地 SQLite 迁移测试（B-02，ADR-0004，详见 `docs/DATA_MODEL.md`；迁移 0001–0005，含 0005 OAuth 表）。
+- Cloudflare Worker 控制平面（B-03/B-04）已实现 56 个控制平面端点（含 5 个 OAuth 端点）并通过 148 项 Node 测试（内存 D1 适配器真实执行迁移）；未在真实 Workers/D1 部署验证。访客凭据签发在契约与 schema 中无定义，属已记录缺口；旧 `voice_*` 账户一次性兼容迁移脚本、Steam OpenID 完整验签与 Google ID token 本地验签仍未完成。
 - Flutter 已建立工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口（G-01）；本机无 Flutter SDK，平台工程生成与构建未验证，账户、服务器发现、频道、媒体、聊天、附件和屏幕共享均未完成。
 - 5 GB 文件传输核心引擎（`server/internal/filetransfer`，分块上传/续传/流式校验/原子提交/单段 Range 下载/配额/过期清理）已实现并通过 Go 单元测试，但尚未接入 HTTP 数据面、带宽限制与真实 5 GB 端到端验收；聊天持久化策略的 Worker 消息端点已实现，Web 统一媒体迁移与正式安装更新流程仍未完成。
 - 最近 CI 是否通过，必须以 GitHub Actions 当前运行结果为准；历史成功不能代替最新提交验证。

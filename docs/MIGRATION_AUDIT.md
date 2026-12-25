@@ -428,9 +428,10 @@
 - [x] 旧版 100 条内存聊天缓冲区不等于永久历史：B-01 契约将 `ChatMessage` 定义为带 `editedAt`/`deletedAt` 与显式保留策略的模型；B-02 `messages` 表设必填 `expires_at`（默认设计 90 天，属待确认假设）与软删字段，不把旧缓冲区迁移为历史。
 - [x] 单附件上限由旧版 8 MiB 提升到 **5,000,000,000 字节**：契约与 D1 CHECK 均强制该上限并允许 0 字节，分块默认 8 MiB、索引 0..596；正文只存服主自托管数据卷，控制平面不代理文件。
 - [x] 旧版依赖全局 admin 的权限模型替换为服务器级所有权与角色边界：`accounts.platform_role` 与 `server_memberships.role` 分离，频道级子表以 `(server_id, channel_id)` 复合外键在 D1 层拒绝跨服务器 ID 替换；一个账户最多一个服务器。
-- [x] 旧版 OAuth 身份重叠风险：`oauth_identities(provider, provider_subject)` 唯一约束防止静默创建重复账户；显式关联与冲突处理待 B-04 实现。
+- [x] 旧版 OAuth 身份重叠风险：`oauth_identities(provider, provider_subject)` 唯一约束防止静默创建重复账户；B-04 已实现 PKCE S256、一次性 state/nonce、冲突拒绝与一次性 `linkToken` 显式关联、解绑保留至少一种登录方式、停用/删除账户拒绝登录与回调重放拒绝（`node --test` 148/148，`oauth.test.js` 23 项）。真实 provider 网络与旧账户迁移脚本仍待验证/实现。
 - [x] 旧版 Cloudflare Tunnel 耦合与明文密钥文件：新契约规定服务器注册使用一次性 `enrollmentToken` 与可轮换 `hostToken`（只存哈希），控制平面不代理媒体或文件正文；Go Host 侧使用 DPAPI 与受保护 Named Pipe IPC。
 - [~] 跨平台契约与客户端骨架：B-01 冻结 v1（65 个操作、23 个错误码、UUIDv7、RFC3339 UTC、camelCase JSON ↔ snake_case DB），`node --test docs/contracts` 8/8 通过；G-01 已建立 Flutter 工程骨架与 33 字段五维状态模型，但本机无 Flutter SDK，未运行 analyze/test/构建，且远端 API 客户端与业务功能均未实现。
 - [ ] 旧账户/身份/会话一次性迁移脚本、旧 MIME 白名单与二进制签名校验在 E-02 的落实、真实 D1 环境 apply 与 Worker 集成、真实 5 GB 流式传输仍待后续任务。
-- [~] 控制平面 Worker（B-03）：`control-plane/worker/` 已实现 51 个控制平面端点（账户/会话/资料、服务器注册/发现/心跳/成员/审核、频道/成员/白名单、LiveKit 短期 Token、聊天消息、上传授权与附件元数据、直播目录/申请/审批/viewer-token/举报）与 124+ 项 Node 自动化测试（基于 `node:sqlite` 真实执行 D1 迁移）。旧版内存消息缓冲区继续明确不作为永久历史（新消息表带 90 天保留期设计）。未在真实 Cloudflare Workers/D1 部署验证；`/v1/host/*` 属服主 Go 主机数据平面（未在 Worker 实现）；访客受限凭据签发无契约定义，本轮相关端点要求有效 Session，属已记录缺口。
+- [~] 控制平面 Worker（B-03/B-04）：`control-plane/worker/` 已实现 56 个控制平面端点（账户/会话/资料、OAuth 登录/关联/解绑、服务器注册/发现/心跳/成员/审核、频道/成员/白名单、LiveKit 短期 Token、聊天消息、上传授权与附件元数据、直播目录/申请/审批/viewer-token/举报）与 148 项 Node 自动化测试（基于 `node:sqlite` 真实执行 D1 迁移，含 0005 OAuth 表）。旧版内存消息缓冲区继续明确不作为永久历史（新消息表带 90 天保留期设计）。未在真实 Cloudflare Workers/D1 部署验证；`/v1/host/*` 属服主 Go 主机数据平面（未在 Worker 实现）；访客受限凭据签发无契约定义，本轮相关端点要求有效 Session，属已记录缺口；旧 `voice_*` 账户/身份/会话一次性迁移脚本尚未实现。
+- [~] OAuth 与账户关联（B-04）：PKCE S256、state（仅存哈希）、Google nonce、一次性消费防重放、身份冲突不静默合并、显式 `linkToken` 关联、解绑唯一方式拒绝、停用/删除账户拒绝登录、start/callback 公共幂等、provider 凭据仅从环境读取且错误脱敏。Steam OpenID 完整验签与 Google ID token 本地验签、真实 provider 联调、旧账户迁移脚本仍为已知缺口。
 - [~] 统一字段语义与错误模型（B-01/B-03）：23 个契约错误码、UUIDv7、RFC3339 UTC、cursor 分页、`Idempotency-Key`、`X-RateLimit-*`/`Retry-After`、Bearer Session 与服务器级角色已由 Worker 统一执行，替代旧版分散的全局 admin 与自定义响应格式。
