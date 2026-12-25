@@ -1,148 +1,184 @@
-# ZFVoice — Target Architecture
+# ZFVoice — 目标架构
 
-**Status:** Proposed target architecture based on confirmed product decisions. Items requiring validation must be proven before production rollout.
+**状态：** 根据已确认的产品决策制定的目标架构。所有仍需验证的事项，必须在正式发布前通过原型或测试证明。
 
-## 1. System overview
+## 1. 系统概览
 
-ZFVoice has three cooperating planes:
+ZFVoice 由三个相互协作的平面组成：
 
-1. **Client plane:** Flutter Windows and Android applications plus the interoperable web client.
-2. **Control plane:** Cloudflare Workers + D1 for identity, authorization, discovery, and directory metadata.
-3. **Media and hosting plane:** Each owner-operated Windows server runs a Go management service and a LiveKit SFU.
+1. **客户端平面：** Flutter Windows、Android 应用，以及可互通的 Web 客户端。
+2. **控制平面：** Cloudflare Workers + D1，负责身份、授权、服务器发现和目录元数据。
+3. **媒体与托管平面：** 每位服主的 Windows 服务器运行 Go 管理服务和 LiveKit SFU。
 
-Logical topology:
+逻辑拓扑：
 
-    Web client ───────────────┐
-    Flutter Windows client ──┼── HTTPS control API ── Cloudflare Workers ── D1
-    Flutter Android client ──┘
+```
+Web 客户端 ───────────────┐
+Flutter Windows 客户端 ──┼── HTTPS 控制 API ── Cloudflare Workers ── D1
+Flutter Android 客户端 ──┘
 
-    Web / Windows / Android clients
-             │
-             └──── Direct WSS + media connection ──── LiveKit SFU
-                                                       │
-                                               Owner's Windows PC
-                                                       │
-                                               Go Windows Service
-                                                       │
-                                               Local config/state
+Web / Windows / Android 客户端
+         │
+         └──── 直接 WSS + 媒体连接 ──── LiveKit SFU
+                                           │
+                                      服主的 Windows 电脑
+                                           │
+                                      Go Windows 服务
+                                           │
+                                      本地配置与状态
+```
 
-The diagram describes logical boundaries. Exact endpoints and authentication handshakes remain subject to validation.
+该图展示的是逻辑边界。具体端点和认证握手流程仍需验证。
 
-## 2. Control plane versus media plane
+## 2. 控制平面与媒体平面
 
-### Control plane
+### 控制平面
 
-Cloudflare Workers + D1 are responsible for account identity and OAuth, server registration and discovery, channel directory and access metadata, server heartbeat and online state, authorization and short-lived LiveKit credentials, cross-server live-stream directory metadata, and user profile synchronization.
+Cloudflare Workers + D1 负责：
 
-Cloudflare does not carry real-time media.
+- 账户身份和 OAuth。
+- 服务器注册、发现与目录。
+- 频道目录和访问元数据。
+- 服务器心跳与在线状态。
+- 权限校验和短期 LiveKit 凭证签发。
+- 跨服务器直播广场元数据。
+- 用户资料同步。
 
-### Media plane
+Cloudflare 不承载实时媒体流量。
 
-Each self-hosted server runs one LiveKit SFU instance. Web, Windows, and Android clients obtain the server endpoint and short-lived credentials from the control plane, then connect directly to that SFU.
+### 媒体平面
 
-The old Cloudflare SFU and mesh media paths are not part of the target production architecture.
+每个自托管服务器运行一个独立的 LiveKit SFU。Web、Windows 和 Android 客户端从控制平面获取服务器地址及短期凭证，然后直接连接对应 SFU。
 
-## 3. Windows host processes
+旧版 Cloudflare SFU 和 Mesh 点对点媒体链路不属于新项目的目标生产架构。
 
-The Windows installation contains:
+## 3. Windows 主机进程
 
-- Flutter desktop management/client application.
-- Go control/management service installed as a Windows Service.
-- LiveKit server executable and managed configuration.
-- Required local state/configuration directories.
+Windows 安装包包含：
 
-The Go service owns process lifecycle, health checks, configuration validation, registration, heartbeat, and resource reporting. LiveKit remains a separately supervised process.
+- Flutter 桌面客户端及管理界面。
+- 安装为 Windows Service 的 Go 控制与管理服务。
+- LiveKit 服务端程序及受管理的配置。
+- 必要的本地状态和配置目录。
 
-The management UI communicates with the local Go service through a restricted local interface. This interface must not be exposed publicly by default.
+Go 服务负责进程生命周期、健康检查、配置校验、服务器注册、心跳和资源上报。LiveKit 作为独立子进程运行，并由 Go 服务监管。
 
-Required service behavior:
+管理界面通过受限的本地接口与 Go 服务通信。默认不得将该接口暴露到公网。
 
-- Starts automatically with Windows.
-- Runs without an interactive user session.
-- Continues after the UI closes.
-- Supports controlled start/stop/restart/uninstall.
-- Restarts a failed child process according to a bounded recovery policy.
-- Preserves configuration and user data during upgrades.
+Windows 服务必须满足：
 
-The exact Windows service wrapper, IPC authentication, privilege boundary, installer, and upgrade/rollback mechanism require a prototype.
+- 随 Windows 自动启动。
+- 不依赖交互式用户会话。
+- 关闭管理界面后仍持续运行。
+- 支持受控启动、停止、重启和卸载。
+- 子进程异常退出后，按照有上限的恢复策略重新启动。
+- 软件升级时保留配置和用户数据。
 
-## 4. Direct connectivity policy
+Windows 服务封装方式、IPC 身份验证、权限边界、安装程序及升级回滚机制仍需通过原型验证。
 
-The current policy is UDP preferred, ICE/STUN candidate discovery and connectivity checks, TCP fallback, and no TURN.
+## 4. 直连网络策略
 
-This cannot guarantee connectivity for all NAT and firewall configurations. Symmetric NAT, some CGNAT paths, and restrictive enterprise networks may prevent direct connection. The client must distinguish discovery, signaling, and media connectivity failures where possible.
+当前网络策略：
 
-Do not assume Cloudflare Tunnel can forward ordinary UDP media. Do not enable Cloudflare proxying for a hostname expected to carry direct LiveKit media unless the specific transport is explicitly supported.
+- UDP 优先。
+- 使用 ICE/STUN 进行候选地址发现和连通性检查。
+- 在支持的情况下提供 TCP 回退。
+- 当前版本不使用 TURN。
 
-## 5. LiveKit deployment topology
+该策略无法保证所有 NAT 和防火墙环境都能连接。对称型 NAT、部分运营商级 NAT（CGNAT）以及限制严格的企业网络可能阻止直连。客户端应尽可能区分服务器发现、信令和媒体连接失败。
 
-Each owner-operated server has an independent LiveKit deployment and credentials. The control plane issues short-lived client credentials scoped to the appropriate server/room and permissions.
+不要假设 Cloudflare Tunnel 可以转发普通 UDP 媒体流量。除非明确验证了特定传输方式，否则不要将需要直接承载 LiveKit 媒体的域名设置为 Cloudflare 代理模式。
 
-Production configuration must validate:
+## 5. LiveKit 部署拓扑
 
-- WSS/API endpoint and TLS termination.
-- UDP media port configuration.
-- ICE/TCP fallback configuration.
-- DNS/public DNS behavior where direct media requires it.
-- IPv4 and IPv6 reachability.
-- Router/firewall port forwarding.
-- Credential rotation and server identity.
+每位服主拥有独立的 LiveKit 部署和凭证。控制平面签发与对应服务器、房间和权限范围绑定的短期客户端凭证。
 
-Historical port proposals are not authoritative. Use the chosen LiveKit version's deployment documentation and integration tests to freeze the actual port map.
+生产配置必须验证：
 
-## 6. Authorization boundaries
+- WSS/API 端点和 TLS 终止方式。
+- UDP 媒体端口配置。
+- ICE/TCP 回退配置。
+- 直连媒体所需的 DNS 和公网解析行为。
+- IPv4、IPv6 可达性。
+- 路由器端口转发和防火墙规则。
+- 凭证轮换与服务器身份。
 
-Authorization must be enforced server-side.
+历史讨论中的端口建议不能作为最终依据。必须根据实际选定的 LiveKit 版本及集成测试确定端口映射。
 
-- A user can own at most one server.
-- Server owners administer only their own server.
-- Server administrators receive only explicitly granted server-scoped permissions.
-- Channel permissions are scoped to their parent server.
-- Guests may join public channels but cannot administer them.
-- LiveKit tokens must be short-lived and least-privilege.
+## 6. 授权边界
 
-Control-plane directory data is not itself proof of authorization. Sensitive operations must validate identity and permissions.
+所有权限必须由服务端执行校验。
 
-## 7. Data ownership
+- 一个用户最多拥有一个服务器。
+- 服主只能管理自己的服务器。
+- 服务器管理员只能拥有明确授予的服务器级权限。
+- 频道权限必须隶属于其所属服务器。
+- 访客可以加入公开频道，但不能管理服务器或频道。
+- LiveKit Token 必须短期有效，并遵循最小权限原则。
 
-The final storage split is not frozen.
+控制平面的目录信息本身不代表用户拥有访问权限。所有敏感操作都必须重新验证身份和权限。
 
-Expected categories:
+## 7. 数据归属
 
-- **D1:** global account identity, OAuth links, server directory, public metadata, heartbeat state, and cross-server live directory.
-- **Server-local storage:** server configuration, local operational state, and data that must remain under owner control.
-- **File/object storage:** uploaded attachments and other large binary objects, subject to audited existing behavior and the selected storage design.
+最终存储划分尚未完全冻结。
 
-Before implementation, define retention, backup, deletion, migration, and offline behavior for each data class. Do not assume existing in-memory message buffers are durable chat history.
+预计分类如下：
 
-### Large chat attachments
+- **D1：** 全局账户身份、OAuth 关联、服务器目录、公开元数据、心跳状态和跨服务器直播目录。
+- **服务器本地存储：** 服务器配置、本地运行状态，以及必须由服主掌控的数据。
+- **文件/对象存储：** 上传附件和其他大型二进制对象，具体方案需结合旧版行为审计和新存储设计确定。
 
-The target maximum is **5 GB (5,000,000,000 bytes) per file**. The legacy 8 MiB chat limit is retired for the new product.
+实现前必须明确每类数据的保留、备份、删除、迁移和离线行为。不能把旧版内存消息缓冲区描述成持久化聊天记录。
 
-- The owner's self-hosted server is the default attachment data plane; store file bytes on its configured data volume, not in D1 or KV.
-- The client obtains a short-lived, single-purpose upload authorization from the control plane, then uploads directly to the owning server over HTTPS. The control plane must not proxy the file body.
-- Use resumable chunked upload sessions, bounded chunk sizes, per-chunk validation, final size verification, and a whole-file SHA-256 checksum.
-- Stream chunks to temporary files; do not assemble a 5 GB upload in RAM. Finalize with an atomic move/commit only after validation succeeds.
-- Support interrupted-upload resume, expiry and cleanup of abandoned temporary uploads, download HTTP Range requests, and per-file authorization checks.
-- Persist attachment metadata (server, channel, uploader, name, MIME type, size, checksum, storage key, timestamps) with the server's authoritative chat data.
-- Enforce server storage quotas and configurable upload/download bandwidth limits. Show the user available storage and a clear quota error.
-- Do not route multi-gigabyte bodies through Cloudflare Workers, Cloudflare Tunnel, or Cloudflare KV. If direct host connectivity is unavailable, the upload must fail clearly in this release rather than silently falling back to an incompatible relay.
-- File access must remain subject to channel membership/visibility and server-scoped permissions on every upload, resume, and download operation.
+### 大型聊天附件
 
-The exact chunk size, storage quota defaults, and whether an optional S3-compatible backend is supported remain implementation decisions to validate.
+单个附件的目标上限为 **5 GB（5,000,000,000 字节）**。新项目不再沿用旧版 8 MiB 限制。
 
-## 8. Client interoperability
+- 默认由服主自托管服务器承担附件数据面；文件字节写入服主配置的数据卷，不存入 D1 或 KV。
+- 客户端从控制平面获取短期、单用途上传授权，然后通过 HTTPS 直接上传到所属服务器。控制平面不得代理文件正文。
+- 使用可断点续传的分块上传会话，限制分块大小，逐块校验，最终校验文件总大小和完整文件 SHA-256。
+- 分块必须流式写入临时文件，不得将 5 GB 文件整体载入内存。只有校验成功后才能通过原子移动/提交完成文件。
+- 支持中断后续传、过期临时文件清理、HTTP Range 下载，以及逐文件权限校验。
+- 在服务器权威聊天数据中保存附件元数据，包括服务器、频道、上传者、文件名、MIME 类型、大小、校验和、存储键及时间戳。
+- 实施服务器存储配额和可配置的上传/下载带宽限制。向用户展示剩余空间，并提供明确的配额错误提示。
+- 不得通过 Cloudflare Workers、Cloudflare Tunnel 或 Cloudflare KV 中转数 GB 的请求正文。如果本版本无法直连服主主机，必须明确报告上传失败，不得静默切换到不兼容的中继方案。
+- 每次上传、续传和下载都必须重新检查频道成员关系、可见性及服务器级权限。
 
-All clients must agree on account and identity model, server discovery response, channel identifiers and authorization semantics, LiveKit room naming and token grants, chat and file metadata formats, live-directory schema, and version/capability negotiation.
+具体分块大小、默认存储配额，以及是否支持可选的 S3 兼容后端，仍需在实现阶段验证。
 
-Flutter and web clients may use different UI implementations, but they must share documented protocol contracts. The existing web client must be migrated deliberately rather than silently left on a legacy media path.
+## 8. 客户端互通
 
-## 9. Observability and operations
+所有客户端必须统一以下协议：
 
-The Go service should expose authenticated local health/metrics data for process state, connected users and active rooms, CPU and memory, network throughput, LiveKit process health, and registration/heartbeat state.
+- 账户与身份模型。
+- 服务器发现响应。
+- 频道标识符和授权语义。
+- LiveKit 房间命名及 Token 权限。
+- 聊天和文件元数据格式。
+- 直播目录结构。
+- 版本与能力协商机制。
 
-The control plane should mark stale heartbeats offline and allow a server to reappear after recovery. Monitoring must not expose private host metrics or local management APIs to unauthenticated users.
+Flutter 和 Web 可以使用不同的 UI 实现，但必须共享有文档记录的协议契约。现有 Web 客户端必须有计划地迁移，不能继续悄悄使用旧媒体链路。
 
-## 10. Architecture decision records
+## 9. 可观测性与运维
 
-Record future material decisions under docs/architecture/decisions/, including Windows service wrapper and IPC, LiveKit ports and TLS topology, D1/server-local data ownership, OAuth account linking and migration, chat history and attachment persistence, and Android background media behavior.
+Go 服务应提供经过身份验证的本地健康和指标数据，包括：
+
+- 进程状态。
+- 在线用户和活动房间。
+- CPU、内存和网络吞吐量。
+- LiveKit 进程健康状态。
+- 服务器注册和心跳状态。
+
+控制平面应将心跳过期的服务器标记为离线，并允许服务器恢复后重新上线。不得向未认证用户暴露服主的私有主机指标或本地管理 API。
+
+## 10. 架构决策记录
+
+未来的重要技术决策应记录在 `docs/architecture/decisions/`，包括：
+
+- Windows 服务封装方式与 IPC。
+- LiveKit 端口和 TLS 拓扑。
+- D1 与服务器本地数据的归属。
+- OAuth 账户关联与迁移。
+- 聊天历史和附件持久化。
+- Android 后台媒体行为。
