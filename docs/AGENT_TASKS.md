@@ -65,14 +65,15 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 
 ### 阶段 A：工程基线与主机安全边界
 
-- [~] **A-01 本机管理接口认证与 IPC**
+- [x] **A-01 本机管理接口认证与 IPC**
   - 目标：为 Flutter 管理界面提供安全的本机控制通道。
   - 涉及模块：`server/internal/httpapi/`、`server/internal/host/`、新增 IPC 模块、Windows ACL/服务身份相关代码。
   - 要求：评估 Windows Named Pipe 与严格 ACL；管理操作只允许授权的本机客户端调用；定义请求身份、授权、重放防护、超时和版本协商。不能只依赖 loopback HTTP 或普通用户可读的静态 Bearer Token。
   - 步骤：梳理现有路由 → 定义威胁模型和 IPC 契约 → 实现 Windows IPC 与非 Windows 开发替代方案 → 将管理操作迁移到受保护通道 → 限制 HTTP API 为必要的只读健康检查。
   - 验收：未授权进程不能执行管理操作；越权、畸形、过期和重放请求被拒绝；服务停止/重启时 IPC 正确清理；Windows 原生 CI 与安全测试通过。
   - 依赖：现有 Go Host、Windows Service、DPAPI/ACL 基础。
-  - 进展说明：代码、单元/集成/Windows 原生安全测试、非 Windows 开发回退与 [ADR-0001](architecture/decisions/0001-local-management-ipc.md) 已提交；`[x]` 以对应提交的 GitHub Actions（Linux `-race`、Windows 原生测试）通过结果为前置证据。已知产品约束：非提权 UAC 管理员/普通用户不能直接连接，Flutter 桌面 UI 的提权引导/受限 broker 待后续单独实现。
+  - 验收证据：功能与修复提交 `5fd38fe`、`1a739e6`；GitHub Actions [#98（run 51737465716）](https://github.com/zfsn114514/ZF-voice/actions/runs/51737465716) 三个任务全部通过（Ubuntu `go test -race -count=1 ./...`、`go vet`、gofmt；`windows-latest` 原生 `go test -count=1 ./...` 与 `go vet`；Ubuntu 交叉编译 Windows AMD64）。设计见 [ADR-0001](architecture/decisions/0001-local-management-ipc.md)。
+  - 边界说明：本项标记的是 Go 本机 IPC 与管理通道安全验收完成；具体业务管理动作迁移（LiveKit 状态/控制等）属 A-02 等后续任务；Flutter 非提权 UI 的提权交互/受限 broker 与真实 Windows 安装部署验收仍未实现（详见 ADR-0001）。
 
 - [ ] **A-02 LiveKit 与主机状态 API**
   - 目标：让管理 UI 获得真实的 Go 服务和 LiveKit 状态。
@@ -239,7 +240,7 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 本节是初始快照，不代替 Agent 每次接手时检查仓库：
 
 - Go 主机服务已有 HTTP health/readiness 基础、Windows Service 基础、LiveKit 固定版本安装器、DPAPI Secret 存储、受保护目录 ACL、LiveKit 进程监管和健康探测。
-- 本机管理操作已改为通过受保护 IPC（Windows Named Pipe DACL + 令牌提权核验 + 会话/序列号/时间戳防重放）执行，HTTP 只保留只读 `/healthz` 与 `/readyz`；A-01 最终 `[x]` 以最新 GitHub Actions 验证结果为准。具体业务管理动作（LiveKit 控制等）尚未逐个迁移到 IPC。
+- 本机管理操作已改为通过受保护 IPC（Windows Named Pipe DACL + 令牌提权核验 + 会话/序列号/时间戳防重放）执行，HTTP 只保留只读 `/healthz` 与 `/readyz`；A-01 已通过 GitHub Actions #98 验证。具体业务管理动作（LiveKit 状态与控制等）迁移属于后续 A-02 等任务。
 - LiveKit 状态尚未完整映射到主机管理 API；`/readyz` 只表示管理 API 就绪。
 - Flutter 目前只有基础界面骨架，账户、服务器发现、频道、媒体、聊天、附件和屏幕共享均未完成。
 - Cloudflare Worker/D1 控制平面尚未形成完整实现。
