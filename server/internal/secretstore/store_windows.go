@@ -131,7 +131,7 @@ func verifyPrivateDirectory(path string) error {
 		if err := windows.GetAce(dacl, index, &ace); err != nil || ace == nil {
 			return fmt.Errorf("read protected directory ACE: %w", err)
 		}
-		requiredFlags := windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
+		requiredFlags := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
 			ace.Header.AceFlags&requiredFlags != requiredFlags ||
 			ace.Mask != 0x001F01FF {
