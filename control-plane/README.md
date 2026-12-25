@@ -8,7 +8,7 @@
 - `migrations/0004_account_profile_fields.sql` — 追加式账号资料列（`avatar_url`、`bio`、`status_message`、`profile_version`）供 `/v1/users/me/profile`。
 - `migrations/0005_oauth_states.sql` — B-04 OAuth 表：`oauth_authorization_states`（仅存 `state_hash`、PKCE verifier、nonce、一次性消费）、`oauth_link_requests`（一次性 `linkToken` 哈希）、`oauth_idempotency_keys`（匿名 OAuth 幂等）。
 - `migrations/test_migrations.py` — Python 3.13 内置 `sqlite3` + `unittest` 迁移测试（30 项）。
-- `worker/` — B-03/B-04 控制平面 Worker：路由（含 5 个 OAuth 端点）、鉴权、错误契约、限流、幂等、LiveKit 短期 Token、审计与测试（`node --test`，148 项）。详见 [`worker/README.md`](worker/README.md)。
+- `worker/` — B-03/B-04 控制平面 Worker：路由（含 5 个 OAuth 端点）、鉴权、错误契约、限流、幂等、LiveKit 短期 Token、审计与测试（`node --test`，182 项；含 Google ID token 本地 RS256 验签与 Steam OpenID 断言 fail closed 加固）。详见 [`worker/README.md`](worker/README.md)。
 - 完整数据归属、字段映射、保留删除策略、索引/查询、版本化与未决问题见 [`docs/DATA_MODEL.md`](../docs/DATA_MODEL.md)。
 
 ## 本地测试

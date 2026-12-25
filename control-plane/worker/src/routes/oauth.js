@@ -18,6 +18,8 @@
 //     exchanging the code. Replays (consumed state) are rejected with 409
 //     `conflict` (details.reason = "state_replayed"); the frozen oauth.yaml
 //     callback error-code set does not include `replay_rejected`.
+//     The plaintext state is handed to the provider adapter so OpenID-style
+//     providers can bind `openid.return_to` to this exact one-time flow.
 //   - `(provider, provider_subject)` is the identity key: an existing identity
 //     logs into its owning account only. A new identity never overwrites or
 //     silently merges with another account; authenticated link flows issue a
@@ -551,6 +553,7 @@ export function registerOAuthRoutes(router, deps = {}) {
         redirectUri: stateRow.redirect_uri,
         codeVerifier: stateRow.code_verifier,
         nonce: stateRow.nonce,
+        state,
       });
       profile = normalizeProviderProfile(rawProfile);
     } catch (error) {

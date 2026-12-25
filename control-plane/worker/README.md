@@ -69,7 +69,7 @@ node --test
 npm test
 ```
 
-需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。当前全量 169 项通过。
+需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。当前全量 182 项通过。
 
 ## 编写业务域路由的约定
 
@@ -93,6 +93,8 @@ npm test
 | `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET` | Google OAuth |
 | `OAUTH_GITHUB_CLIENT_ID` / `OAUTH_GITHUB_CLIENT_SECRET` | GitHub OAuth |
 | `OAUTH_STEAM_API_KEY` | Steam Web API |
+| `OAUTH_STEAM_RETURN_TO` / `OAUTH_STEAM_REALM` / `OAUTH_STEAM_OP_ENDPOINT` | 可选，Steam OpenID 断言校验的期望 `openid.return_to` / `openid.realm` / `openid.op_endpoint`；缺省分别取 `redirectUri?state=<state>`、`redirectUri` 的 origin、`https://steamcommunity.com/openid/login` |
+| `OAUTH_GOOGLE_JWKS_URL` | 仅测试用：覆盖 Google JWKS 地址（默认 `https://www.googleapis.com/oauth2/v3/certs`）；生产不要设置 |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | 可选，逗号分隔的精确重定向 URI 白名单；空则仅校验 `https://` |
 | `PROTOCOL_VERSION` / `CORS_ALLOWED_ORIGINS` | 协议版本与浏览器 CORS 来源（见 `wrangler.toml`） |
 
@@ -104,5 +106,5 @@ npm test
 - 限流默认为每 isolate 内存实现（非全局精确）；可注入自定义 `rateLimiter` 或后续接入 Rate Limiting binding。
 - CORS 未启用（`wrangler.toml` 预留 `CORS_ALLOWED_ORIGINS`）；原生 Flutter 客户端不需要，Web 互通前需按部署域名配置。
 - 业务域路由见 `src/routes/` 与 `docs/AGENT_TASKS.md` B-03/B-04/C-01/C-02/C-03/E-01/F-02 状态。
-- OAuth：未在真实 Google/GitHub/Steam 网络环境验证；Steam 回调 `code` 长度限制下无法携带完整 OpenID 断言（走 `check_authentication` + Web API 资料，生产前需决策完整验签）；Google ID token 仅校验 nonce/aud 声明，资料经 TLS userinfo 获取；旧 `voice_*` 账户迁移脚本（`control-plane/tools/legacy-account-migration.mjs`）与登录时旧哈希透明升级已实现并有本地测试，但未在真实 D1 或生产旧库演练。
+- OAuth：未在真实 Google/GitHub/Steam 网络环境验证。Google `id_token` 已用 WebCrypto 做本地 RS256 验签（`src/auth/oidc.js`：JWKS 缓存 + 未知 `kid` 单次刷新、严格 `alg=RS256`、nonce/aud/iss/exp/iat 校验），token 端点未返回 `id_token` 或验签失败一律拒绝且不建号；仅由离线 mock 测试覆盖。Steam 已改为 fail closed：只接受 Steam `check_authentication` 返回 `is_valid:true` 的完整 OpenID 断言（并校验 `claimed_id`/`identity` 一致、`return_to`/`realm`/`op_endpoint` 匹配、安全字段在 `openid.signed` 内），仅格式合法的 `claimed_id` 一律拒绝；但冻结契约 `OAuthCallbackRequest.code` ≤512 字符无法承载完整断言，路由会以 `validation_error` 拒绝，**Steam 登录当前不可用**，需契约放宽或服务端中转断言。旧 `voice_*` 账户迁移脚本（`control-plane/tools/legacy-account-migration.mjs`）与登录时旧哈希透明升级已实现并有本地测试，但未在真实 D1 或生产旧库演练。
 - 访客受限凭据（`authenticated-or-guest` 端点）在冻结契约与 schema 中无定义，相关端点当前要求有效 Session。

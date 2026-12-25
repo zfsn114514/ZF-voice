@@ -18,6 +18,9 @@ import {
 import { isUuid7, sha256Hex, uuidv7 } from '../src/auth/tokens.js';
 import { createMemoryD1 } from './helpers/memory-d1.js';
 import { makeRequest, readJson, createClock, seedAccount, seedSession } from './helpers/requests.js';
+import { createRsaKeyPair, googleClaims, jwksResponse, signJwt } from './helpers/oidc-fixtures.js';
+
+const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 
 const T0 = '2026-12-25T08:00:00.000Z';
 const REDIRECT = 'https://app.zfvoice.test/oauth/callback';
@@ -175,9 +178,13 @@ function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function fakeJwt(payload) {
-  const enc = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-  return `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc(payload)}.signature`;
+/** Signs a Google-shaped ID token for the given key pair. */
+function googleIdToken(keyPair, { clientId, nonce, overrides = {}, header = {} } = {}) {
+  return signJwt({
+    header: { alg: 'RS256', typ: 'JWT', kid: keyPair.kid, ...header },
+    payload: googleClaims({ clientId, nonce, nowMs: Date.now(), overrides }),
+    keyPair,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1035,15 +1042,19 @@ test('start and callback idempotency replay stored responses and reject key reus
 
 test('real Google and GitHub adapters exchange codes with POST + Accept JSON and fetch profiles', async () => {
   const calls = [];
+  const googleKeys = createRsaKeyPair({ kid: 'google-kid-1' });
   let googleNonce = null;
   const fetchMock = async (url, init = {}) => {
     const href = String(url);
     calls.push({ url: href, method: init.method, headers: init.headers ?? {}, body: init.body ?? null });
+    if (href === GOOGLE_JWKS_URL) {
+      return jwksResponse([googleKeys]);
+    }
     if (href === 'https://oauth2.googleapis.com/token') {
       return jsonResponse({
         access_token: 'google-access-token-0123456789',
         token_type: 'Bearer',
-        id_token: fakeJwt({ nonce: googleNonce, aud: 'google-client-id' }),
+        id_token: googleIdToken(googleKeys, { clientId: 'google-client-id', nonce: googleNonce }),
       });
     }
     if (href === 'https://openidconnect.googleapis.com/v1/userinfo') {
@@ -1094,6 +1105,12 @@ test('real Google and GitHub adapters exchange codes with POST + Accept JSON and
   assert.equal(gUserCall.headers.Authorization, 'Bearer google-access-token-0123456789');
   assert.equal(gUserCall.headers.Accept, 'application/json');
 
+  // The ID token signature was verified against the Google JWKS exactly once.
+  const jwksCalls = calls.filter((c) => c.url === GOOGLE_JWKS_URL);
+  assert.equal(jwksCalls.length, 1);
+  assert.equal(jwksCalls[0].method, 'GET');
+  assert.equal(jwksCalls[0].headers.Accept, 'application/json');
+
   // GitHub
   const ghStart = await startFlow(app, 'github', { env });
   const ghCb = await callbackFlow(app, 'github', ghStart.state, { env, code: 'gh-code-1' });
@@ -1133,20 +1150,25 @@ test('real provider adapters reject bad nonce, redact token endpoint errors and 
     OAUTH_GOOGLE_CLIENT_SECRET: 'google-client-secret-value',
   };
 
-  // Nonce mismatch in the ID token claim -> 409 conflict.
+  // Nonce mismatch in a correctly signed ID token -> 409 conflict.
   {
-    const { app } = makeApp({
+    const keys = createRsaKeyPair();
+    const { app, db } = makeApp({
       oauthProviders: {},
-      fetch: async () =>
-        jsonResponse({
+      fetch: async (url) => {
+        if (String(url) === GOOGLE_JWKS_URL) return jwksResponse([keys]);
+        return jsonResponse({
           access_token: 'google-access-token-0123456789',
-          id_token: fakeJwt({ nonce: 'wrong-nonce-value', aud: 'google-client-id' }),
-        }),
+          id_token: googleIdToken(keys, { clientId: 'google-client-id', nonce: 'wrong-nonce-value' }),
+        });
+      },
     });
     const started = await startFlow(app, 'google', { env });
     const result = await callbackFlow(app, 'google', started.state, { env });
     assert.equal(result.response.status, 409);
     assertError(result.body, 'conflict', 'invalid_grant');
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM accounts'), 0);
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM sessions'), 0);
   }
 
   // Token endpoint 400 with raw provider description -> conflict, nothing leaked.
@@ -1199,60 +1221,368 @@ test('real provider adapters reject bad nonce, redact token endpoint errors and 
   }
 });
 
-test('real Steam adapter uses OpenID 2.0 authorize URL and the Web API profile lookup', async () => {
+test('Google ID token verification failures never create an account, identity or session', async () => {
+  const env = {
+    OAUTH_GOOGLE_CLIENT_ID: 'google-client-id',
+    OAUTH_GOOGLE_CLIENT_SECRET: 'google-client-secret-value',
+  };
+  const keys = createRsaKeyPair({ kid: 'google-kid-1' });
+  const stranger = createRsaKeyPair({ kid: 'google-kid-unknown' });
+
+  const scenarios = [
+    {
+      name: 'token endpoint returned no id_token',
+      tokenBody: { access_token: 'google-access-token-0123456789' },
+      jwks: () => jwksResponse([keys]),
+      status: 503,
+      code: 'service_unavailable',
+      reason: undefined,
+    },
+    {
+      name: 'unsigned (alg=none) id_token',
+      idToken: (nonce) =>
+        signJwt({
+          header: { alg: 'none', typ: 'JWT', kid: keys.kid },
+          payload: googleClaims({ clientId: 'google-client-id', nonce, nowMs: Date.now() }),
+          unsigned: true,
+        }),
+      jwks: () => jwksResponse([keys]),
+      status: 409,
+      code: 'conflict',
+      reason: 'invalid_grant',
+    },
+    {
+      name: 'id_token signed by an unknown key',
+      idToken: (nonce) => googleIdToken(stranger, { clientId: 'google-client-id', nonce }),
+      jwks: () => jwksResponse([keys]),
+      status: 409,
+      code: 'conflict',
+      reason: 'invalid_grant',
+    },
+    {
+      name: 'id_token with a tampered payload',
+      idToken: (nonce) => {
+        const token = googleIdToken(keys, { clientId: 'google-client-id', nonce });
+        const [header, , signature] = token.split('.');
+        const payload = Buffer.from(
+          JSON.stringify(googleClaims({ clientId: 'google-client-id', nonce, nowMs: Date.now(), sub: 'victim-sub' })),
+        ).toString('base64url');
+        return `${header}.${payload}.${signature}`;
+      },
+      jwks: () => jwksResponse([keys]),
+      status: 409,
+      code: 'conflict',
+      reason: 'invalid_grant',
+    },
+    {
+      name: 'id_token for another audience',
+      idToken: (nonce) => googleIdToken(keys, { clientId: 'other-client-id', nonce }),
+      jwks: () => jwksResponse([keys]),
+      status: 409,
+      code: 'conflict',
+      reason: 'invalid_grant',
+    },
+    {
+      name: 'expired id_token',
+      idToken: (nonce) =>
+        googleIdToken(keys, {
+          clientId: 'google-client-id',
+          nonce,
+          overrides: { exp: Math.floor(Date.now() / 1000) - 3600 },
+        }),
+      jwks: () => jwksResponse([keys]),
+      status: 409,
+      code: 'conflict',
+      reason: 'invalid_grant',
+    },
+    {
+      name: 'JWKS endpoint unavailable',
+      idToken: (nonce) => googleIdToken(keys, { clientId: 'google-client-id', nonce }),
+      jwks: () => jwksResponse([keys], { status: 503 }),
+      status: 503,
+      code: 'service_unavailable',
+      reason: undefined,
+    },
+    {
+      name: 'userinfo subject does not match the verified id_token subject',
+      idToken: (nonce) => googleIdToken(keys, { clientId: 'google-client-id', nonce }),
+      jwks: () => jwksResponse([keys]),
+      userinfo: { sub: 'someone-else', name: 'G User', picture: 'https://cdn.example.com/g.png' },
+      status: 503,
+      code: 'service_unavailable',
+      reason: undefined,
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    let nonce = null;
+    const { app, db } = makeApp({
+      oauthProviders: {},
+      fetch: async (url) => {
+        const href = String(url);
+        if (href === GOOGLE_JWKS_URL) return scenario.jwks();
+        if (href === 'https://oauth2.googleapis.com/token') {
+          return jsonResponse({
+            access_token: 'google-access-token-0123456789',
+            ...(scenario.tokenBody ?? { id_token: scenario.idToken(nonce) }),
+          });
+        }
+        if (href === 'https://openidconnect.googleapis.com/v1/userinfo') {
+          return jsonResponse(scenario.userinfo ?? { sub: 'google-uid-1', name: 'G User', picture: 'https://cdn.example.com/g.png' });
+        }
+        throw new Error(`unexpected fetch: ${href}`);
+      },
+    });
+    const started = await startFlow(app, 'google', { env });
+    nonce = new URL(started.authorizationUrl).searchParams.get('nonce');
+    const result = await callbackFlow(app, 'google', started.state, { env });
+    assert.equal(result.response.status, scenario.status, scenario.name);
+    assertError(result.body, scenario.code, scenario.reason);
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM accounts'), 0, scenario.name);
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM oauth_identities'), 0, scenario.name);
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM sessions'), 0, scenario.name);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Steam OpenID 2.0 (fail closed)
+// ---------------------------------------------------------------------------
+
+const STEAM_ID = '76561198000000001';
+const STEAM_ENV = { OAUTH_STEAM_API_KEY: 'steam-api-key-value' };
+
+/** Builds a complete OpenID 2.0 `id_res` assertion for the Steam adapter. */
+function steamAssertion({ state, redirectUri = REDIRECT, steamId = STEAM_ID, overrides = {} } = {}) {
+  const returnTo = new URL(redirectUri);
+  returnTo.searchParams.set('state', state);
+  const params = new URLSearchParams();
+  params.set('openid.ns', 'http://specs.openid.net/auth/2.0');
+  params.set('openid.mode', 'id_res');
+  params.set('openid.op_endpoint', 'https://steamcommunity.com/openid/login');
+  params.set('openid.claimed_id', `https://steamcommunity.com/openid/id/${steamId}`);
+  params.set('openid.identity', `https://steamcommunity.com/openid/id/${steamId}`);
+  params.set('openid.return_to', returnTo.toString());
+  params.set('openid.realm', new URL(redirectUri).origin);
+  params.set('openid.response_nonce', '2026-12-25T08:00:00Znonce0123456789');
+  params.set('openid.assoc_handle', '1234567890');
+  params.set('openid.signed', 'op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle');
+  params.set('openid.sig', 'c2lnbmF0dXJlLXZhbHVl');
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null) params.delete(key);
+    else params.set(key, value);
+  }
+  return params.toString();
+}
+
+function steamPlayer(steamId = STEAM_ID) {
+  return jsonResponse({
+    response: {
+      players: [
+        {
+          steamid: steamId,
+          personaname: 'SteamUser',
+          avatarfull: 'https://avatars.steamstatic.com/example.jpg',
+        },
+      ],
+    },
+  });
+}
+
+function steamAdapter({ checkAuth, player } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const href = String(url);
+    calls.push({ url: href, method: init.method, headers: init.headers ?? {}, body: init.body ?? null });
+    if (href === 'https://steamcommunity.com/openid/login') {
+      if (checkAuth) return checkAuth(init);
+      return new Response('ns:http://specs.openid.net/auth/2.0\nis_valid:true\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain' },
+      });
+    }
+    if (href.startsWith('https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/')) {
+      return player ? player() : steamPlayer();
+    }
+    throw new Error(`unexpected fetch: ${href}`);
+  };
+  const providers = createDefaultOAuthProviders({ fetchImpl });
+  return { steam: providers.steam, calls };
+}
+
+async function assertSteamRejected(promise, kind = 'invalid_grant') {
+  await assert.rejects(promise, (error) => {
+    assert.ok(error instanceof OAuthProviderError, `expected OAuthProviderError, got ${error?.name}`);
+    assert.equal(error.kind, kind);
+    return true;
+  });
+}
+
+test('real Steam adapter accepts a Steam-verified assertion and rejects unverified claimed_id values', async () => {
+  const { steam, calls } = steamAdapter();
+  const state = 'state-value-0123456789';
+  const assertion = steamAssertion({ state });
+
+  const profile = await steam.exchangeCode({ env: STEAM_ENV, code: assertion, redirectUri: REDIRECT, state });
+  assert.deepEqual(profile, {
+    subject: STEAM_ID,
+    displayName: 'SteamUser',
+    avatarUrl: 'https://avatars.steamstatic.com/example.jpg',
+  });
+
+  // check_authentication carried every openid.* parameter with mode replaced.
+  assert.equal(calls.length, 2);
+  const verifyCall = calls[0];
+  assert.equal(verifyCall.url, 'https://steamcommunity.com/openid/login');
+  assert.equal(verifyCall.method, 'POST');
+  assert.equal(verifyCall.headers['Content-Type'], 'application/x-www-form-urlencoded');
+  const verifyParams = new URLSearchParams(verifyCall.body);
+  assert.equal(verifyParams.get('openid.mode'), 'check_authentication');
+  for (const field of ['ns', 'op_endpoint', 'claimed_id', 'identity', 'return_to', 'realm', 'response_nonce', 'assoc_handle', 'signed', 'sig']) {
+    assert.ok(verifyParams.get(`openid.${field}`), `openid.${field} must be echoed back`);
+  }
+
+  const apiUrl = new URL(calls[1].url);
+  assert.equal(apiUrl.searchParams.get('key'), 'steam-api-key-value');
+  assert.equal(apiUrl.searchParams.get('steamids'), STEAM_ID);
+
+  // A bare claimed_id URL must never authenticate.
+  const before = calls.length;
+  await assertSteamRejected(
+    steam.exchangeCode({
+      env: STEAM_ENV,
+      code: `https://steamcommunity.com/openid/id/${STEAM_ID}`,
+      redirectUri: REDIRECT,
+      state,
+    }),
+  );
+  await assertSteamRejected(
+    steam.exchangeCode({
+      env: STEAM_ENV,
+      code: 'https://evil.example.test/openid/id/76561198000000001',
+      redirectUri: REDIRECT,
+      state,
+    }),
+  );
+  assert.equal(calls.length, before, 'unverified assertions must not reach Steam');
+});
+
+test('Steam adapter rejects failed, malformed and mismatched assertions', async () => {
+  const state = 'state-value-0123456789';
+  const base = { env: STEAM_ENV, redirectUri: REDIRECT, state };
+
+  // check_authentication says the assertion is invalid.
+  {
+    const { steam } = steamAdapter({
+      checkAuth: () => new Response('ns:http://specs.openid.net/auth/2.0\nis_valid:false\n', { status: 200 }),
+    });
+    await assertSteamRejected(steam.exchangeCode({ ...base, code: steamAssertion({ state }) }));
+  }
+  // Non-200 from the OpenID endpoint.
+  {
+    const { steam } = steamAdapter({ checkAuth: () => new Response('oops', { status: 400 }) });
+    await assertSteamRejected(steam.exchangeCode({ ...base, code: steamAssertion({ state }) }));
+    const upstream = steamAdapter({ checkAuth: () => new Response('oops', { status: 500 }) });
+    await assertSteamRejected(upstream.steam.exchangeCode({ ...base, code: steamAssertion({ state }) }), 'upstream');
+  }
+  // Timed out verification request.
+  {
+    const { steam } = steamAdapter({
+      checkAuth: () => {
+        const error = new Error('aborted');
+        error.name = 'AbortError';
+        throw error;
+      },
+    });
+    await assertSteamRejected(steam.exchangeCode({ ...base, code: steamAssertion({ state }) }), 'timeout');
+  }
+  // Malformed / contradictory verification response.
+  {
+    const { steam } = steamAdapter({
+      checkAuth: () => new Response('is_valid:true\nis_valid:false\n', { status: 200 }),
+    });
+    await assertSteamRejected(steam.exchangeCode({ ...base, code: steamAssertion({ state }) }));
+  }
+  {
+    const { steam } = steamAdapter({ checkAuth: () => new Response('<html>not openid</html>', { status: 200 }) });
+    await assertSteamRejected(steam.exchangeCode({ ...base, code: steamAssertion({ state }) }));
+  }
+  // Steam Web API returns a different steamid.
+  {
+    const { steam } = steamAdapter({ player: () => steamPlayer('76561198000000002') });
+    await assertSteamRejected(steam.exchangeCode({ ...base, code: steamAssertion({ state }) }), 'invalid_response');
+  }
+
+  const { steam, calls } = steamAdapter();
+  const cases = [
+    ['claimed_id and identity differ', { 'openid.identity': 'https://steamcommunity.com/openid/id/76561198000000002' }],
+    ['claimed_id is not a SteamID64 URL', { 'openid.claimed_id': 'https://evil.example.test/openid/id/76561198000000001' }],
+    ['return_to does not match this flow', { 'openid.return_to': 'https://evil.example.test/cb?state=other' }],
+    ['realm does not match', { 'openid.realm': 'https://evil.example.test' }],
+    ['op_endpoint does not match', { 'openid.op_endpoint': 'https://evil.example.test/openid/login' }],
+    ['signature is missing', { 'openid.sig': null }],
+    ['signed list omits claimed_id', { 'openid.signed': 'op_endpoint,identity,return_to,response_nonce,assoc_handle' }],
+    ['mode is not id_res', { 'openid.mode': 'cancel' }],
+    ['namespace is wrong', { 'openid.ns': 'http://specs.openid.net/auth/1.1' }],
+    ['response_nonce is missing', { 'openid.response_nonce': null }],
+    ['assoc_handle is missing', { 'openid.assoc_handle': null }],
+  ];
+  for (const [name, overrides] of cases) {
+    const before = calls.length;
+    await assertSteamRejected(steam.exchangeCode({ ...base, code: steamAssertion({ state, overrides }) }), 'invalid_grant');
+    assert.equal(calls.length, before, `${name}: must be rejected before contacting Steam`);
+  }
+
+  // A missing state cannot bind return_to, so the assertion is rejected.
+  await assertSteamRejected(steam.exchangeCode({ env: STEAM_ENV, code: steamAssertion({ state }), redirectUri: REDIRECT }));
+});
+
+test('Steam callback route fails closed for unverified assertions and oversized payloads', async () => {
   const calls = [];
   const fetchMock = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method, headers: init.headers ?? {} });
-    return jsonResponse({
-      response: {
-        players: [
-          {
-            steamid: '76561198000000001',
-            personaname: 'SteamUser',
-            avatarfull: 'https://avatars.steamstatic.com/example.jpg',
-          },
-        ],
-      },
-    });
+    return steamPlayer();
   };
-  const env = { OAUTH_STEAM_API_KEY: 'steam-api-key-value' };
   const { app, db } = makeApp({ oauthProviders: {}, fetch: fetchMock });
 
-  const started = await startFlow(app, 'steam', { env });
+  const started = await startFlow(app, 'steam', { env: STEAM_ENV });
   const steamUrl = new URL(started.authorizationUrl);
   assert.equal(steamUrl.origin + steamUrl.pathname, 'https://steamcommunity.com/openid/login');
   assert.equal(steamUrl.searchParams.get('openid.mode'), 'checkid_setup');
+  assert.equal(steamUrl.searchParams.get('openid.realm'), 'https://app.zfvoice.test');
   assert.ok(steamUrl.searchParams.get('openid.return_to').includes(`state=${started.state}`));
 
-  const claimedId = 'https://steamcommunity.com/openid/id/76561198000000001';
-  const ok = await callbackFlow(app, 'steam', started.state, { env, code: claimedId });
-  assert.equal(ok.response.status, 200);
-  assert.ok(ok.body.user.username.startsWith('steam_'));
-  assert.equal(ok.body.user.displayName, 'SteamUser');
-  assert.equal(ok.body.user.avatarUrl, 'https://avatars.steamstatic.com/example.jpg');
-  const identity = await db.prepare("SELECT * FROM oauth_identities WHERE provider = 'steam'").first();
-  assert.equal(identity.provider_subject, '76561198000000001');
-
-  assert.equal(calls.length, 1);
-  const apiUrl = new URL(calls[0].url);
-  assert.equal(apiUrl.origin + apiUrl.pathname, 'https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/');
-  assert.equal(apiUrl.searchParams.get('key'), 'steam-api-key-value');
-  assert.equal(apiUrl.searchParams.get('steamids'), '76561198000000001');
-  assert.equal(calls[0].headers.Accept, 'application/json');
-  assert.ok(!JSON.stringify(ok.body).includes('steam-api-key-value'));
-
-  // A claimed_id from any other host is rejected without calling the Web API.
-  const badStart = await startFlow(app, 'steam', { env });
-  const before = calls.length;
-  const bad = await callbackFlow(app, 'steam', badStart.state, {
-    env,
-    code: 'https://evil.example.test/openid/id/76561198000000001',
+  // claimed_id only: no authoritative verification -> rejected, nothing created.
+  const bare = await callbackFlow(app, 'steam', started.state, {
+    env: STEAM_ENV,
+    code: `https://steamcommunity.com/openid/id/${STEAM_ID}`,
   });
-  assert.equal(bad.response.status, 409);
-  assertError(bad.body, 'conflict', 'invalid_grant');
-  assert.equal(calls.length, before);
-  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM accounts'), 1);
+  assert.equal(bare.response.status, 409);
+  assertError(bare.body, 'conflict', 'invalid_grant');
+  assert.equal(calls.length, 0);
+
+  // The frozen callback payload (`code` <= 512 chars) cannot carry a full
+  // assertion: the route rejects it before any provider call.
+  const assertion = steamAssertion({ state: started.state, overrides: { 'openid.sig': 'x'.repeat(256) } });
+  assert.ok(assertion.length > 512, 'a complete assertion does not fit the frozen 512-char code field');
+  const oversized = await callbackFlow(app, 'steam', started.state, { env: STEAM_ENV, code: assertion });
+  assert.equal(oversized.response.status, 400);
+  assertError(oversized.body, 'validation_error');
+  assert.equal(oversized.body.error.details.field, 'body.code');
+
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM accounts'), 0);
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM oauth_identities'), 0);
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM sessions'), 0);
+  assert.equal(calls.length, 0);
+
+  // The consumed state cannot be replayed.
+  const replay = await callbackFlow(app, 'steam', started.state, {
+    env: STEAM_ENV,
+    code: `https://steamcommunity.com/openid/id/${STEAM_ID}`,
+  });
+  assert.equal(replay.response.status, 409);
+  assertError(replay.body, 'conflict', 'state_replayed');
 });
+
 
 test('createDefaultOAuthProviders exposes the documented adapter interface', () => {
   const providers = createDefaultOAuthProviders({ fetchImpl: async () => jsonResponse({}) });

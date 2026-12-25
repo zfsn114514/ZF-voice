@@ -12,6 +12,13 @@
 //     bodies are rejected without echoing raw upstream error text.
 //   - Access tokens are only held in memory for the profile lookup and are
 //     never stored or returned.
+//   - Google `id_token`s are verified locally (RS256 + JWKS, see ./oidc.js)
+//     before any claim is trusted; a token that is missing, unsigned, signed
+//     with another algorithm/key or carries mismatched nonce/aud/iss claims is
+//     rejected without creating an account, identity or session.
+//   - Steam logins require a COMPLETE OpenID 2.0 assertion that Steam itself
+//     confirms via `check_authentication`; a bare `claimed_id` URL is never
+//     accepted (fail closed).
 //
 // Dependency injection: `createDefaultOAuthProviders({ fetchImpl })` builds the
 // real HTTPS adapters. Routes accept `deps.oauthProviders` to override any
@@ -20,11 +27,12 @@
 //     name: 'google' | 'github' | 'steam',
 //     isConfigured(env) -> boolean,
 //     buildAuthorizationUrl({ env, redirectUri, state, codeChallenge, nonce }) -> string,
-//     exchangeCode({ env, code, redirectUri, codeVerifier, nonce })
+//     exchangeCode({ env, code, redirectUri, codeVerifier, nonce, state })
 //       -> Promise<{ subject, displayName, avatarUrl }>,
 //   }
 
-import { base64UrlDecode, base64UrlEncode, randomToken, sha256Hex } from './tokens.js';
+import { base64UrlEncode, randomToken, sha256Hex } from './tokens.js';
+import { GOOGLE_JWKS_URL, IdTokenError, createGoogleIdTokenVerifier } from './oidc.js';
 
 export const OAUTH_PROVIDERS = Object.freeze(['google', 'github', 'steam']);
 
@@ -247,26 +255,58 @@ async function getJson(doFetch, url, headers = {}) {
   return readJsonObject(response);
 }
 
-/** Decodes JWT claims without signature verification (sanity checks only). */
-function decodeJwtClaims(token) {
-  if (typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  try {
-    const bytes = base64UrlDecode(parts[1]);
-    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
+/** Appends a query parameter to a URI (used for OpenID `return_to`). */
 function appendQueryParam(uri, key, value) {
   const url = new URL(uri);
   url.searchParams.set(key, value);
   return url.toString();
 }
+
+const STEAM_OPENID_ENDPOINT = 'https://steamcommunity.com/openid/login';
+const OPENID_NS = 'http://specs.openid.net/auth/2.0';
+const STEAM_ID_URL_RE = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/;
+const MAX_STEAM_ASSERTION_CHARS = 8192;
+const STEAM_REQUIRED_ASSERTION_FIELDS = Object.freeze([
+  'ns',
+  'mode',
+  'signed',
+  'sig',
+  'claimed_id',
+  'identity',
+  'return_to',
+  'realm',
+  'op_endpoint',
+  'assoc_handle',
+  'response_nonce',
+]);
+// Fields whose values drive the security decisions below must be covered by the
+// OpenID signature (`openid.signed`).
+const STEAM_REQUIRED_SIGNED_FIELDS = Object.freeze([
+  'claimed_id',
+  'identity',
+  'return_to',
+  'response_nonce',
+  'assoc_handle',
+]);
+
+/** Expected OpenID `op_endpoint` (overridable for tests only). */
+function expectedSteamOpEndpoint(env) {
+  return nonEmptyString(env?.OAUTH_STEAM_OP_ENDPOINT) ? env.OAUTH_STEAM_OP_ENDPOINT : STEAM_OPENID_ENDPOINT;
+}
+
+/** Expected OpenID `realm`; defaults to the redirect URI origin. */
+function expectedSteamRealm(env, redirectUri) {
+  if (nonEmptyString(env?.OAUTH_STEAM_REALM)) return env.OAUTH_STEAM_REALM;
+  return new URL(redirectUri).origin;
+}
+
+/** Expected OpenID `return_to`; defaults to the redirect URI bound to `state`. */
+function expectedSteamReturnTo(env, redirectUri, state) {
+  if (nonEmptyString(env?.OAUTH_STEAM_RETURN_TO)) return env.OAUTH_STEAM_RETURN_TO;
+  if (!nonEmptyString(state)) throw new OAuthProviderError('invalid_grant');
+  return appendQueryParam(redirectUri, 'state', state);
+}
+
 
 /**
  * Builds the production provider adapters. `fetchImpl` defaults to the global
@@ -274,6 +314,18 @@ function appendQueryParam(uri, key, value) {
  */
 export function createDefaultOAuthProviders({ fetchImpl } = {}) {
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : (...args) => fetch(...args);
+
+  // One cached JWKS verifier per JWKS URL (the URL is overridable for tests).
+  const googleVerifiers = new Map();
+  function googleIdTokenVerifier(env) {
+    const url = nonEmptyString(env?.OAUTH_GOOGLE_JWKS_URL) ? env.OAUTH_GOOGLE_JWKS_URL : GOOGLE_JWKS_URL;
+    let verifier = googleVerifiers.get(url);
+    if (!verifier) {
+      verifier = createGoogleIdTokenVerifier({ fetchImpl: doFetch, jwksUrl: url });
+      googleVerifiers.set(url, verifier);
+    }
+    return verifier;
+  }
 
   const google = {
     name: 'google',
@@ -303,28 +355,34 @@ export function createDefaultOAuthProviders({ fetchImpl } = {}) {
         code_verifier: codeVerifier,
       });
       const accessToken = assertAccessToken(data.access_token);
-      // The ID token comes from the TLS-authenticated token endpoint; its claims
-      // are checked for nonce/audience as defence in depth (signature validation
-      // against Google JWKS is not performed here; profile data is fetched from
-      // the userinfo endpoint using the access token instead).
-      if (data.id_token !== undefined && data.id_token !== null) {
-        const claims = decodeJwtClaims(data.id_token);
-        if (!claims) throw new OAuthProviderError('invalid_response');
-        if (nonce && claims.nonce !== nonce) throw new OAuthProviderError('invalid_grant');
-        const aud = claims.aud;
-        const audOk =
-          typeof aud === 'string'
-            ? aud === env.OAUTH_GOOGLE_CLIENT_ID
-            : Array.isArray(aud) && aud.includes(env.OAUTH_GOOGLE_CLIENT_ID);
-        if (aud !== undefined && !audOk) throw new OAuthProviderError('invalid_grant');
+      // The ID token is mandatory: it is the only proof that the token response
+      // belongs to the authorization request we started (nonce binding).
+      if (typeof data.id_token !== 'string' || data.id_token === '') {
+        throw new OAuthProviderError('invalid_response');
       }
+      let claims;
+      try {
+        claims = await googleIdTokenVerifier(env).verifyIdToken({
+          idToken: data.id_token,
+          clientId: env.OAUTH_GOOGLE_CLIENT_ID,
+          nonce,
+        });
+      } catch (error) {
+        if (error instanceof IdTokenError) throw new OAuthProviderError(error.kind);
+        throw new OAuthProviderError('invalid_response');
+      }
+      // Profile data still comes from the userinfo endpoint, but the subject is
+      // taken from the verified ID token and must match the userinfo subject.
       const userinfo = await getJson(doFetch, 'https://openidconnect.googleapis.com/v1/userinfo', {
         Authorization: `Bearer ${accessToken}`,
       });
+      if (typeof userinfo.sub !== 'string' || userinfo.sub !== claims.sub) {
+        throw new OAuthProviderError('invalid_response');
+      }
       return normalizeProviderProfile({
-        subject: userinfo.sub,
-        displayName: userinfo.name ?? userinfo.given_name ?? 'Google user',
-        avatarUrl: userinfo.picture,
+        subject: claims.sub,
+        displayName: userinfo.name ?? userinfo.given_name ?? claims.name ?? 'Google user',
+        avatarUrl: userinfo.picture ?? claims.picture,
       });
     },
   };
@@ -370,61 +428,110 @@ export function createDefaultOAuthProviders({ fetchImpl } = {}) {
     },
   };
 
-  // Steam OpenID 2.0. The frozen v1 callback payload (`code` <= 512 chars) is too
-  // small to carry the full signed OpenID assertion, so two forms are accepted:
-  //   1. a full `openid.*` assertion string -> verified with `check_authentication`;
-  //   2. a claimed_id URL `https://steamcommunity.com/openid/id/<steamid64>` ->
-  //      format-validated, then the profile is loaded through the Steam Web API
-  //      using OAUTH_STEAM_API_KEY.
-  // Form 2 cannot prove possession of the OpenID assertion by itself; a production
-  // rollout should move Steam verification server-side (or widen the callback
-  // payload) before enabling Steam logins. See the B-04 report for this gap.
+  // Steam OpenID 2.0. Only a COMPLETE signed assertion that Steam itself
+  // confirms through `check_authentication` is accepted; a bare `claimed_id`
+  // URL (or any other unverified form) is rejected, i.e. the adapter fails
+  // closed. On top of Steam's own verification the adapter checks that
+  // `claimed_id` and `identity` are the same SteamID64 URL, that `return_to`,
+  // `realm` and `op_endpoint` match the values this deployment expects, and
+  // that the security-relevant fields are covered by `openid.signed`.
+  //
+  // Known limitation: the frozen v1 callback payload (`code` <= 512 chars, see
+  // docs/contracts/schemas/requests.json) cannot carry a full OpenID assertion,
+  // so the route rejects such payloads with `validation_error` before this
+  // adapter runs. Steam login therefore stays disabled until the contract is
+  // widened; the gap is recorded in docs/AGENT_TASKS.md (B-04).
   const steam = {
     name: 'steam',
     isConfigured(env) {
       return nonEmptyString(env?.OAUTH_STEAM_API_KEY);
     },
     buildAuthorizationUrl({ env, redirectUri, state }) {
-      void env;
-      const url = new URL('https://steamcommunity.com/openid/login');
-      url.searchParams.set('openid.ns', 'http://specs.openid.net/auth/2.0');
+      const url = new URL(STEAM_OPENID_ENDPOINT);
+      url.searchParams.set('openid.ns', OPENID_NS);
       url.searchParams.set('openid.mode', 'checkid_setup');
-      url.searchParams.set('openid.return_to', appendQueryParam(redirectUri, 'state', state));
-      url.searchParams.set('openid.realm', new URL(redirectUri).origin);
+      url.searchParams.set('openid.return_to', expectedSteamReturnTo(env, redirectUri, state));
+      url.searchParams.set('openid.realm', expectedSteamRealm(env, redirectUri));
       url.searchParams.set('openid.identity', 'http://specs.openid.net/auth/2.0/identifier_select');
       url.searchParams.set('openid.claimed_id', 'http://specs.openid.net/auth/2.0/identifier_select');
       return url.toString();
     },
-    async exchangeCode({ env, code, redirectUri, codeVerifier }) {
-      void redirectUri;
-      void codeVerifier;
-      let claimedId = code;
-      if (code.includes('openid.signed=') && code.includes('openid.sig=')) {
-        const assertion = new URLSearchParams(code);
-        if (assertion.get('openid.mode') !== 'id_res') {
+    async exchangeCode({ env, code, redirectUri, state }) {
+      if (typeof code !== 'string' || code === '' || code.length > MAX_STEAM_ASSERTION_CHARS) {
+        throw new OAuthProviderError('invalid_grant');
+      }
+      if (!code.includes('openid.signed=') || !code.includes('openid.sig=')) {
+        // Fail closed: an unverified claimed_id must never authenticate.
+        throw new OAuthProviderError('invalid_grant');
+      }
+      const assertion = new URLSearchParams(code);
+      for (const field of STEAM_REQUIRED_ASSERTION_FIELDS) {
+        if (!nonEmptyString(assertion.get(`openid.${field}`))) {
           throw new OAuthProviderError('invalid_grant');
         }
-        const verifyParams = new URLSearchParams();
-        for (const [key, value] of assertion.entries()) {
-          if (key.startsWith('openid.')) verifyParams.set(key, value);
-        }
-        verifyParams.set('openid.mode', 'check_authentication');
-        const response = await providerFetch(doFetch, 'https://steamcommunity.com/openid/login', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            Accept: 'application/json',
-          },
-          body: verifyParams.toString(),
-        });
-        if (!response.ok) throw new OAuthProviderError('invalid_grant');
-        const text = await response.text();
-        if (!/^is_valid\s*:\s*true\s*$/m.test(text)) throw new OAuthProviderError('invalid_grant');
-        claimedId = assertion.get('openid.claimed_id') ?? '';
       }
-      const match = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/.exec(claimedId);
-      if (!match) throw new OAuthProviderError('invalid_grant');
-      const steamId = match[1];
+      if (assertion.get('openid.ns') !== OPENID_NS) throw new OAuthProviderError('invalid_grant');
+      if (assertion.get('openid.mode') !== 'id_res') throw new OAuthProviderError('invalid_grant');
+
+      const signedFields = assertion
+        .get('openid.signed')
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item !== '');
+      for (const field of STEAM_REQUIRED_SIGNED_FIELDS) {
+        if (!signedFields.includes(field)) throw new OAuthProviderError('invalid_grant');
+      }
+
+      const claimedId = assertion.get('openid.claimed_id');
+      const identity = assertion.get('openid.identity');
+      const claimedMatch = STEAM_ID_URL_RE.exec(claimedId);
+      const identityMatch = STEAM_ID_URL_RE.exec(identity);
+      if (!claimedMatch || !identityMatch || claimedMatch[1] !== identityMatch[1]) {
+        throw new OAuthProviderError('invalid_grant');
+      }
+      const steamId = claimedMatch[1];
+
+      if (assertion.get('openid.op_endpoint') !== expectedSteamOpEndpoint(env)) {
+        throw new OAuthProviderError('invalid_grant');
+      }
+      if (assertion.get('openid.realm') !== expectedSteamRealm(env, redirectUri)) {
+        throw new OAuthProviderError('invalid_grant');
+      }
+      if (assertion.get('openid.return_to') !== expectedSteamReturnTo(env, redirectUri, state)) {
+        throw new OAuthProviderError('invalid_grant');
+      }
+      const responseNonce = assertion.get('openid.response_nonce');
+      if (responseNonce.length > 255) throw new OAuthProviderError('invalid_grant');
+
+      // Authoritative verification: echo every openid.* parameter back to Steam
+      // with mode=check_authentication.
+      const verifyParams = new URLSearchParams();
+      for (const [key, value] of assertion.entries()) {
+        if (key.startsWith('openid.')) verifyParams.set(key, value);
+      }
+      verifyParams.set('openid.mode', 'check_authentication');
+      const response = await providerFetch(doFetch, STEAM_OPENID_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'text/plain',
+        },
+        body: verifyParams.toString(),
+      });
+      if (response.status !== 200) throw new OAuthProviderError('invalid_grant');
+      let text;
+      try {
+        text = await response.text();
+      } catch {
+        throw new OAuthProviderError('invalid_response');
+      }
+      if (typeof text !== 'string' || text.length > MAX_PROVIDER_RESPONSE_CHARS) {
+        throw new OAuthProviderError('invalid_response');
+      }
+      if (!/^is_valid\s*:\s*true\s*$/m.test(text) || /^is_valid\s*:\s*false\s*$/m.test(text)) {
+        throw new OAuthProviderError('invalid_grant');
+      }
+
       const apiUrl = new URL('https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/');
       apiUrl.searchParams.set('key', env.OAUTH_STEAM_API_KEY);
       apiUrl.searchParams.set('steamids', steamId);
