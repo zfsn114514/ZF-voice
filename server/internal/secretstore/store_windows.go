@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,10 +15,10 @@ import (
 )
 
 const (
-	secretDirectoryName = "ZFVoice"
-	secretSubdirName    = "Secrets"
-	secretFileName      = "livekit.dpapi"
-	maxSecretFileBytes  = 1 << 20
+	secretDirectoryName  = "ZFVoice"
+	secretSubdirName     = "Secrets"
+	secretFileName       = "livekit.dpapi"
+	maxSecretFileBytes   = 1 << 20
 	privateDirectorySDDL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
@@ -133,8 +132,9 @@ func verifyPrivateDirectory(path string) error {
 		if err := windows.GetAce(dacl, index, &ace); err != nil || ace == nil {
 			return fmt.Errorf("read protected directory ACE: %w", err)
 		}
+		requiredFlags := windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
-			ace.Header.AceFlags&(windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE) != windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE ||
+			ace.Header.AceFlags&requiredFlags != requiredFlags ||
 			ace.Mask != windows.FILE_ALL_ACCESS {
 			return fmt.Errorf("protected directory %q has an unexpected access rule", path)
 		}
@@ -155,14 +155,13 @@ func verifyPrivateDirectory(path string) error {
 }
 
 func atomicWrite(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	temp, err := os.CreateTemp(dir, ".secret-*.tmp")
+	temp, err := os.CreateTemp(filepath.Dir(path), ".secret-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create protected secret staging file: %w", err)
 	}
 	tempPath := temp.Name()
 	defer os.Remove(tempPath)
-	if _, err := io.Copy(temp, bytes.NewReader(data)); err != nil {
+	if _, err := temp.Write(data); err != nil {
 		_ = temp.Close()
 		return fmt.Errorf("write protected secret: %w", err)
 	}
@@ -187,7 +186,4 @@ func atomicWrite(path string, data []byte) error {
 	return nil
 }
 
-	n := copy(p, r.data[r.offset:])
-	r.offset += n
-	return n, nil
-}
+var _ = bytes.NewReader
