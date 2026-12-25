@@ -70,3 +70,15 @@ func TestServerConfigRejectsInvalidPortRange(t *testing.T) {
 		t.Fatal("Render() accepted invalid UDP range")
 	}
 }
+
+
+func TestServerConfigRejectsTCPUDPPortCollision(t *testing.T) {
+	cfg := DefaultServerConfig(Credentials{
+		APIKey:    "ZFVOICE_TEST_KEY_123456",
+		APISecret: strings.Repeat("s", 40),
+	})
+	cfg.TCPFallbackPort = 50001
+	if _, err := cfg.Render(); err == nil {
+		t.Fatal("Render() accepted TCP fallback port inside UDP media range")
+	}
+}
