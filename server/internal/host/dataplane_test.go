@@ -599,16 +599,60 @@ func TestRunInstallsDefaultDownloadTokenPolicy(t *testing.T) {
 		t.Fatalf("wrong-secret download status = %d, want 401", wrongSecretResp.StatusCode)
 	}
 
-	// A download token never authorizes DELETE; the attachment remains.
-	deleteResp, deleteBody := mustDo(http.MethodDelete, attachmentURL+"?download_token="+validToken, nil, nil)
-	if deleteResp.StatusCode != http.StatusForbidden {
+	// A download token never authorizes DELETE: the download_token query
+	// parameter is download-only (400) and the Bearer form has the wrong token
+	// type for DELETE (403). The attachment remains either way.
+	queryDeleteResp, queryDeleteBody := mustDo(http.MethodDelete, attachmentURL+"?download_token="+validToken, nil, nil)
+	if queryDeleteResp.StatusCode != http.StatusBadRequest {
 		cancel()
-		t.Fatalf("token delete status = %d, want 403; body=%s", deleteResp.StatusCode, deleteBody)
+		t.Fatalf("query token delete status = %d, want 400; body=%s", queryDeleteResp.StatusCode, queryDeleteBody)
+	}
+	bearerDeleteResp, bearerDeleteBody := mustDo(http.MethodDelete, attachmentURL, nil, map[string]string{
+		"Authorization": "Bearer " + validToken,
+	})
+	if bearerDeleteResp.StatusCode != http.StatusForbidden {
+		cancel()
+		t.Fatalf("bearer download token delete status = %d, want 403; body=%s", bearerDeleteResp.StatusCode, bearerDeleteBody)
 	}
 	stillThereResp, _ := mustDo(http.MethodGet, attachmentURL+"?download_token="+validToken, nil, nil)
 	if stillThereResp.StatusCode != http.StatusOK {
 		cancel()
 		t.Fatalf("attachment missing after rejected delete: status=%d", stillThereResp.StatusCode)
+	}
+
+	// A Worker-issued delete token (zfvoice-delete-v1, same claim shape, sent
+	// as Authorization: Bearer from the X-Attachment-Delete-Token header)
+	// authorizes exactly one DELETE of the bound attachment.
+	const deleteJti = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9b09"
+	deleteToken := signHostTestToken(t, cfg.UploadTokenSecret, map[string]any{
+		"typ":          "zfvoice-delete-v1",
+		"attachmentId": completed.AttachmentID,
+		"serverId":     testServerID,
+		"channelId":    channelID,
+		"uploaderId":   userID,
+		"userId":       userID,
+		"iat":          now,
+		"exp":          now + 300,
+		"jti":          deleteJti,
+	})
+	deleteResp, deleteBody := mustDo(http.MethodDelete, attachmentURL, nil, map[string]string{
+		"Authorization": "Bearer " + deleteToken,
+	})
+	if deleteResp.StatusCode != http.StatusNoContent {
+		cancel()
+		t.Fatalf("delete token status = %d, want 204; body=%s", deleteResp.StatusCode, deleteBody)
+	}
+	goneResp, goneBody := mustDo(http.MethodGet, attachmentURL+"?download_token="+validToken, nil, nil)
+	if goneResp.StatusCode != http.StatusNotFound {
+		cancel()
+		t.Fatalf("download after delete status = %d, want 404; body=%s", goneResp.StatusCode, goneBody)
+	}
+	repeatResp, repeatBody := mustDo(http.MethodDelete, attachmentURL, nil, map[string]string{
+		"Authorization": "Bearer " + deleteToken,
+	})
+	if repeatResp.StatusCode != http.StatusNotFound {
+		cancel()
+		t.Fatalf("repeated delete status = %d, want 404; body=%s", repeatResp.StatusCode, repeatBody)
 	}
 
 	cancel()

@@ -18,16 +18,20 @@ import (
 // "authenticated-or-download-token" and DELETE as "uploader-or-admin" without
 // fixing a token wire format. DownloadTokenPolicy is the built-in policy: it
 // verifies Worker-issued tokens (HMAC-SHA256 with the shared upload-token
-// secret, embedded in Attachment.downloadUrl as the download_token query
-// parameter) locally and authorizes downloads only. host.Run installs it by
-// default when no custom policy is injected. Production wiring may inject
-// another policy that validates a token or performs an authenticated
-// channel-membership lookup, returning nil only when the operation is allowed.
+// secret) locally. Download tokens (`zfvoice-download-v1`) are embedded in
+// Attachment.downloadUrl as the download_token query parameter and authorize
+// GET only; delete tokens (`zfvoice-delete-v1`) are returned only to the
+// uploader or a server owner/admin in the X-Attachment-Delete-Token response
+// header of the metadata read and authorize DELETE only. host.Run installs
+// the built-in policy by default when no custom policy is injected. Production
+// wiring may inject another policy that validates a token or performs an
+// authenticated channel-membership lookup, returning nil only when the
+// operation is allowed.
 // The returned AccessRequest is attached to the context passed to the engine so
 // an optional filetransfer.AuthorizeFunc can inspect it through
 // AccessRequestFromContext. The Authorization credential (from a single header
-// or the download_token query parameter; empty when absent or duplicated) is
-// passed for the policy to authenticate.
+// or, for downloads only, the download_token query parameter; empty when
+// absent or duplicated) is passed for the policy to authenticate.
 //
 // Returning an error denies the operation. A *PolicyError selects an explicit
 // canonical error code; a *filetransfer.Error is mapped through its code; any
@@ -112,10 +116,12 @@ func policyHTTPError(err error) *httpError {
 // configuration gap and fails closed with 403 forbidden.
 //
 // Credentials reach the policy as an Authorization value: either a single
-// Authorization header or, when no Authorization header is present, a
-// Worker-issued download_token query parameter (the token embedded in
-// Attachment.downloadUrl). Supplying both mechanisms at once is rejected with
-// 400 bad_request so credential handling stays unambiguous.
+// Authorization header or, for downloads only, a Worker-issued download_token
+// query parameter (the token embedded in Attachment.downloadUrl). Delete
+// tokens are sent only via Authorization: Bearer. Supplying both mechanisms
+// at once is rejected with 400 bad_request so credential handling stays
+// unambiguous; a download_token query parameter on a non-download operation
+// is rejected with 400 bad_request as well.
 func (h *handler) authorizeAttachment(ctx context.Context, op filetransfer.Operation, attachmentID string, r *http.Request) (context.Context, *httpError) {
 	if h.policy == nil {
 		return ctx, forbiddenError()
@@ -126,6 +132,9 @@ func (h *handler) authorizeAttachment(ctx context.Context, op filetransfer.Opera
 		authorization = headerValues[0]
 	}
 	if queryValues, present := r.URL.Query()["download_token"]; present {
+		if op != filetransfer.OpDownload {
+			return ctx, badRequest("download_token is only valid for downloads", "query.download_token")
+		}
 		if len(headerValues) > 0 {
 			return ctx, badRequest("Provide either an Authorization header or a download_token query parameter", "query.download_token")
 		}

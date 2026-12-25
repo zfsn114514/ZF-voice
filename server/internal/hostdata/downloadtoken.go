@@ -18,6 +18,7 @@ import (
 
 const (
 	downloadTokenType            = "zfvoice-download-v1"
+	deleteTokenType              = "zfvoice-delete-v1"
 	maxDownloadTokenLength       = 4096
 	maxDownloadTokenPayloadBytes = 2048
 	// maxDownloadTokenTTLSeconds bounds the lifetime accepted by the host.
@@ -26,15 +27,19 @@ const (
 	maxDownloadTokenTTLSeconds = 900
 )
 
-// DownloadTokenClaims is the payload of the Worker-issued host download token
-// (control-plane/worker/src/routes/uploads.js). Field names and JSON types
-// must match the issuer exactly; unknown fields are rejected.
+// DownloadTokenClaims is the payload of the Worker-issued host attachment token
+// (control-plane/worker/src/routes/uploads.js). The same claim shape is used
+// for download tokens (`zfvoice-download-v1`, embedded in Attachment.downloadUrl
+// as `download_token`) and delete tokens (`zfvoice-delete-v1`, returned in the
+// `X-Attachment-Delete-Token` response header of the metadata read). Field
+// names and JSON types must match the issuer exactly; unknown fields are
+// rejected.
 //
-// The token is signed with the shared UPLOAD_TOKEN_SECRET and is bound to one
-// attachment, one server/channel, the original uploader and the requesting
-// user. The Worker re-authorizes channel access on every metadata read before
-// issuing a token; the host verifies the token locally without calling the
-// control plane.
+// Both token types are signed with the shared UPLOAD_TOKEN_SECRET and are
+// bound to one attachment, one server/channel, the original uploader and the
+// requesting user. The Worker re-authorizes channel access on every metadata
+// read and only issues a delete token to the uploader or an owner/admin; the
+// host verifies the token locally without calling the control plane.
 type DownloadTokenClaims struct {
 	Typ          string `json:"typ"`
 	AttachmentID string `json:"attachmentId"`
@@ -65,11 +70,14 @@ type DownloadTokenPolicyConfig struct {
 	ClockSkew time.Duration
 }
 
-// DownloadTokenPolicy verifies Worker-issued download tokens embedded in
+// DownloadTokenPolicy verifies Worker-issued attachment tokens embedded in
 // Attachment.downloadUrl as the download_token query parameter (or presented
-// as Authorization: Bearer <token>). It authorizes only downloads of the exact
-// attachment bound into the token: deletes and all other operations are
-// denied, so DELETE keeps requiring a separately injected AttachmentPolicy.
+// as Authorization: Bearer <token>). Download tokens (`zfvoice-download-v1`)
+// authorize only downloads of the exact attachment bound into the token.
+// Delete tokens (`zfvoice-delete-v1`, returned to the uploader or a server
+// owner/admin in the X-Attachment-Delete-Token header) authorize only DELETE
+// of the exact attachment bound into the token and can never be used for
+// downloads. A token of the wrong type for the operation is rejected with 403.
 type DownloadTokenPolicy struct {
 	secret   string
 	serverID string
@@ -102,16 +110,23 @@ func NewDownloadTokenPolicy(cfg DownloadTokenPolicyConfig) (*DownloadTokenPolicy
 	}, nil
 }
 
-// AuthorizeAttachment verifies the presented download token and returns the
-// AccessRequest dimensions used for rate limiting and engine callbacks. The
-// downloading user is carried in UploaderID, matching the convention used by
-// hostdata for the user rate-limit dimension (see enforceDownloadRateLimit).
+// AuthorizeAttachment verifies the presented download or delete token and
+// returns the AccessRequest dimensions used for rate limiting and engine
+// callbacks. The requesting user is carried in UploaderID, matching the
+// convention used by hostdata for the user rate-limit dimension (see
+// enforceDownloadRateLimit).
 func (p *DownloadTokenPolicy) AuthorizeAttachment(_ context.Context, op filetransfer.Operation, attachmentID, authorization string) (filetransfer.AccessRequest, error) {
 	if p == nil || p.secret == "" {
 		return filetransfer.AccessRequest{}, NewPolicyError("forbidden", "")
 	}
-	if op != filetransfer.OpDownload {
-		return filetransfer.AccessRequest{}, NewPolicyError("forbidden", "Download tokens only authorize downloads")
+	var requiredType string
+	switch op {
+	case filetransfer.OpDownload:
+		requiredType = downloadTokenType
+	case filetransfer.OpDelete:
+		requiredType = deleteTokenType
+	default:
+		return filetransfer.AccessRequest{}, NewPolicyError("forbidden", "Attachment tokens only authorize downloads and deletes")
 	}
 	token, herr := parseBearerAuthorization(authorization)
 	if herr != nil {
@@ -122,7 +137,10 @@ func (p *DownloadTokenPolicy) AuthorizeAttachment(_ context.Context, op filetran
 		return filetransfer.AccessRequest{}, NewPolicyError(herr.Code, herr.Message)
 	}
 	if claims.AttachmentID != attachmentID {
-		return filetransfer.AccessRequest{}, NewPolicyError("forbidden", "Download token is not valid for this attachment")
+		return filetransfer.AccessRequest{}, NewPolicyError("forbidden", "Attachment token is not valid for this attachment")
+	}
+	if claims.Typ != requiredType {
+		return filetransfer.AccessRequest{}, NewPolicyError("forbidden", "Attachment token is not valid for this operation")
 	}
 	return filetransfer.AccessRequest{
 		Operation:    op,
@@ -157,7 +175,7 @@ func parseBearerAuthorization(value string) (string, *httpError) {
 // The HMAC is verified in constant time over the ASCII payload segment before
 // the payload is decoded or parsed. The token payload is never logged.
 func (p *DownloadTokenPolicy) verify(token string, now time.Time) (DownloadTokenClaims, *httpError) {
-	invalid := &httpError{Code: "unauthorized", Message: "Invalid download token"}
+	invalid := &httpError{Code: "unauthorized", Message: "Invalid attachment token"}
 	if token == "" || len(token) > maxDownloadTokenLength || strings.ContainsAny(token, " \t\r\n") {
 		return DownloadTokenClaims{}, invalid
 	}
@@ -194,7 +212,7 @@ func (p *DownloadTokenPolicy) verify(token string, now time.Time) (DownloadToken
 		return DownloadTokenClaims{}, invalid
 	}
 
-	if claims.Typ != downloadTokenType {
+	if claims.Typ != downloadTokenType && claims.Typ != deleteTokenType {
 		return DownloadTokenClaims{}, invalid
 	}
 	if !filetransfer.IsUUIDv7(claims.AttachmentID) || !filetransfer.IsUUIDv7(claims.ServerID) ||
@@ -203,21 +221,21 @@ func (p *DownloadTokenPolicy) verify(token string, now time.Time) (DownloadToken
 		return DownloadTokenClaims{}, invalid
 	}
 	if claims.ServerID != p.serverID {
-		return DownloadTokenClaims{}, &httpError{Code: "forbidden", Message: "Download token is not valid for this server"}
+		return DownloadTokenClaims{}, &httpError{Code: "forbidden", Message: "Attachment token is not valid for this server"}
 	}
 	if claims.Iat <= 0 || claims.Exp <= 0 || claims.Exp <= claims.Iat || claims.Exp-claims.Iat > maxDownloadTokenTTLSeconds {
 		return DownloadTokenClaims{}, invalid
 	}
 	nowUnix := now.UTC().Unix()
 	if claims.Exp <= nowUnix {
-		return DownloadTokenClaims{}, &httpError{Code: "expired", Message: "Download token has expired"}
+		return DownloadTokenClaims{}, &httpError{Code: "expired", Message: "Attachment token has expired"}
 	}
 	skewSeconds := int64(p.skew / time.Second)
 	if skewSeconds < 0 {
 		skewSeconds = 0
 	}
 	if claims.Iat > nowUnix+skewSeconds {
-		return DownloadTokenClaims{}, &httpError{Code: "unauthorized", Message: "Download token is not yet valid"}
+		return DownloadTokenClaims{}, &httpError{Code: "unauthorized", Message: "Attachment token is not yet valid"}
 	}
 	return claims, nil
 }

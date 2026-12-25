@@ -40,6 +40,18 @@
 //     next metadata request (within the token TTL). When the signing secret is
 //     missing this route fails closed with 503 instead of returning an
 //     unusable URL.
+//   - `DELETE /v1/host/attachments/:attachmentId` (contract permission
+//     "uploader-or-admin") is authorized with a separate short-lived delete
+//     token issued in the `X-Attachment-Delete-Token` response header of
+//     `GET /v1/attachments/:attachmentId`. It is only returned when the
+//     requester is the attachment uploader or an owner/admin of the server
+//     (`membership.role` is `owner` or `admin`), and only when a host endpoint
+//     exists. Payload: typ `zfvoice-delete-v1`, attachmentId, serverId,
+//     channelId, uploaderId, userId, iat, exp, jti (TTL 300 seconds), signed
+//     with `UPLOAD_TOKEN_SECRET` in the same format as the download token.
+//     The host accepts delete tokens only for DELETE of the bound attachment
+//     and rejects download tokens for DELETE. Keeping the delete token out of
+//     `downloadUrl` ensures a shared download link never carries delete rights.
 //   - Per-server upload quota: `servers.max_upload_bytes_per_user` compared
 //     against the sum of the user's non-deleted `attachment_metadata.size_bytes`
 //     on that server plus the requested `sizeBytes`; violations return
@@ -67,7 +79,9 @@ const UPLOAD_AUTHORIZATION_KEYS = ['filename', 'mimeType', 'sizeBytes', 'sha256H
 const UPLOAD_TOKEN_TYPE = 'zfvoice-upload-v1';
 const UPLOAD_AUTH_TTL_SECONDS = 900;
 const DOWNLOAD_TOKEN_TYPE = 'zfvoice-download-v1';
+const DELETE_TOKEN_TYPE = 'zfvoice-delete-v1';
 const DOWNLOAD_TOKEN_TTL_SECONDS = 300;
+const ATTACHMENT_DELETE_TOKEN_HEADER = 'X-Attachment-Delete-Token';
 const MAX_BYTES = LIMITS.maxAttachmentBytes; // 5,000,000,000
 const CHUNK_SIZE = LIMITS.defaultChunkBytes; // 8,388,608 (8 MiB)
 const MIME_TYPE_RE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
@@ -130,12 +144,12 @@ async function issueUploadToken(secret, claims) {
 }
 
 /**
- * Issues a short-lived, attachment-bound download token verifiable by the
- * owner Go host with the shared `UPLOAD_TOKEN_SECRET` (see file header).
+ * Issues a short-lived, attachment-bound token (download or delete) verifiable
+ * by the owner Go host with the shared `UPLOAD_TOKEN_SECRET` (see file header).
  */
-async function issueDownloadToken(secret, claims) {
+async function issueAttachmentToken(secret, typ, claims) {
   const payload = {
-    typ: DOWNLOAD_TOKEN_TYPE,
+    typ,
     attachmentId: claims.attachmentId,
     serverId: claims.serverId,
     channelId: claims.channelId,
@@ -296,7 +310,7 @@ async function getAttachmentMetadata(ctx) {
     throw ApiError.notFound('Attachment not found');
   }
 
-  const { server } = await requireChannelAccess(ctx, row.channel_id, session);
+  const { server, membership } = await requireChannelAccess(ctx, row.channel_id, session);
   const downloadUrl = buildHostUrl(server, `/v1/host/attachments/${row.id}`);
 
   const attachment = {
@@ -314,7 +328,7 @@ async function getAttachmentMetadata(ctx) {
   if (downloadUrl !== null) {
     const now = ctx.now();
     const iat = Math.floor(now.getTime() / 1000);
-    const downloadToken = await issueDownloadToken(secret, {
+    const tokenClaims = {
       attachmentId: row.id,
       serverId: row.server_id,
       channelId: row.channel_id,
@@ -323,8 +337,23 @@ async function getAttachmentMetadata(ctx) {
       iat,
       exp: iat + DOWNLOAD_TOKEN_TTL_SECONDS,
       jti: uuidv7(now.getTime()),
-    });
+    };
+    const downloadToken = await issueAttachmentToken(secret, DOWNLOAD_TOKEN_TYPE, tokenClaims);
     attachment.downloadUrl = `${downloadUrl}?download_token=${downloadToken}`;
+
+    const canDelete =
+      row.uploader_account_id === session.accountId ||
+      membership.role === 'owner' ||
+      membership.role === 'admin';
+    if (canDelete) {
+      const deleteToken = await issueAttachmentToken(secret, DELETE_TOKEN_TYPE, {
+        ...tokenClaims,
+        jti: uuidv7(now.getTime()),
+      });
+      return ctx.json(attachment, {
+        headers: { [ATTACHMENT_DELETE_TOKEN_HEADER]: deleteToken },
+      });
+    }
   }
   return ctx.json(attachment);
 }

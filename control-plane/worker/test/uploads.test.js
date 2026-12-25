@@ -550,6 +550,40 @@ test('get attachment returns contract metadata without storageKey', async () => 
     Object.keys(tokenPayload).sort(),
     ['attachmentId', 'channelId', 'exp', 'iat', 'jti', 'serverId', 'typ', 'uploaderId', 'userId'],
   );
+
+  // The uploader is also eligible to delete, so the response carries a
+  // separate delete token in a header (never inside downloadUrl).
+  const deleteTokenHeader = response.headers.get('X-Attachment-Delete-Token');
+  assert.ok(deleteTokenHeader && deleteTokenHeader.length > 0);
+  const deleteParts = deleteTokenHeader.split('.');
+  assert.equal(deleteParts.length, 2);
+  const [deletePayloadPart, deleteSignaturePart] = deleteParts;
+  assert.equal(
+    deleteSignaturePart,
+    createHmac('sha256', SECRET).update(deletePayloadPart).digest('base64url'),
+  );
+  const deletePayload = JSON.parse(Buffer.from(deletePayloadPart, 'base64url').toString('utf8'));
+  assert.equal(deletePayload.typ, 'zfvoice-delete-v1');
+  assert.equal(deletePayload.attachmentId, attachmentId);
+  assert.equal(deletePayload.serverId, serverId);
+  assert.equal(deletePayload.channelId, channelId);
+  assert.equal(deletePayload.uploaderId, ownerId);
+  assert.equal(deletePayload.userId, ownerId);
+  assert.equal(deletePayload.exp - deletePayload.iat, 300);
+  assert.notEqual(deletePayload.jti, tokenPayload.jti);
+  assert.match(
+    deletePayload.jti,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.deepEqual(
+    Object.keys(deletePayload).sort(),
+    ['attachmentId', 'channelId', 'exp', 'iat', 'jti', 'serverId', 'typ', 'uploaderId', 'userId'],
+  );
+  // The delete capability is never embedded in the shareable download URL.
+  const downloadUrl = new URL(body.downloadUrl);
+  assert.deepEqual([...downloadUrl.searchParams.keys()], ['download_token']);
+  assert.equal(downloadUrl.searchParams.get('delete_token'), null);
+  assert.notEqual(downloadUrl.searchParams.get('download_token'), deleteTokenHeader);
 });
 
 test('get attachment enforces membership, private channel access and existence', async () => {
@@ -641,6 +675,8 @@ test('get attachment fails closed without signing secret and binds the token to 
     env: ENV,
   });
   assert.equal(ok.status, 200);
+  const deleteHeader = ok.headers.get('X-Attachment-Delete-Token');
+  assert.equal(deleteHeader, null, 'plain members must not receive a delete token');
   const body = await readJson(ok);
   const url = new URL(body.downloadUrl);
   const token = url.searchParams.get('download_token');
@@ -652,6 +688,74 @@ test('get attachment fails closed without signing secret and binds the token to 
   assert.equal(payload.userId, memberId);
   assert.equal(payload.attachmentId, attachmentId);
   assert.equal(payload.exp - payload.iat, 300);
+});
+
+test('delete token header is issued only to the uploader or server owner/admin', async () => {
+  const db = createMemoryD1();
+  const clock = createClock(T0);
+  const { serverId, channelId, ownerId, ownerSession } = await seedWorld(db);
+  const app = makeApp(db, clock);
+
+  const uploaderId = await seedAccount(db, { now: T0, displayName: 'Uploader Uma' });
+  const uploaderSession = await seedSession(db, uploaderId, { now: T0 });
+  await addServerMember(db, serverId, uploaderId, 'member');
+
+  const memberId = await seedAccount(db, { now: T0, displayName: 'Member Max' });
+  const memberSession = await seedSession(db, memberId, { now: T0 });
+  await addServerMember(db, serverId, memberId, 'member');
+
+  const adminId = await seedAccount(db, { now: T0, displayName: 'Admin Ada' });
+  const adminSession = await seedSession(db, adminId, { now: T0 });
+  await addServerMember(db, serverId, adminId, 'admin');
+
+  const attachmentId = await seedAttachment(db, serverId, channelId, uploaderId);
+
+  const get = (token) =>
+    makeRequest(app, 'GET', `/v1/attachments/${attachmentId}`, { token, env: ENV });
+  const decodeDeleteToken = async (response) => {
+    const header = response.headers.get('X-Attachment-Delete-Token');
+    assert.ok(header);
+    const [payloadPart, signaturePart] = header.split('.');
+    assert.equal(signaturePart, createHmac('sha256', SECRET).update(payloadPart).digest('base64url'));
+    const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'));
+    assert.equal(payload.typ, 'zfvoice-delete-v1');
+    assert.equal(payload.attachmentId, attachmentId);
+    assert.equal(payload.serverId, serverId);
+    assert.equal(payload.channelId, channelId);
+    assert.equal(payload.uploaderId, uploaderId);
+    assert.equal(payload.exp - payload.iat, 300);
+    return payload;
+  };
+
+  // The uploader receives a delete token bound to themselves.
+  const uploaderResp = await get(uploaderSession.token);
+  assert.equal(uploaderResp.status, 200);
+  const uploaderPayload = await decodeDeleteToken(uploaderResp);
+  assert.equal(uploaderPayload.userId, uploaderId);
+
+  // A server owner/admin may delete any attachment in the server.
+  const ownerResp = await get(ownerSession.token);
+  assert.equal(ownerResp.status, 200);
+  assert.equal((await decodeDeleteToken(ownerResp)).userId, ownerId);
+  const adminResp = await get(adminSession.token);
+  assert.equal(adminResp.status, 200);
+  assert.equal((await decodeDeleteToken(adminResp)).userId, adminId);
+
+  // A plain member can still download but gets no delete capability.
+  const memberResp = await get(memberSession.token);
+  assert.equal(memberResp.status, 200);
+  assert.equal(memberResp.headers.get('X-Attachment-Delete-Token'), null);
+  const memberBody = await readJson(memberResp);
+  assert.ok(memberBody.downloadUrl.includes('download_token='));
+
+  // A soft-deleted attachment is not found and leaks no delete token.
+  await db
+    .prepare("UPDATE attachment_metadata SET status = 'deleted', deleted_at = ? WHERE id = ?")
+    .bind(T0, attachmentId)
+    .run();
+  const gone = await get(ownerSession.token);
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers.get('X-Attachment-Delete-Token'), null);
 });
 
 // ---------------------------------------------------------------------------

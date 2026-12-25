@@ -1,6 +1,6 @@
 # ADR-0006：服主主机侧 5 GB 分块上传与 Range 下载引擎
 
-- 状态：已提议（核心存储/策略引擎、主机 HTTPS 数据面、带宽整形、按维度请求级限流、启动存储对账与主机本地验签的下载令牌已落地并有单元测试；真实网络与真实 5 GB 传输验收仍待后续任务）
+- 状态：已提议（核心存储/策略引擎、主机 HTTPS 数据面、带宽整形、按维度请求级限流、启动存储对账与主机本地验签的下载/删除令牌已落地并有单元测试；真实网络与真实 5 GB 传输验收仍待后续任务）
 - 关联任务：E-02（5 GB 分块上传与续传）、E-03（附件下载、Range 与删除）
 - 前置决策：[ADR-0001](0001-local-management-ipc.md)、[ADR-0002](0002-host-livekit-status-api.md)、[ADR-0003](0003-api-contract.md)、[ADR-0004](0004-d1-data-model.md)
 - 实现位置：`server/internal/filetransfer`（Go 1.23，仅标准库）
@@ -91,14 +91,15 @@
 - 只报告不自动修改的不一致项：活跃会话记录的分块文件缺失或大小不符（`InconsistentSessions`，保留现场，完成会失败直到人工处理）；已完成会话引用的活附件对象不是普通文件或大小与元数据不符（`InconsistentAttachments`）。对账不会把损坏会话重置为可续传，也不会丢弃仍被记录的分块文件。
 - 对账只作用于本机数据卷，不访问 Worker/D1；不取代运行期每 10 分钟的 `CleanupExpired`。运行期崩溃残留要等下次启动对账清理（暂无周期性孤儿对账）。
 
-### 11. 下载授权令牌（Worker 签发 + 主机本地验签）
+### 11. 下载与删除授权令牌（Worker 签发 + 主机本地验签）
 
 - 冻结契约声明 `GET /v1/host/attachments/{attachmentId}` 为 `authenticated-or-download-token`、`DELETE` 为 `uploader-or-admin`，但未规定令牌线格式；本仓库在不修改冻结契约的前提下，由 Worker 与 Go 主机共享 `UPLOAD_TOKEN_SECRET` 定义内部格式：
   - Worker `GET /v1/attachments/{attachmentId}` 每次先重新校验会话、服务器成员与频道访问（含私有频道），通过后用共享密钥签发 300 秒 TTL 的 `zfvoice-download-v1` 令牌并追加到 `Attachment.downloadUrl` 的 `download_token` 查询参数。令牌编码与上传令牌一致：`base64url(JSON payload) "." base64url(HMAC-SHA256(secret, payloadPart))`；payload 字段固定为 `typ, attachmentId, serverId, channelId, uploaderId, userId, iat, exp, jti`（`uploaderId` 为附件上传者，`userId` 为本次请求者，`jti` 为 UUIDv7）。缺少密钥时该路由返回 503 `service_unavailable`（fail closed），不输出不可用 URL。
-  - 主机默认装配 `hostdata.DownloadTokenPolicy`（`host.Run` 在未注入 `Options.AttachmentPolicy` 时创建；显式注入自定义策略仍可覆盖）：先常量时间校验 HMAC 再解析 payload（`DisallowUnknownFields` + 拒绝尾随 JSON），严格校验 `typ`、六个 UUIDv7 字段、`exp/iat`（`exp` 严格过期，`iat` 容忍 30 秒时钟偏移，TTL 上限 900 秒）、`serverId` 等于本机绑定服务器、`attachmentId` 等于请求路径。成功返回 `AccessRequest{Operation: Download, AttachmentID, ServerID, ChannelID, UploaderID: userId}`，供下载限流维度使用。
-  - 凭据入口：`?download_token=<token>` 或 `Authorization: Bearer <token>`（两者同时出现返回 400 `bad_request`；重复/空查询参数返回 400；空白/超长返回 401）。缺少凭据 401 `unauthorized`，签名/格式/typ/字段非法 401 `unauthorized`，过期 401 `expired`，跨服务器/跨附件/对附件执行 DELETE 返回 403 `forbidden`。下载令牌只授权一次 GET/Range 下载，**永不授权删除**；DELETE 仍需注入的 `AttachmentPolicy`（上传者/管理员会话校验），未注入时为 403。
-  - 语义边界：成员/封禁/可见性变更在下一次元数据请求时生效，已签发令牌最多再存活 300 秒；没有逐令牌撤销列表（依赖短 TTL 与密钥轮换）。令牌位于 URL 查询参数，部署侧应避免在访问日志/第三方 Referer 中记录完整 `downloadUrl`。主机验签与限流均为本地操作，不回调控制平面。
-- Flutter `AttachmentController.preview` 在重新获取附件元数据后，优先使用 `Attachment.downloadUrl` 中的 `download_token` 作为 `HostDataClient` 下载凭据，地址未携带令牌时回退会话令牌；下载地址缺失或形状不符时显示明确错误。`HostDataClient.downloadAttachment` 仍只发送 `Authorization: Bearer`（主机两种入口等价）。
+  - 同一路由在请求者为附件上传者、或为服务器 `owner`/`admin` 成员时，额外通过响应头 `X-Attachment-Delete-Token` 返回 `typ = zfvoice-delete-v1` 删除令牌（同一 payload 结构，独立 `jti`，TTL 300 秒）；普通成员及非成员不获得删除令牌。删除令牌不进 `downloadUrl`，避免可分享下载链接携带删除权限；`userId` 为实际执行删除的账号（上传者本人或管理员）。
+  - 主机默认装配 `hostdata.DownloadTokenPolicy`（`host.Run` 在未注入 `Options.AttachmentPolicy` 时创建；显式注入自定义策略仍可覆盖）：先常量时间校验 HMAC 再解析 payload（`DisallowUnknownFields` + 拒绝尾随 JSON），严格校验 `typ`、六个 UUIDv7 字段、`exp/iat`（`exp` 严格过期，`iat` 容忍 30 秒时钟偏移，TTL 上限 900 秒）、`serverId` 等于本机绑定服务器、`attachmentId` 等于请求路径，并要求令牌类型与操作匹配（下载只认 `zfvoice-download-v1`，删除只认 `zfvoice-delete-v1`，类型不匹配 403）。成功返回 `AccessRequest{Operation, AttachmentID, ServerID, ChannelID, UploaderID: userId}`，供下载/删除限流维度使用。
+  - 凭据入口：下载可经 `?download_token=<token>` 或 `Authorization: Bearer <token>`（两者同时出现返回 400 `bad_request`；重复/空查询参数返回 400；空白/超长返回 401）；删除只接受 `Authorization: Bearer <delete token>`，`download_token` 查询参数出现在 DELETE 上返回 400 `bad_request`。缺少凭据 401 `unauthorized`，签名/格式/typ/字段非法 401 `unauthorized`，过期 401 `expired`，跨服务器/跨附件/令牌类型与操作不匹配（包括用下载令牌 DELETE、用删除令牌 GET）返回 403 `forbidden`。删除令牌只授权一次 DELETE 其绑定的附件；删除后下载与重复删除均返回 404 `not_found`。
+  - 语义边界：成员/封禁/可见性变更在下一次元数据请求时生效，已签发令牌最多再存活 300 秒；没有逐令牌撤销列表（依赖短 TTL 与密钥轮换）；删除权限由 Worker 在签发时按成员角色判定，角色降级后最多在 TTL 内仍可删除。下载令牌位于 URL 查询参数，部署侧应避免在访问日志/第三方 Referer 中记录完整 `downloadUrl`；删除令牌只在响应头（且不在 CORS 暴露列表），不进入 URL。主机验签与限流均为本地操作，不回调控制平面。
+- Flutter `AttachmentController.preview` 在重新获取附件元数据后，优先使用 `Attachment.downloadUrl` 中的 `download_token` 作为 `HostDataClient` 下载凭据，地址未携带令牌时回退会话令牌；下载地址缺失或形状不符时显示明确错误。`HostDataClient.downloadAttachment` 仍只发送 `Authorization: Bearer`（主机两种入口等价）。Flutter 尚未接入删除流程，也未读取 `X-Attachment-Delete-Token` 响应头。
 
 ## 验证证据
 
@@ -117,17 +118,17 @@
 - 单元测试覆盖：0 字节（已知/未知总数）；恰好 `chunkSize` 与 `chunkSize+1`；5 GB 超限创建/完成、5 GB 恰好可创建、597 块边界、索引 596 接收/597 拒绝、16 MiB 分块下未知总数接近 5 GB 的写入封印（均不实际写入 5 GB）；重复块幂等与冲突；乱序块；未知总数由最后一块推断且完成必须显式提供总数；摘要不匹配重试；断点续传与重开 store（含完成态/中止态/过期态持久化与损坏状态拒绝）；模拟磁盘写失败（临时文件/重命名/会话持久化/暂存文件/附件元数据/会话提交后回滚）；权限撤销覆盖全部操作且不产生状态变更；配额预留/超限/完成复核/释放/未知总数完成缩减；并发同会话、多会话、重复块与同索引冲突；过期惰性转换与扫描清理；Range 各类单段边界与非法/多段/越界；文件名路径穿越/保留名/控制字符；MIME 白名单与扩展名不匹配拒绝；全部白名单二进制/文本类型的正反签名样例、MP3/MP4 边界、块 0 立即拒绝且不改变会话、乱序先写块 1、短文件与 0 字节二进制拒绝、重启后完成时复查旧会话、自定义 `ContentValidator` 注入；hostdata 测试覆盖 PUT 返回 415 统一错误信封且不泄露内容、会话不前进、随后合法块可完成，以及 0 字节二进制完成拒绝。
 - 启动对账验证（新增部分）：`go test -count=1 -run 'TestReconcile' ./internal/filetransfer` 与 `go test -count=1 ./internal/filetransfer ./internal/host` 全部 `ok`（`reconcile_test.go` 覆盖残留上传目录与各类临时文件清理后会话仍可续传完成、终态会话清理、孤儿对象与已删除元数据残留对象清理、对象缺失时写墓碑并释放配额、未被已完成会话引用的孤儿附件删除并释放 `reconciled` 配额、分块缺失/大小不符与对象大小不一致仅报告且保留现场、一致存储空报告且忽略未知条目、取消上下文、二次对账幂等；`host/dataplane_test.go` 验证 `Run` 在监听前完成对账）。
 - 流式内存证明：16 MiB 文件（16×1 MiB 分块）上传+提交、打开下载与流式读取期间 `runtime.ReadMemStats` 的 `HeapAlloc` 增量约数 KB（测试阈值 6 MiB，远小于 16 MiB 文件）；同时断言引擎向源 `io.Reader` 请求的最大缓冲区不超过 32 KiB 固定拷贝缓冲区。
-- 下载令牌验证（新增部分）：
-  - `go test -count=1 -run 'TestNewDownloadTokenPolicy|TestDownloadToken' ./internal/hostdata` → `ok`；`go test -count=1 -run 'TestRunInstallsDefaultDownloadTokenPolicy' ./internal/host` → `ok`；全量 `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` → 全部包 `ok`。
-  - 覆盖面：策略构造拒绝空密钥与非 UUIDv7 `serverId`、nil 策略 fail closed；验签矩阵覆盖合法令牌（Bearer 大小写与首尾空白）、过期 `expired`、`iat` 30 秒偏移边界、`typ`/未知字段/尾随 JSON/篡改或填充签名/超大 payload/TTL 上限、跨 `serverId`、跨附件、对附件 DELETE 全部拒绝；HTTP 集成覆盖 `download_token` 查询参数与 `Authorization: Bearer` 两种入口、同时提供返回 400、重复/空/空白参数拒绝、无凭据 401、跨服务器/跨附件/删除 403、过期 401 `expired`、错误密钥 401，以及下载限流用户维度取自令牌 `userId` 且不同用户互不影响；主机 `host.Run` 未注入 `AttachmentPolicy` 时用 Worker 编码的上传令牌与下载令牌完成端到端创建→PUT→完成→Range 206→Bearer 200→401/过期/错误密钥→DELETE 403 且附件仍可下载。
-  - Worker：`node --test`（`control-plane/worker`）→ 183/183 通过（`uploads.test.js` 新增令牌结构/签名/用户绑定/缺少密钥 503 用例）；`node --test docs/contracts` → 8/8 通过；Flutter：`flutter analyze` 无问题，`flutter test` → 162 项全部通过（新增 `extractDownloadToken` 与预览优先使用 `download_token` 用例）。
-  - 未验证：真实 Worker→主机跨进程联调与真实网络下载未做；令牌无逐令牌撤销（仅短 TTL 与密钥轮换）；未运行 `go test -race`（本机无 gcc）。
+- 下载/删除令牌验证（新增部分）：
+  - `go test -count=1 -run 'TestNewDownloadTokenPolicy|TestDownloadToken|TestDeleteToken' ./internal/hostdata` → `ok`；`go test -count=1 -run 'TestRunInstallsDefaultDownloadTokenPolicy' ./internal/host` → `ok`；全量 `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` → 全部包 `ok`。
+  - 覆盖面：策略构造拒绝空密钥与非 UUIDv7 `serverId`、nil 策略 fail closed；验签矩阵覆盖合法下载令牌（Bearer 大小写与首尾空白）、过期 `expired`、`iat` 30 秒偏移边界、`typ`/未知字段/尾随 JSON/篡改或填充签名/超大 payload/TTL 上限、跨 `serverId`、跨附件、用下载令牌 DELETE 全部拒绝；HTTP 集成覆盖 `download_token` 查询参数与 `Authorization: Bearer` 两种入口、同时提供返回 400、重复/空/空白参数拒绝、无凭据 401、跨服务器/跨附件 403、过期 401 `expired`、错误密钥 401，以及下载限流用户维度取自令牌 `userId` 且不同用户互不影响；删除令牌集成覆盖 `X-Attachment-Delete-Token` 删除令牌经 Bearer 只授权一次 DELETE（204→后续 GET/重复 DELETE 404）、删除令牌不能下载（查询参数与 Bearer 均 403）、下载令牌 Bearer DELETE 403、`download_token` 查询参数用于 DELETE 返回 400、过期/跨服务器/跨附件/错误密钥删除令牌均拒绝且附件仍可下载；主机 `host.Run` 未注入 `AttachmentPolicy` 时用 Worker 编码的上传/下载/删除令牌完成端到端创建→PUT→完成→Range 206→Bearer 200→401/过期/错误密钥→下载令牌 DELETE 400/403→删除令牌 DELETE 204→GET 404→重复 DELETE 404。
+  - Worker：`node --test`（`control-plane/worker`）→ 184/184 通过（`uploads.test.js` 新增下载令牌结构/签名/用户绑定/缺少密钥 503 用例，以及删除令牌仅签发给上传者或 `owner`/`admin`、普通成员无响应头、软删除附件 404 且不泄露令牌、令牌不进 `downloadUrl` 等用例）；`node --test docs/contracts` → 8/8 通过；Flutter 未改动（本次未重跑，上次验证为 `flutter analyze` 无问题、`flutter test` 162 项通过）。
+  - 未验证：真实 Worker→主机跨进程联调与真实网络下载/删除未做；令牌无逐令牌撤销（仅短 TTL 与密钥轮换）；未运行 `go test -race`（本机无 gcc）。
 
 ## 已知限制与未完成项
 
-- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；带宽整形见 §8，按维度请求级限流、`X-RateLimit-*` 响应头与 429 `rate_limited` + `Retry-After` 见 §9，启动存储对账见 §10，下载授权令牌见 §11。
-- **DELETE 授权仍待接入**：下载令牌只授权 GET/Range 下载；`DELETE /v1/host/attachments/{attachmentId}` 目前仍依赖注入的 `AttachmentPolicy`（上传者/管理员校验），未注入时 fail closed 403，Worker 尚未提供可供主机本地验签的删除凭据。
-- **下载令牌为 URL bearer 凭据**：300 秒 TTL，无逐令牌撤销列表；成员/封禁变更最多在 TTL 内继续有效，密钥轮换同时废止所有上传与下载令牌；部署侧需避免日志/Referer 泄露完整 `downloadUrl`。
+- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；带宽整形见 §8，按维度请求级限流、`X-RateLimit-*` 响应头与 429 `rate_limited` + `Retry-After` 见 §9，启动存储对账见 §10，下载/删除授权令牌见 §11。
+- **删除令牌仅覆盖内置策略路径**：Worker 仅在元数据读取响应头向附件上传者或服务器 `owner`/`admin` 签发 300 秒删除令牌，主机只接受 Bearer 删除令牌；Flutter 尚未接入删除流程与 `X-Attachment-Delete-Token` 响应头。角色降级/成员移除后已签发删除令牌最多在 TTL 内仍有效。
+- **令牌为 bearer 凭据**：300 秒 TTL，无逐令牌撤销列表；成员/封禁变更最多在 TTL 内继续有效，密钥轮换同时废止所有上传、下载与删除令牌；下载令牌位于 URL 查询参数，部署侧需避免日志/Referer 泄露完整 `downloadUrl`。
 - **未实测真实 5 GB 传输**：上限、块数、写入封印与完成阶段均以边界逻辑与拒绝路径验证，未在真实磁盘/网络写入 5 GB；真实带宽与并发最优分块大小仍待验证（E-02 契约中标注为工程参数待验证）。
 - **未实现**多段 Range、S3 兼容后端、运行期周期性孤儿对账（仅启动时对账；不一致条目仅报告不自动修复）、跨重启/跨实例共享的请求限流计数。
 - 请求级限流与带宽整形均为进程内实现，未在真实网络环境做压力/吞吐验收。

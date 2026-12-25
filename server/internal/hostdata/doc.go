@@ -28,19 +28,23 @@
 // Known gaps / deployment requirements:
 //
 //   - Attachment authorization uses Config.AttachmentPolicy. The built-in
-//     DownloadTokenPolicy verifies the Worker-issued HMAC-SHA256
-//     "download_token" (embedded in Attachment.downloadUrl by
-//     control-plane/worker/src/routes/uploads.js) locally against the shared
-//     upload-token secret and authorizes a single GET download bound to the
-//     attachment, server, channel, uploader and requesting user. Host.Run
-//     installs it by default when no custom policy is supplied. The token
-//     arrives either as the download_token query parameter or as
-//     Authorization: Bearer <token>; supplying both is rejected with 400
-//     bad_request. Expired tokens return 401 expired, wrong-secret tokens 401
-//     unauthorized, and foreign-server/attachment or DELETE requests 403
-//     forbidden. Download tokens never authorize DELETE: deletion still needs
-//     an injected policy (uploader/admin session lookup) and otherwise fails
-//     closed with 403 forbidden. A nil policy also fails closed with 403.
+//     DownloadTokenPolicy verifies Worker-issued HMAC-SHA256 attachment tokens
+//     locally against the shared upload-token secret. Download tokens
+//     (`zfvoice-download-v1`, embedded in Attachment.downloadUrl as
+//     `download_token` by control-plane/worker/src/routes/uploads.js)
+//     authorize a single GET download bound to the attachment, server, channel,
+//     uploader and requesting user; delete tokens (`zfvoice-delete-v1`,
+//     returned only to the uploader or a server owner/admin in the
+//     `X-Attachment-Delete-Token` header of the metadata read) authorize only
+//     DELETE of the bound attachment. Host.Run installs the built-in policy by
+//     default when no custom policy is supplied. Download tokens arrive either
+//     as the download_token query parameter or as Authorization: Bearer
+//     <token>; supplying both is rejected with 400 bad_request, and the query
+//     parameter is rejected on non-download operations. Delete tokens must be
+//     sent as Authorization: Bearer. Expired tokens return 401 expired,
+//     wrong-secret tokens 401 unauthorized, and foreign-server/attachment or
+//     wrong-token-type requests (including a download token on DELETE) 403
+//     forbidden. A nil policy also fails closed with 403.
 //   - Create/complete idempotency is an in-memory, bounded, TTL cache. It is
 //     lost on restart; after a restart a retried Idempotency-Key creates a new
 //     upload session (the engine itself still makes Complete idempotent for

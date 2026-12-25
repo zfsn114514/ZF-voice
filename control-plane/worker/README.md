@@ -37,7 +37,7 @@ src/
     channels.js         频道/加入/成员/白名单（9 端点）
     livekit.js          频道 LiveKit Token（1 端点）
     messages.js         聊天消息（3 端点）
-    uploads.js          上传授权/附件元数据（2 端点；附件元数据签发主机可验签的 download_token；不含 `/v1/host/*`）
+    uploads.js          上传授权/附件元数据（2 端点；附件元数据签发主机可验签的 download_token 与 X-Attachment-Delete-Token；不含 `/v1/host/*`）
     livestreams.js      直播目录/申请/审批/心跳/结束/viewer-token/举报（9 端点）
 test/
   helpers/memory-d1.js  真实执行 control-plane/migrations/*.sql 的内存 D1 适配器
@@ -69,7 +69,7 @@ node --test
 npm test
 ```
 
-需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。当前全量 183 项通过。
+需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。当前全量 184 项通过。
 
 ## 编写业务域路由的约定
 
@@ -89,7 +89,7 @@ npm test
 | 名称 | 用途 |
 |---|---|
 | `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit HS256 短期 Token 签名；缺失时相关端点返回 503 |
-| `UPLOAD_TOKEN_SECRET` | 上传授权与下载令牌共用的 HMAC-SHA256 签名密钥（与 Go 主机数据面共享）；缺失时 `upload-authorization` 与 `GET /v1/attachments/{attachmentId}` 均返回 503（fail closed） |
+| `UPLOAD_TOKEN_SECRET` | 上传授权与附件下载/删除令牌共用的 HMAC-SHA256 签名密钥（与 Go 主机数据面共享）；缺失时 `upload-authorization` 与 `GET /v1/attachments/{attachmentId}` 均返回 503（fail closed） |
 | `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET` | Google OAuth |
 | `OAUTH_GITHUB_CLIENT_ID` / `OAUTH_GITHUB_CLIENT_SECRET` | GitHub OAuth |
 | `OAUTH_STEAM_API_KEY` | Steam Web API |
@@ -103,6 +103,8 @@ npm test
 ### 附件下载令牌
 
 `GET /v1/attachments/{attachmentId}` 在每次读取元数据时重新校验调用者会话、服务器成员与频道访问（含私有频道），通过后在 `downloadUrl` 追加 `download_token` 查询参数：`base64url(JSON) + "." + base64url(HMAC-SHA256(UPLOAD_TOKEN_SECRET, payloadPart))`，`typ = zfvoice-download-v1`，字段 `attachmentId/serverId/channelId/uploaderId/userId/iat/exp/jti`，TTL 300 秒；`uploaderId` 是附件上传者，`userId` 是本次请求者。Go 主机数据面用同一密钥本地验签（无需回调 Worker），绑定附件与主机服务器，仅授权一次 GET 下载，不授权 DELETE。成员/封禁/可见性变更在下一次元数据请求时生效（已签发令牌最多再存活 300 秒）；撤销依赖短 TTL 与重新签发，密钥轮换会使所有未过期令牌同时失效。令牌位于 URL 查询参数，模组/部署侧应避免在访问日志或第三方 Referer 中记录完整 `downloadUrl`。
+
+同一响应在调用者就是附件上传者、或服务器 `owner`/`admin` 时，还会在响应头 `X-Attachment-Delete-Token` 返回结构相同、`typ = zfvoice-delete-v1` 的删除令牌（独立 `jti`，TTL 300 秒，绑定同一 `attachmentId/serverId/channelId/uploaderId/userId`）；普通成员只得到下载令牌。删除令牌不会写入 `downloadUrl`，避免可分享的下载链接携带删除权限；主机只接受 `Authorization: Bearer <delete token>` 用于 `DELETE /v1/host/attachments/{attachmentId}`，且仅授权删除该令牌绑定的附件，不授权下载。
 
 ## 未验证 / 未实现
 

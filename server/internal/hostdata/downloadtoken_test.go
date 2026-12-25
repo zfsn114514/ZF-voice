@@ -340,6 +340,18 @@ func (e *testEnv) attachmentDownloadToken(attachmentID, userID string, mutate fu
 	return signDownloadClaims(e.t, e.secret, claims)
 }
 
+// attachmentDeleteToken mirrors the Worker-issued X-Attachment-Delete-Token:
+// same claim shape as the download token, typ "zfvoice-delete-v1".
+func (e *testEnv) attachmentDeleteToken(attachmentID, userID string, mutate func(*DownloadTokenClaims)) string {
+	e.t.Helper()
+	return e.attachmentDownloadToken(attachmentID, userID, func(c *DownloadTokenClaims) {
+		c.Typ = deleteTokenType
+		if mutate != nil {
+			mutate(c)
+		}
+	})
+}
+
 func TestDownloadTokenAuthorizesQueryParameterAndBearerDownloads(t *testing.T) {
 	env, _ := newDownloadTokenTestEnv(t)
 	uploadToken := env.token(nil)
@@ -378,8 +390,17 @@ func TestDownloadTokenAuthorizesQueryParameterAndBearerDownloads(t *testing.T) {
 		t.Fatalf("download with bearer token status = %d; body=%s", rec.Code, rec.Body.String())
 	}
 
-	// DELETE is never authorized by a download token.
+	// A download token in the query parameter is never accepted for DELETE;
+	// the download_token query parameter is download-only and fails as 400.
 	req = httptest.NewRequest(http.MethodDelete, path+"?download_token="+downloadToken, nil)
+	rec = env.do(req)
+	assertAPIError(t, rec, http.StatusBadRequest, "bad_request")
+	assertStandardHeaders(t, rec)
+
+	// As a Bearer credential the download token is recognized but its type
+	// does not authorize DELETE, so the policy rejects it with 403 forbidden.
+	req = httptest.NewRequest(http.MethodDelete, path, nil)
+	req.Header.Set("Authorization", "Bearer "+downloadToken)
 	rec = env.do(req)
 	assertAPIError(t, rec, http.StatusForbidden, "forbidden")
 	assertStandardHeaders(t, rec)
@@ -421,6 +442,107 @@ func TestDownloadTokenAuthorizesQueryParameterAndBearerDownloads(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, path+"?download_token="+badSignature, nil)
 	rec = env.do(req)
 	assertAPIError(t, rec, http.StatusUnauthorized, "unauthorized")
+}
+
+func TestDeleteTokenAuthorizesOnlyDeleteOfBoundAttachment(t *testing.T) {
+	env, _ := newDownloadTokenTestEnv(t)
+	uploadToken := env.token(nil)
+	f := newTestFile(testChunkSize, testChunkSize)
+	complete := env.uploadTestFile(uploadToken, "note.txt", "text/plain", f)
+	path := "/v1/host/attachments/" + complete.AttachmentID
+	downloadToken := env.attachmentDownloadToken(complete.AttachmentID, testOtherUserID, nil)
+	deleteToken := env.attachmentDeleteToken(complete.AttachmentID, testUserID, nil)
+
+	// A delete token never authorizes downloads, through either credential
+	// channel.
+	req := httptest.NewRequest(http.MethodGet, path+"?download_token="+deleteToken, nil)
+	rec := env.do(req)
+	assertAPIError(t, rec, http.StatusForbidden, "forbidden")
+	assertStandardHeaders(t, rec)
+
+	req = httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Authorization", "Bearer "+deleteToken)
+	rec = env.do(req)
+	assertAPIError(t, rec, http.StatusForbidden, "forbidden")
+
+	// download_token query parameter is download-only, including delete tokens.
+	req = httptest.NewRequest(http.MethodDelete, path+"?download_token="+deleteToken, nil)
+	rec = env.do(req)
+	assertAPIError(t, rec, http.StatusBadRequest, "bad_request")
+
+	// Expired, foreign-server, wrong-attachment and wrong-secret delete tokens
+	// all fail closed and leave the attachment intact.
+	expired := env.attachmentDeleteToken(complete.AttachmentID, testUserID, func(c *DownloadTokenClaims) {
+		c.Iat = c.Iat - 400
+		c.Exp = c.Iat + 300
+	})
+	foreign := env.attachmentDeleteToken(complete.AttachmentID, testUserID, func(c *DownloadTokenClaims) {
+		c.ServerID = testOtherServerID
+	})
+	wrongAttachment := env.attachmentDeleteToken(newTestUUID(t), testUserID, nil)
+	wrongSecret := signDownloadClaims(t, "another-secret", DownloadTokenClaims{
+		Typ:          deleteTokenType,
+		AttachmentID: complete.AttachmentID,
+		ServerID:     env.serverID,
+		ChannelID:    testChannelID,
+		UploaderID:   testUserID,
+		UserID:       testUserID,
+		Iat:          env.clock.Now().UTC().Unix(),
+		Exp:          env.clock.Now().UTC().Unix() + 300,
+		Jti:          newTestUUID(t),
+	})
+	for name, tc := range map[string]struct {
+		token     string
+		wantCode  int
+		wantError string
+	}{
+		"expired":          {expired, http.StatusUnauthorized, "expired"},
+		"foreign server":   {foreign, http.StatusForbidden, "forbidden"},
+		"wrong attachment": {wrongAttachment, http.StatusForbidden, "forbidden"},
+		"wrong secret":     {wrongSecret, http.StatusUnauthorized, "unauthorized"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodDelete, path, nil)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			rec := env.do(req)
+			assertAPIError(t, rec, tc.wantCode, tc.wantError)
+			assertStandardHeaders(t, rec)
+		})
+	}
+	req = httptest.NewRequest(http.MethodGet, path+"?download_token="+downloadToken, nil)
+	if rec = env.do(req); rec.Code != http.StatusOK {
+		t.Fatalf("attachment missing after rejected deletes: status=%d", rec.Code)
+	}
+
+	// Missing credentials for DELETE remain unauthorized.
+	rec = env.do(env.jsonRequest(http.MethodDelete, path, "", "", nil))
+	assertAPIError(t, rec, http.StatusUnauthorized, "unauthorized")
+
+	// A valid delete token authorizes exactly one DELETE.
+	req = httptest.NewRequest(http.MethodDelete, path, nil)
+	req.Header.Set("Authorization", "Bearer "+deleteToken)
+	rec = env.do(req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete with delete token status = %d; body=%s", rec.Code, rec.Body.String())
+	}
+	assertStandardHeaders(t, rec)
+
+	// The attachment is gone for downloads and repeated deletes.
+	req = httptest.NewRequest(http.MethodGet, path+"?download_token="+downloadToken, nil)
+	rec = env.do(req)
+	assertAPIError(t, rec, http.StatusNotFound, "not_found")
+	req = httptest.NewRequest(http.MethodDelete, path, nil)
+	req.Header.Set("Authorization", "Bearer "+deleteToken)
+	rec = env.do(req)
+	assertAPIError(t, rec, http.StatusNotFound, "not_found")
+
+	// A fresh delete token for an already-deleted attachment also fails as 404
+	// (the engine checks the tombstone before authorizing).
+	freshDeleteToken := env.attachmentDeleteToken(complete.AttachmentID, testUserID, nil)
+	req = httptest.NewRequest(http.MethodDelete, path, nil)
+	req.Header.Set("Authorization", "Bearer "+freshDeleteToken)
+	rec = env.do(req)
+	assertAPIError(t, rec, http.StatusNotFound, "not_found")
 }
 
 func TestDownloadTokenCredentialConflictsAndMalformedQuery(t *testing.T) {
