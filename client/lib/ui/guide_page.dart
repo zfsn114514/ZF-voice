@@ -47,12 +47,12 @@ class GuidePage extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 24),
-                  const PlaceholderBadge(),
+                  const PlaceholderBadge(label: '未配置控制平面'),
                   const SizedBox(height: 12),
                   Text(
-                    '尚未配置控制平面基址，账户、服务器、频道、聊天、附件、'
-                    '直播、语音与屏幕共享等业务界面均未实现，'
-                    '本机管理 IPC 连接也未接入。',
+                    '尚未配置控制平面基址，登录、服务器、频道、聊天、附件、'
+                    '直播、语音与屏幕共享等业务界面暂不可用；'
+                    '配置基址并重启后即可进入。',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: colors.onSurfaceVariant,
                           height: 1.6,

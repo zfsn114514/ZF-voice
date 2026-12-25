@@ -11,8 +11,8 @@ void main() {
 
     expect(find.text('ZFVoice'), findsOneWidget);
     expect(find.text('跨平台语音与社区客户端'), findsOneWidget);
-    expect(find.text('占位 · 未实现'), findsOneWidget);
-    expect(find.textContaining('均未实现'), findsOneWidget);
+    expect(find.text('未配置控制平面'), findsOneWidget);
+    expect(find.textContaining('业务界面暂不可用'), findsOneWidget);
   });
 
   testWidgets('unknown routes render an explicit placeholder page',

@@ -154,6 +154,34 @@ void main() {
     expect(store.current, isNull);
   });
 
+  testWidgets('帮助入口只在点击后打开帮助页', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    expect(find.byKey(const Key('help-page')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('help-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('help-page')), findsOneWidget);
+    expect(find.text('ZFVoice 使用帮助'), findsOneWidget);
+    expect(find.text('账户与资料'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('屏幕共享'),
+      240,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('屏幕共享'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('help-page')), findsNothing);
+  });
+
   testWidgets('宽屏使用侧栏导航', (WidgetTester tester) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1.0;
@@ -186,8 +214,8 @@ void main() {
     await tester.pumpWidget(const ZFVoiceApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('占位 · 未实现'), findsOneWidget);
-    expect(find.textContaining('均未实现'), findsOneWidget);
+    expect(find.text('未配置控制平面'), findsOneWidget);
+    expect(find.textContaining('业务界面暂不可用'), findsOneWidget);
     expect(find.textContaining('ZFVOICE_API_BASE_URL'), findsOneWidget);
   });
 }

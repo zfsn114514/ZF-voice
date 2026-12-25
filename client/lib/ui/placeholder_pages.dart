@@ -108,7 +108,9 @@ class PlaceholderPage extends StatelessWidget {
 }
 
 class PlaceholderBadge extends StatelessWidget {
-  const PlaceholderBadge({super.key});
+  const PlaceholderBadge({super.key, this.label = '占位 · 未实现'});
+
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +122,7 @@ class PlaceholderBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
-        '占位 · 未实现',
+        label,
         style: Theme.of(context).textTheme.labelLarge?.copyWith(
               color: colors.onTertiaryContainer,
             ),

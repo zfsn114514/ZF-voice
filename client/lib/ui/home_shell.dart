@@ -9,6 +9,7 @@ import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/livestreams_controller.dart';
 import 'package:zfvoice_client/state/profile_controller.dart';
 import 'package:zfvoice_client/state/servers_controller.dart';
+import 'package:zfvoice_client/ui/help_page.dart';
 import 'package:zfvoice_client/ui/livestreams_page.dart';
 import 'package:zfvoice_client/ui/profile_page.dart';
 import 'package:zfvoice_client/ui/servers_page.dart';
@@ -63,6 +64,16 @@ class _HomeShellState extends State<HomeShell> {
           appBar: AppBar(
             title: const Text('ZFVoice'),
             actions: <Widget>[
+              IconButton(
+                key: const Key('help-button'),
+                tooltip: '帮助',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) => const HelpPage(),
+                  ),
+                ),
+                icon: const Icon(Icons.help_outline),
+              ),
               TextButton.icon(
                 key: const Key('logout-button'),
                 onPressed: () => unawaited(widget.session.logout()),
