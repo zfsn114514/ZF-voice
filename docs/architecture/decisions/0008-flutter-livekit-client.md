@@ -1,0 +1,41 @@
+# ADR-0008：Flutter 客户端实时语音集成与 LiveKit SDK 版本锁定
+
+- 状态：已接受（客户端连接层已实现并通过本地测试；真实主机/真机联调未完成）
+- 关联任务：D-01（LiveKit 客户端连接）、D-02（音频设备与处理，部分）、D-03（房间状态与实时事件，部分）
+- 前置决策：[ADR-0002](0002-host-livekit-status-api.md)（LiveKit 状态）、[ADR-0003](0003-api-contract.md)（跨平台契约）、[ADR-0006](0006-host-file-transfer.md)（数据面 Token 语义）
+- 权威文档：[ARCHITECTURE.md](../../ARCHITECTURE.md)、[AGENT_TASKS.md](../../AGENT_TASKS.md)、`docs/contracts/paths/livekit.yaml`
+
+## 背景
+
+客户端必须具备真实语音能力，不能用占位控件伪装。技术选型已确定统一使用 LiveKit SFU，因此 Flutter 端必须引入官方 `livekit_client`（其原生 WebRTC 由 `flutter_webrtc` 提供）。约束在于工具链被 CI 固定为 Flutter 3.24.5 / Dart 3.5.4：
+
+- `livekit_client` 2.4.0 起要求 `Dart >= 3.6.0`；2.6.0 起要求 `Flutter >= 3.27`；2.12.0 起要求 `Dart >= 3.10` / `Flutter >= 3.38`。
+- 2.4.0 起依赖 `collection ^1.19.1`，与 Flutter 3.24 固定的 `collection 1.18.0` 冲突，无法解析。
+
+同时需要保证：Token 只由控制平面签发；ICE 仅 STUN、不使用 TURN；连接失败必须可区分鉴权、TLS、信令与媒体问题；测试不得依赖原生 WebRTC。
+
+## 决策
+
+1. **锁定 `livekit_client 2.3.3`**：这是仍兼容 Dart 3.5.4 / Flutter 3.24.5 且满足 `collection >= 1.16.0` 的最后一个稳定版本线。升级 SDK 必须以升级 Flutter/Dart 工具链或调整 CI 固定版本为前提，单独升级依赖不可行。
+2. **锁定 `flutter_webrtc 0.12.5+hotfix.2`**：`livekit_client` 只约束 `^0.12.5`，pub 会解析到 0.12.12，而 0.12.6 起使用 Flutter 3.27+ 的 `TextureRegistry.SurfaceProducer`，在 Flutter 3.24.5 上 `javac` 直接报“找不到符号”。固定该版本作为直接依赖仅用于约束传递版本，业务代码不调用 WebRTC API。
+3. **网关抽象隔离 SDK**：`VoiceRoomGateway` 只暴露 `connect / disconnect / setMicrophoneEnabled / dispose` 与七类事件；`LiveKitVoiceGateway` 负责 SDK 事件归约与错误映射。控制器、UI 与测试只依赖抽象，`flutter test` 不加载原生插件。
+4. **凭据顺序服务端权威**：加入先调 `POST /v1/channels/{id}/join`（密码/白名单/封禁/容量），再调 `POST /v1/channels/{id}/livekit-token`；`canPublish`/`canSubscribe` 与 `roomName` 以 Token 响应为准，客户端不自报角色或能力，不在日志中输出 Token。
+5. **ICE 由服主 SFU 下发**：客户端不覆盖 `RTCConfiguration`，LiveKit 会在 JoinResponse 中返回服务端配置的 STUN 列表；v1 不使用 TURN，语音代码不直接调用 WebRTC API（`flutter_webrtc` 仅作为版本约束的传递依赖）。
+6. **失败分类与脱敏**：`authorization / token / discovery / tls / signaling / media / timeout / internal` 八类；展示文案统一 `redactSensitive` 并截断 160 字符。401/`expired` 触发本地会话清除。
+7. **房间状态归约规则**：重复加入事件按 identity 去重；未见过 identity 的更新直接忽略（防止幽灵成员）；重连成功后以服务端快照覆盖本地列表；主动离开不判定为失败；麦克风默认关闭。
+8. **平台能力诚实呈现**：面板明确显示“仅 STUN + TCP 回退（不使用 TURN），部分受限网络可能无法连通”；不承诺全网络可用。
+
+## 后果与边界
+
+- 2.3.3 早于当前 LiveKit 服务端多个版本，可能缺少新协议特性；在工具链升级前接受该限制，真实联调时必须验证与 LiveKit v1.14.1 的兼容性。
+- Android 构建必须使用 **JDK 17**：AGP 8.1.0 在 JDK 21 下对 `android-34/core-for-system-modules.jar` 执行 `jlink` 会报 `ModuleTarget is malformed`，JDK 25 与 Gradle 8.3 也不兼容。
+- 本机 Gradle(JVM) 访问 Maven Central 出现 TLS 握手中断时，仅通过临时本地镜像完成构建验证，仓库内构建配置不变；该镜像脚本已在验证后删除。
+- Windows 构建仍受 Visual Studio C++ 工具链缺失阻塞，不能据此宣称 Windows 语音可用。
+- 设备枚举/切换、PTT、降噪/AGC/VAD、成员独立音量、音频焦点与蓝牙行为仍属 D-02 未完成部分；Token 到期后的换票重连策略未实现。
+
+## 验证
+
+- `flutter analyze`：No issues found（Flutter 3.24.5 / Dart 3.5.4）。
+- `flutter test`：192 项全部通过，其中语音失败分类 7 项、控制器 11 项、面板 3 项。
+- `flutter build apk --debug`：JDK 17 + AGP 8.1.0 + Gradle 8.3 构建成功，产物约 113 MB（含 WebRTC 原生库）；未在真机安装运行。
+- 真实 LiveKit 主机、真实 Token、断网重连与 NAT/CGNAT 环境尚未验证。

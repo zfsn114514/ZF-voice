@@ -1,8 +1,9 @@
 /// 应用主题、路由与根界面。
 ///
 /// 状态：账户、服务器、频道、聊天、附件、直播与资料界面已接入
-/// `features/control_plane/` 的真实 API 客户端；语音、屏幕共享、
-/// LiveKit 媒体与本机管理 IPC 仍为未实现占位。
+/// `features/control_plane/` 的真实 API 客户端；语音房间已通过
+/// `features/voice/` 接入 LiveKit（连接、成员状态、麦克风开关与重连），
+/// 设备选择/PTT/屏幕共享与本机管理 IPC 仍未实现。
 library;
 
 import 'package:flutter/material.dart';

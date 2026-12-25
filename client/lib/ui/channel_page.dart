@@ -6,12 +6,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/features/voice/livekit_voice_gateway.dart';
+import 'package:zfvoice_client/features/voice/voice_gateway.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/attachment_controller.dart';
 import 'package:zfvoice_client/state/channels_controller.dart';
 import 'package:zfvoice_client/state/chat_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
+import 'package:zfvoice_client/state/voice_room_controller.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
+import 'package:zfvoice_client/ui/widgets/voice_room_panel.dart';
 
 class ChannelPage extends StatefulWidget {
   const ChannelPage({
@@ -19,11 +23,15 @@ class ChannelPage extends StatefulWidget {
     required this.session,
     required this.serverId,
     required this.channel,
+    this.voiceGateway,
   });
 
   final AppSessionController session;
   final String serverId;
   final Channel channel;
+
+  /// 语音网关工厂；测试注入内存替身，生产使用 LiveKit 适配器。
+  final VoiceRoomGateway Function()? voiceGateway;
 
   @override
   State<ChannelPage> createState() => _ChannelPageState();
@@ -35,6 +43,10 @@ class _ChannelPageState extends State<ChannelPage> {
   late final ChannelsController _channels = ChannelsController(widget.session);
   late final AttachmentController _attachments =
       AttachmentController(widget.session);
+  late final VoiceRoomController _voice = VoiceRoomController(
+    session: widget.session,
+    gateway: (widget.voiceGateway ?? LiveKitVoiceGateway.new)(),
+  );
 
   final TextEditingController _messageInput = TextEditingController();
   final TextEditingController _joinPassword = TextEditingController();
@@ -52,6 +64,7 @@ class _ChannelPageState extends State<ChannelPage> {
     _chat.dispose();
     _channels.dispose();
     _attachments.dispose();
+    _voice.dispose();
     _messageInput.dispose();
     _joinPassword.dispose();
     _filePath.dispose();
@@ -193,7 +206,8 @@ class _ChannelPageState extends State<ChannelPage> {
         ],
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge(<Listenable>[_chat, _channels, _attachments]),
+        listenable:
+            Listenable.merge(<Listenable>[_chat, _channels, _attachments, _voice]),
         builder: (BuildContext context, _) {
           return Column(
             children: <Widget>[
@@ -245,6 +259,13 @@ class _ChannelPageState extends State<ChannelPage> {
                   ),
                 ),
               const Divider(height: 16),
+              VoiceRoomPanel(
+                voice: _voice,
+                onJoin: () => unawaited(_voice.join(
+                  channelId: widget.channel.channelId,
+                  password: _joinPassword.text,
+                )),
+              ),
               Expanded(
                 child: AsyncSection(
                   status: _chat.status,

@@ -1,0 +1,455 @@
+/// 语音房间控制器：加入许可 → 短期 Token → LiveKit 连接 → 房间状态归约。
+///
+/// 状态机（D-01/D-03）：
+/// `idle → requestingToken → connecting → connected ⇄ reconnecting`
+/// 任一步失败进入 `failed`，保留失败分类与可展示文案，支持重试；
+/// 用户主动 [leave] 回到 `idle`，不会误报为连接失败。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'package:zfvoice_client/core/errors.dart';
+import 'package:zfvoice_client/core/result.dart';
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/features/voice/voice_failure_mapping.dart';
+import 'package:zfvoice_client/features/voice/voice_gateway.dart';
+import 'package:zfvoice_client/features/voice/voice_models.dart';
+import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/state/view_status.dart';
+
+class VoiceRoomController extends ChangeNotifier {
+  VoiceRoomController({
+    required AppSessionController session,
+    required VoiceRoomGateway gateway,
+    Duration connectTimeout = const Duration(seconds: 25),
+  })  : _session = session,
+        _gateway = gateway,
+        _connectTimeout = connectTimeout {
+    _subscription = _gateway.events.listen(_onGatewayEvent);
+  }
+
+  final AppSessionController _session;
+  final VoiceRoomGateway _gateway;
+  final Duration _connectTimeout;
+
+  StreamSubscription<VoiceGatewayEvent>? _subscription;
+
+  VoiceConnectionPhase _phase = VoiceConnectionPhase.idle;
+
+  /// 当前连接阶段。
+  VoiceConnectionPhase get phase => _phase;
+
+  VoiceFailureKind? _failureKind;
+
+  /// 最近一次失败的分类（`failed` 阶段有效）。
+  VoiceFailureKind? get failureKind => _failureKind;
+
+  String? _errorText;
+
+  /// 可展示的失败文案（已脱敏，可能包含下一步建议）。
+  String? get errorText => _errorText;
+
+  List<VoiceParticipant> _participants = <VoiceParticipant>[];
+
+  /// 房间内参与者（本地成员在前，正在说话者优先）。
+  List<VoiceParticipant> get participants =>
+      List<VoiceParticipant>.unmodifiable(_participants);
+
+  String? _localIdentity;
+
+  /// 本地参与者在房间内的 identity。
+  String? get localIdentity => _localIdentity;
+
+  String? _roomName;
+
+  /// LiveKit 房间名（来自控制平面响应）。
+  String? get roomName => _roomName;
+
+  bool _canPublish = false;
+  bool _canSubscribe = false;
+
+  /// Token 是否允许发布麦克风（服务端派生，客户端不可自报）。
+  bool get canPublish => _canPublish;
+
+  /// Token 是否允许订阅音频。
+  bool get canSubscribe => _canSubscribe;
+
+  bool _micEnabled = false;
+  bool _micBusy = false;
+
+  /// 本地麦克风是否处于开启状态。
+  bool get micEnabled => _micEnabled;
+
+  /// 麦克风切换请求进行中。
+  bool get micBusy => _micBusy;
+
+  bool _joining = false;
+
+  /// 加入流程（两次 HTTP + 一次媒体连接）进行中。
+  bool get isJoining => _joining;
+
+  bool _leaving = false;
+  bool _disposed = false;
+
+  String? _activeChannelId;
+  String? _activePassword;
+
+  /// 最近一次加入的频道（供 [retry] 使用）。
+  String? get activeChannelId => _activeChannelId;
+
+  /// 加入语音频道并建立媒体连接；成功返回 true。
+  ///
+  /// 服务端会在加入许可与 Token 两步分别校验密码、白名单、封禁与容量。
+  Future<bool> join({required String channelId, String? password}) async {
+    if (_disposed || _joining || _phase.isInRoom || _phase.isBusy) {
+      return false;
+    }
+    _joining = true;
+    _activeChannelId = channelId;
+    _activePassword = password;
+    _failureKind = null;
+    _errorText = null;
+    _phase = VoiceConnectionPhase.requestingToken;
+    _notify();
+
+    final Result<ChannelJoinResult> joinResult =
+        await _session.client.channels.join(
+      channelId,
+      request: JoinChannelRequest(
+        channelPassword: password == null || password.isEmpty ? null : password,
+      ),
+    );
+    ChannelJoinResult? joinedValue;
+    AppError? joinError;
+    joinResult.when(
+      success: (ChannelJoinResult value) => joinedValue = value,
+      failure: (AppError error) => joinError = error,
+    );
+    final ChannelJoinResult? joined = joinedValue;
+    if (joined == null) {
+      _joining = false;
+      _applyApiFailure(
+        joinError ??
+            const ApiFailure(
+              code: ContractErrorCodes.internalError,
+              message: '加入频道失败',
+            ),
+      );
+      return false;
+    }
+    _roomName = joined.roomName;
+    _canPublish = joined.canPublish;
+    _canSubscribe = joined.canSubscribe;
+
+    final Result<LiveKitTokenResult> tokenResult =
+        await _session.client.liveKit.issueToken(channelId);
+    LiveKitTokenResult? tokenValue;
+    AppError? tokenError;
+    tokenResult.when(
+      success: (LiveKitTokenResult value) => tokenValue = value,
+      failure: (AppError error) => tokenError = error,
+    );
+    final LiveKitTokenResult? token = tokenValue;
+    if (token == null) {
+      _joining = false;
+      _applyApiFailure(
+        tokenError ??
+            const ApiFailure(
+              code: ContractErrorCodes.internalError,
+              message: '获取语音凭据失败',
+            ),
+      );
+      return false;
+    }
+    _canPublish = token.canPublish;
+    _canSubscribe = token.canSubscribe;
+    _roomName = token.roomName;
+
+    _phase = VoiceConnectionPhase.connecting;
+    _notify();
+
+    try {
+      await _gateway
+          .connect(VoiceGatewayConnectRequest(
+            url: token.url,
+            token: token.token,
+            roomName: token.roomName,
+            iceServers: token.iceServers,
+          ))
+          .timeout(_connectTimeout);
+      if (_disposed) {
+        return false;
+      }
+      _phase = VoiceConnectionPhase.connected;
+      _errorText = null;
+      _failureKind = null;
+      return true;
+    } on TimeoutException {
+      await _safeDisconnect();
+      _fail(VoiceFailureKind.timeout, describeVoiceFailure(
+        TimeoutException('连接语音服务器超时'),
+        kind: VoiceFailureKind.timeout,
+      ));
+      return false;
+    } on VoiceGatewayFailure catch (failure) {
+      await _safeDisconnect();
+      _fail(failure.kind, describeVoiceFailure(failure, kind: failure.kind));
+      return false;
+    } catch (error) {
+      await _safeDisconnect();
+      _fail(classifyConnectFailure(error), describeVoiceFailure(error));
+      return false;
+    } finally {
+      _joining = false;
+      _notify();
+    }
+  }
+
+  /// 主动离开房间并释放媒体资源。
+  Future<void> leave() async {
+    if (_phase == VoiceConnectionPhase.idle) {
+      return;
+    }
+    _leaving = true;
+    try {
+      await _gateway.disconnect();
+    } catch (_) {
+      // 断开失败不影响本地状态复位。
+    } finally {
+      _leaving = false;
+      _phase = VoiceConnectionPhase.idle;
+      _failureKind = null;
+      _errorText = null;
+      _participants = <VoiceParticipant>[];
+      _localIdentity = null;
+      _roomName = null;
+      _micEnabled = false;
+      _canPublish = false;
+      _canSubscribe = false;
+      _notify();
+    }
+  }
+
+  /// 重新申请 Token 并连接（Token 过期或连接失败后使用）。
+  Future<bool> retry() async {
+    final String? channelId = _activeChannelId;
+    if (channelId == null) {
+      return false;
+    }
+    final String? password = _activePassword;
+    if (_phase.isInRoom) {
+      await leave();
+    } else {
+      await _safeDisconnect();
+      _resetRoomState();
+    }
+    return join(channelId: channelId, password: password);
+  }
+
+  /// 切换本地麦克风；成功返回 true。
+  Future<bool> toggleMicrophone() async {
+    if (_disposed || _micBusy) {
+      return false;
+    }
+    if (!_phase.isInRoom) {
+      return false;
+    }
+    final bool desired = !_micEnabled;
+    if (desired && !_canPublish) {
+      _errorText = '当前语音凭据不允许发布麦克风';
+      _notify();
+      return false;
+    }
+    _micBusy = true;
+    _notify();
+    try {
+      await _gateway.setMicrophoneEnabled(desired);
+      _micEnabled = desired;
+      _errorText = null;
+      _updateLocal(micEnabled: desired);
+      return true;
+    } on VoiceGatewayFailure catch (failure) {
+      _errorText = describeVoiceFailure(failure, kind: failure.kind);
+      return false;
+    } catch (error) {
+      _errorText = describeVoiceFailure(error);
+      return false;
+    } finally {
+      _micBusy = false;
+      _notify();
+    }
+  }
+
+  void _onGatewayEvent(VoiceGatewayEvent event) {
+    if (_disposed) {
+      return;
+    }
+    switch (event) {
+      case VoiceRoomConnectedEvent():
+        _localIdentity = event.localIdentity;
+        _participants = List<VoiceParticipant>.of(event.participants);
+        for (final VoiceParticipant participant in event.participants) {
+          if (participant.isLocal) {
+            _micEnabled = !participant.isMuted;
+          }
+        }
+        _phase = VoiceConnectionPhase.connected;
+        _failureKind = null;
+        _errorText = null;
+        _sortParticipants();
+      case VoiceParticipantJoinedEvent():
+        _upsert(event.participant);
+      case VoiceParticipantUpdatedEvent():
+        _updateKnown(event.participant);
+      case VoiceParticipantLeftEvent():
+        _participants.removeWhere(
+          (VoiceParticipant p) => p.identity == event.identity,
+        );
+      case VoiceActiveSpeakersChangedEvent():
+        _applySpeakers(event.identities);
+      case VoiceTransportPhaseChangedEvent():
+        if (event.phase == VoiceConnectionPhase.reconnecting &&
+            _phase == VoiceConnectionPhase.connected) {
+          _phase = VoiceConnectionPhase.reconnecting;
+        } else if (event.phase == VoiceConnectionPhase.connected &&
+            _phase == VoiceConnectionPhase.reconnecting) {
+          _phase = VoiceConnectionPhase.connected;
+        }
+      case VoiceTransportDisconnectedEvent():
+        if (_leaving) {
+          return;
+        }
+        _phase = VoiceConnectionPhase.failed;
+        _failureKind = VoiceFailureKind.signaling;
+        _errorText = '语音连接已断开'
+            '${event.reason == null ? '' : "（${event.reason}）"}\n'
+            '可以重试重新加入。';
+        _micEnabled = false;
+    }
+    _notify();
+  }
+
+  void _upsert(VoiceParticipant participant) {
+    final int index = _participants.indexWhere(
+      (VoiceParticipant p) => p.identity == participant.identity,
+    );
+    if (index < 0) {
+      _participants.add(participant);
+    } else {
+      _participants[index] = participant;
+    }
+    _sortParticipants();
+  }
+
+  void _updateKnown(VoiceParticipant participant) {
+    final int index = _participants.indexWhere(
+      (VoiceParticipant p) => p.identity == participant.identity,
+    );
+    if (index < 0) {
+      // 未见过该成员时忽略更新，避免把已离开的成员重新“复活”。
+      return;
+    }
+    _participants[index] = participant;
+    if (participant.isLocal) {
+      _micEnabled = !participant.isMuted;
+    }
+    _sortParticipants();
+  }
+
+  void _updateLocal({required bool micEnabled}) {
+    final int index = _participants.indexWhere(
+      (VoiceParticipant p) => p.isLocal,
+    );
+    if (index < 0) {
+      return;
+    }
+    _participants[index] = _participants[index].copyWith(isMuted: !micEnabled);
+    _sortParticipants();
+  }
+
+  void _applySpeakers(Set<String> identities) {
+    _participants = <VoiceParticipant>[
+      for (final VoiceParticipant participant in _participants)
+        participant.copyWith(
+          isSpeaking: identities.contains(participant.identity),
+        ),
+    ];
+    _sortParticipants();
+  }
+
+  void _sortParticipants() {
+    _participants.sort((VoiceParticipant a, VoiceParticipant b) {
+      if (a.isLocal != b.isLocal) {
+        return a.isLocal ? -1 : 1;
+      }
+      if (a.isSpeaking != b.isSpeaking) {
+        return a.isSpeaking ? -1 : 1;
+      }
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+  }
+
+  void _applyApiFailure(AppError error) {
+    _failureKind = switch (error.code) {
+      ContractErrorCodes.unauthorized ||
+      ContractErrorCodes.expired ||
+      ContractErrorCodes.forbidden =>
+        VoiceFailureKind.authorization,
+      _ => VoiceFailureKind.token,
+    };
+    _errorText = describeError(error);
+    _phase = VoiceConnectionPhase.failed;
+    if (isSessionExpired(error)) {
+      _session.reportUnauthorized();
+    }
+    _notify();
+  }
+
+  void _fail(VoiceFailureKind kind, String message) {
+    _failureKind = kind;
+    _errorText = message;
+    _phase = VoiceConnectionPhase.failed;
+    _notify();
+  }
+
+  Future<void> _safeDisconnect() async {
+    try {
+      await _gateway.disconnect();
+    } catch (_) {
+      // 清理阶段的异常不改变失败分类。
+    }
+    _participants = <VoiceParticipant>[];
+    _localIdentity = null;
+    _micEnabled = false;
+  }
+
+  void _resetRoomState() {
+    _phase = VoiceConnectionPhase.idle;
+    _failureKind = null;
+    _errorText = null;
+    _participants = <VoiceParticipant>[];
+    _localIdentity = null;
+    _roomName = null;
+    _micEnabled = false;
+    _canPublish = false;
+    _canSubscribe = false;
+  }
+
+  void _notify() {
+    if (_disposed) {
+      return;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+    unawaited(_gateway.dispose());
+    super.dispose();
+  }
+}

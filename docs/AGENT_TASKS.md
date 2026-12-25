@@ -149,19 +149,26 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 
 ### 阶段 D：LiveKit 实时媒体与音频
 
-- [ ] **D-01 LiveKit 客户端连接**
+- [~] **D-01 LiveKit 客户端连接**
   - 目标：Windows、Android、Web 使用统一房间标识和短期 Token 接入每个服主的 LiveKit SFU。
   - 要求：统一信令与 Token 权限语义；UDP 优先、ICE/STUN、可用时 TCP 回退；当前版本不使用 TURN。
   - 验收：三平台互通；连接失败能区分发现、鉴权、TLS、信令和媒体连通性问题；记录 NAT/CGNAT 限制。
+  - 已实现（Flutter 客户端连接层）：新增 `livekit_client 2.3.3`（仍兼容 Flutter 3.24/Dart 3.5 的最高版本；2.4.0 起依赖 `collection ^1.19.1` 与 Flutter 3.24 固定的 1.18.0 冲突）。`client/lib/features/voice/` 提供与 SDK 解耦的领域模型、`VoiceRoomGateway` 抽象与 `LiveKitVoiceGateway` 适配器：房间事件归约为连接/加入/离开/更新/说话人/阶段/断开七类事件，只映射音频轨道静音，重连后以服务端快照覆盖本地成员列表。`VoiceRoomController` 按“加入许可 → 短期 Token → 媒体连接”顺序执行，Token 与房间名均以控制平面响应为准，连接整体 25 秒超时。失败分类见 `voice_failure_mapping.dart`：`authorization`（401/403、NotAllowed）、`timeout`、`signaling`（InternalError/5xx）、`media`（`MediaConnectException`/`NegotiationError`/轨道发布失败）、`tls`（握手/证书文本）、`discovery`（DNS/套接字/地址非法）、`token`（控制平面加入或许可签发失败）与 `internal`；展示文案统一 `redactSensitive` 并截断 160 字符，不输出 Token。
+  - 已实现（验证）：`flutter analyze` 无问题；`flutter test` 192 项全部通过，其中新增语音相关 21 项（失败分类/脱敏 7、控制器 11、面板 3）；`flutter build apk --debug` 已用 JDK 17 真实构建成功（约 113 MB，含 WebRTC 原生库，详见 G-01）。原生 WebRTC 固定 `flutter_webrtc 0.12.5+hotfix.2`（直接依赖仅用于锁定传递版本：0.12.6 起使用 Flutter 3.27+ 的 `TextureRegistry.SurfaceProducer`，在 Flutter 3.24.5 上编译失败）。ICE 服务器由 LiveKit 服务端在 JoinResponse 下发（客户端不覆盖 `RTCConfiguration`，v1 仅 STUN），语音代码本身不直接调用 WebRTC API。
+  - 剩余：真实 LiveKit v1.14.1 主机端到端联调（真实 Token、UDP/TCP 回退、弱网/断网重连）；Windows 与 Android 真机互通；Token 到期后的重连换票策略；Web 客户端接入；真实 NAT/CGNAT 环境记录。当前无 TURN，受限网络可能无法建立媒体连接。
 
-- [ ] **D-02 音频设备与处理**
+- [~] **D-02 音频设备与处理**
   - 目标：迁移麦克风/扬声器选择、输入音量、降噪、回声消除、自动增益、VAD、PTT、发言指示、加入/离开提示音和成员独立音量。
   - 要求：逐平台核验真实音频能力；不允许只做 UI 假控件。
   - 验收：Windows、Android、Web 分别有设备切换、蓝牙/路由、后台行为和音频处理测试记录。
+  - 已实现（最小闭环）：语音面板提供麦克风开关（`LocalParticipant.setMicrophoneEnabled`），Token 不允许发布时禁用并提示；本地与远端静音状态、正在说话高亮、网络质量图标来自真实房间事件，不是静态数据。
+  - 剩余：输入/输出设备枚举与切换、输入音量、降噪/回声消除/AGC/VAD、PTT 快捷键、成员独立音量、加入/离开提示音、音频焦点与蓝牙/后台行为；尚未在真机做音质与设备测试。
 
-- [ ] **D-03 房间状态与实时事件**
+- [~] **D-03 房间状态与实时事件**
   - 目标：实现成员加入/离开、静音状态、发言状态、网络质量、重连和房间事件。
   - 验收：断网重连、重复事件、权限撤销和房间销毁均可恢复且不产生幽灵成员。
+  - 已实现：`VoiceRoomController` 归约成员加入/离开、静音/取消静音、活跃说话人、网络质量、重连与断开事件；重复加入事件按 identity 去重，未知 identity 的更新被忽略，避免幽灵成员；重连由 `reconnecting` 阶段表示，重连成功后用服务端快照覆盖列表；意外断开进入 `failed` 并可重试，主动离开不会误报失败。
+  - 剩余：真实断网/丢包/权限撤销（封禁、禁言、角色降级后的连接撤销）联调；房间销毁与重连退避次数展示；数据通道（聊天实时投递）未接入。上述“幽灵成员/重复事件”目前由假网关的事件序列测试覆盖，真实服务端行为待端到端验证。
 
 ### 阶段 E：聊天、历史和 5 GB 附件
 
@@ -186,16 +193,17 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 已实现（Flutter 接入层）：`client/lib/features/control_plane/host_data_client.dart` 与 `attachment_transfer.dart` 提供 7 个数据面端点的契约客户端与分块上传器（本地 SHA-256、8 MiB 默认分块、进度回调、续传跳过已收块、网络/408/429/5xx 有限重试、会话状态与分块数上限本地校验），单元测试覆盖上传/续传/重试/错误映射；尚未接入 UI，也未使用真实 TLS 数据面联调。
   - 已实现（请求级速率限制）：`server/internal/ratelimit` 提供可注入时钟、窗口与上限的固定窗口内存计数桶（键空间有界 10000、满时按插入顺序淘汰最旧、多键原子计数、并发不超额）；`hostdata` 上传方向（创建/查询/写块/完成/中止）与下载/删除方向各有服务器/频道/用户三个独立桶，任一超限返回 `429 rate_limited` + 整数秒 `Retry-After`（≥1），且在读取请求体、写幂等缓存、推进会话或进入带宽等待前拒绝；所有数据面响应（含错误/405/未认证/未启用维度）带 `X-RateLimit-Limit/Remaining/Reset`，未经过限流桶的响应返回 `0/0/0` 哨兵且不消耗额度；`ZFVOICE_DATA_{UPLOAD,DOWNLOAD}_{SERVER,CHANNEL,USER}_REQUESTS_PER_MINUTE` 六个变量经 `config.Load` 解析（非法/负值或仅设限流无数据面均启动失败；数据面启用且未设置时默认上传 6000/2400/1200、下载 3000/1200/600；显式 `0` 关闭维度）。计数为进程内状态，不跨重启/多实例共享；未跑 `-race`、未做真实网络压测。详见 ADR-0006 §9。
   - 已实现（启动存储对账）：`filetransfer.Engine.Reconcile` 遍历数据卷删除无 `session.json` 的残留上传目录、`.part`/`assemble.tmp`/`*.tmp`/未记录分块与终态会话临时文件（保留活跃会话已记录且大小一致的分块）；删除无元数据的孤儿对象与已标记删除的残留对象；对元数据存在但对象缺失的附件写删除墓碑并释放配额（`deleted`）；删除未被任何已完成会话引用的活附件（元数据+对象）并释放配额（`reconciled`）；分块缺失/大小不符的会话、对象与元数据大小不一致的活附件仅记入报告不自动修改；`objects/` 中非 UUID 等未知条目保守忽略。`host.Run` 在绑定任何监听前执行一次（单条失败记录告警不掩盖、幂等、一致存储返回空报告），只作用于本机数据卷。测试覆盖各类残留清理、会话仍可续传完成、墓碑与配额释放、孤儿附件清理、不一致只报告、未知条目保留、取消与二次幂等，以及主机启动前对账接线。
-  - 已实现（下载/删除令牌与主机校验）：`control-plane/worker` 的 `GET /v1/attachments/{attachmentId}` 在重新校验会话/成员/频道访问后，用共享 `UPLOAD_TOKEN_SECRET` 签发 300 秒 TTL 的 `zfvoice-download-v1` 令牌（HMAC-SHA256，绑定 `attachmentId/serverId/channelId/uploaderId/userId/iat/exp/jti`，其中 `userId` 为请求者）并附加到 `Attachment.downloadUrl` 的 `download_token` 查询参数；当请求者是附件上传者或服务器 `owner`/`admin` 时，同一响应另以 `X-Attachment-Delete-Token` 响应头返回 `zfvoice-delete-v1` 删除令牌（独立 `jti`，不进 `downloadUrl`，普通成员不获得）；缺少密钥返回 503 fail closed。`server/internal/hostdata` 新增 `DownloadTokenPolicy` 本地常量时间验签（先验 HMAC 再严格解析 JSON、UUIDv7 字段、`exp/iat`、TTL 上限、`serverId` 归属、`attachmentId` 绑定与令牌类型与操作匹配：下载只认 `zfvoice-download-v1`、删除只认 `zfvoice-delete-v1`，类型不匹配 403）：下载支持 `download_token` 查询参数或 `Authorization: Bearer`（两者同时出现 400；查询参数在 DELETE 上返回 400），删除只接受 Bearer 删除令牌；`host.Run` 在未注入自定义 `AttachmentPolicy` 时默认装配该策略。Flutter `AttachmentController.preview` 优先使用下载地址中的 `download_token`，缺失时回退会话令牌；删除流程与删除响应头尚未接入 Flutter。详见 ADR-0006 §11。
-  - 剩余：真实 5 GB 与真实网络断点续传端到端验收、Worker 上传授权与客户端上传器真实联调、Flutter 附件删除流程（`X-Attachment-Delete-Token` 响应头读取与 DELETE 调用）与完整下载界面、跨重启创建幂等的持久化、运行期周期性孤儿对账（当前仅启动时对账，不一致条目需人工处理；运行期已每 10 分钟清理过期上传会话临时分块并释放配额）。
+  - 已实现（下载/删除令牌与主机校验）：`control-plane/worker` 的 `GET /v1/attachments/{attachmentId}` 在重新校验会话/成员/频道访问后，用共享 `UPLOAD_TOKEN_SECRET` 签发 300 秒 TTL 的 `zfvoice-download-v1` 令牌（HMAC-SHA256，绑定 `attachmentId/serverId/channelId/uploaderId/userId/iat/exp/jti`，其中 `userId` 为请求者）并附加到 `Attachment.downloadUrl` 的 `download_token` 查询参数；当请求者是附件上传者或服务器 `owner`/`admin` 时，同一响应另以 `X-Attachment-Delete-Token` 响应头返回 `zfvoice-delete-v1` 删除令牌（独立 `jti`，不进 `downloadUrl`，普通成员不获得）；缺少密钥返回 503 fail closed。`server/internal/hostdata` 新增 `DownloadTokenPolicy` 本地常量时间验签（先验 HMAC 再严格解析 JSON、UUIDv7 字段、`exp/iat`、TTL 上限、`serverId` 归属、`attachmentId` 绑定与令牌类型与操作匹配：下载只认 `zfvoice-download-v1`、删除只认 `zfvoice-delete-v1`，类型不匹配 403）：下载支持 `download_token` 查询参数或 `Authorization: Bearer`（两者同时出现 400；查询参数在 DELETE 上返回 400），删除只接受 Bearer 删除令牌；`host.Run` 在未注入自定义 `AttachmentPolicy` 时默认装配该策略。Flutter `AttachmentController.preview` 优先使用下载地址中的 `download_token`，缺失时回退会话令牌；`AttachmentController.delete` 读取元数据响应头 `X-Attachment-Delete-Token` 后经 `HostDataClient.deleteAttachment` 直连主机删除（无令牌/畸形头本地 403 且不访问主机，成功后清空预览状态），频道页提供「删除附件」入口。详见 ADR-0006 §11。
+  - 已实现（幂等响应跨重启持久化）：`hostdata.IdempotencyCache` 以缓存键的 SHA-256 作为内存索引与磁盘文件名（原始键与上传令牌 `jti` 不落盘），`hostdata.Config.IdempotencyDir` 非空时把成功响应以 `0600` JSON 经 `.tmp-*` + `fsync` + 重命名原子写入并在打开时重载（`host.Run` 自动装配 `<ZFVOICE_DATA_ROOT>/idempotency/`，对账忽略该目录）；过期/键哈希不符记录打开即删，损坏/未知字段/超长/未知文件忽略而不阻止启动，超过条数上限按最接近过期淘汰并删文件，写盘失败降级为进程内重放。测试覆盖创建/完成跨处理器与两个真实主机进程重启重放、同键异体冲突、TTL 过期重执行、坏记录容忍、条数淘汰删文件、记录不泄露键材料/权限 `0600`、不可用目录与写盘失败降级。详见 ADR-0006 §12。
+  - 剩余：真实 5 GB 与真实网络断点续传端到端验收、Worker 上传授权与客户端上传器真实联调、Flutter 完整下载界面、运行期周期性孤儿对账（当前仅启动时对账，不一致条目需人工处理；运行期已每 10 分钟清理过期上传会话临时分块并释放配额）、多机共享数据卷的跨实例幂等/限流/配额共享。
   - 历史备注（旧版 8 MiB 上限被本任务 5 GB 取代）：见 `MIGRATION_AUDIT.md §10.2/§12`。
 
 - [~] **E-03 附件下载、预览与删除**
   - 目标：支持鉴权下载、HTTP Range、预览、删除、配额统计和清理。
   - 要求：下载每次重新验证服务器、频道和成员可见性；文件名/MIME 处理安全。
   - 验收：Range、多段请求策略、断点下载、越权访问、孤儿元数据/文件清理、配额释放均有测试。
-  - 当前进展：引擎层 `OpenDownload`（每次重新鉴权、单段 Range、ETag/Content-Disposition 头、`range_not_satisfiable`）、`DeleteAttachment`（鉴权、删除对象与元数据标记、配额释放）、`CleanupExpired` 已实现并有单元测试；HTTP 数据面 `GET/HEAD/DELETE /v1/host/attachments/{id}` 已接入（单段 Range 200/206、416 带 `Content-Range: bytes */size`、HEAD 405）；Worker 附件元数据路由签发 300 秒 `download_token`，并在请求者为上传者或 `owner`/`admin` 时以 `X-Attachment-Delete-Token` 响应头签发 `zfvoice-delete-v1` 删除令牌；主机默认安装 `DownloadTokenPolicy` 本地验签（下载：`download_token` 查询参数或 Bearer，冲突 400，过期 401 `expired`，跨主机/跨附件/类型不匹配 403；删除：仅 Bearer 删除令牌，`download_token` 查询参数 400，跨主机/跨附件/用下载令牌删除 403，成功后 204，再下载/重复删除 404），Flutter `preview` 已使用下载地址中的 `download_token`（缺失回退会话令牌）；Flutter 删除流程尚未接入。
-  - 剩余：Flutter 附件删除流程（读取 `X-Attachment-Delete-Token` 并调用 `HostDataClient.deleteAttachment`）与完整下载界面、多段 Range 明确策略（当前拒绝）、启动对账已处理孤儿对象/元数据（运行期周期性对账尚未实现）、预览与配额统计 API 联调、真实 5 GB 下载与断点续传验收。
+  - 当前进展：引擎层 `OpenDownload`（每次重新鉴权、单段 Range、ETag/Content-Disposition 头、`range_not_satisfiable`）、`DeleteAttachment`（鉴权、删除对象与元数据标记、配额释放）、`CleanupExpired` 已实现并有单元测试；HTTP 数据面 `GET/HEAD/DELETE /v1/host/attachments/{id}` 已接入（单段 Range 200/206、416 带 `Content-Range: bytes */size`、HEAD 405）；Worker 附件元数据路由签发 300 秒 `download_token`，并在请求者为上传者或 `owner`/`admin` 时以 `X-Attachment-Delete-Token` 响应头签发 `zfvoice-delete-v1` 删除令牌；主机默认安装 `DownloadTokenPolicy` 本地验签（下载：`download_token` 查询参数或 Bearer，冲突 400，过期 401 `expired`，跨主机/跨附件/类型不匹配 403；删除：仅 Bearer 删除令牌，`download_token` 查询参数 400，跨主机/跨附件/用下载令牌删除 403，成功后 204，再下载/重复删除 404），Flutter `preview` 已使用下载地址中的 `download_token`（缺失回退会话令牌），`delete` 读取 `X-Attachment-Delete-Token` 并调用 `HostDataClient.deleteAttachment(deleteToken: ...)`，频道页有「删除附件」入口。
+  - 剩余：Flutter 完整下载界面、多段 Range 明确策略（当前拒绝）、启动对账已处理孤儿对象/元数据（运行期周期性对账尚未实现）、预览与配额统计 API 联调、真实 5 GB 下载与断点续传验收。
 
 ### 阶段 F：屏幕共享与直播
 
@@ -219,16 +227,16 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 目标：建立可持续构建的 Windows/Android 工程，配置 CI、依赖锁定、路由、状态管理和 API 客户端。
   - 当前已有：`pubspec.yaml`、`analysis_options.yaml`、`.github/workflows/flutter.yml`（固定 Flutter 3.24.5，analyze/test）、脱敏错误/`Result`/日志核心工具、严格镜像 ADR-0002 的 33 字段五维状态模型与不变量、本地管理 IPC 抽象接口与请求模型、明确标注的占位页；`lib/features/control_plane/` 已实现 v1 契约接入层（全部 56 个控制平面端点、7 个主机数据面端点、错误信封与响应元信息、严格模型解析、内存会话存储、SHA-256、分块上传/续传、Range 流式下载），共 14 个测试文件 / 126 项测试。
   - 平台工程：`client/windows/` 与 `client/android/` 已由 `flutter create --platforms=windows,android --project-name zfvoice_client --org com.zfvoice .` 生成（应用显示名 ZFVoice；Android 主清单仅新增 `INTERNET` 权限；未添加签名密钥或其他权限）；既有 `lib/`、`test/`、`pubspec.yaml`、`analysis_options.yaml` 未被覆盖。
-  - 验证：已在 Flutter 3.24.5 / Dart 3.5.4 运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（当前 162 项全部通过，含新增 33 项控制器/界面测试）。`flutter build apk --debug` **已真实构建成功**（`build/app/outputs/flutter-apk/app-debug.apk`，需 `ANDROID_HOME=C:\Android\sdk` 与 JDK 21；默认 JDK 25 与 Gradle 8.3 不兼容会失败）。`flutter build windows --debug` **未通过**：`flutter doctor -v` 报告 Visual Studio 生成工具 2022 安装不完整，缺少可用的 C++ 工具链；未安装任何工具链，Windows 构建仍未验证。
+  - 验证：已在 Flutter 3.24.5 / Dart 3.5.4 运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（当前 192 项全部通过，含删除授权闭环新增的 9 项 API/主机/控制器测试与语音连接层 21 项）。`flutter build apk --debug` **已真实构建成功**（`build/app/outputs/flutter-apk/app-debug.apk`，约 113 MB，含 LiveKit/WebRTC 原生库；需 `ANDROID_HOME=C:\Android\sdk` 与 **JDK 17**：AGP 8.1.0 在 JDK 21 下 `jlink` 报 `ModuleTarget is malformed`，JDK 25 与 Gradle 8.3 不兼容）。原生 WebRTC 固定 `flutter_webrtc 0.12.5+hotfix.2`：0.12.6 起使用 Flutter 3.27+ 的 `TextureRegistry.SurfaceProducer`，在 Flutter 3.24.5 上编译失败。`flutter build windows --debug` **未通过**：`flutter doctor -v` 报告 Visual Studio 生成工具 2022 安装不完整，缺少可用的 C++ 工具链；未安装任何工具链，Windows 构建仍未验证。
   - 剩余：修复 Visual Studio C++ 工作负载后完成 Windows 构建与平台 smoke 验证；APK 尚未在真机/模拟器安装运行；真实 IPC 客户端与 UAC 提权交互、持久化会话存储、与真实控制平面/主机数据面联调；真实 5 GB 端到端验收。
   - 验收：干净环境可构建；基础 Widget、集成和平台 smoke tests 通过。
 
 - [~] **G-02 主界面与核心交互**
   - 目标：迁移频道导航、成员列表、房间状态、聊天面板、未读提示、移动端聊天控制和响应式布局。
   - 要求：对照旧版逐项核对，不得因重做 UI 丢失已有操作。
-  - 当前已有（基于 `ControlPlaneClient` 的真实调用，非静态假数据）：`--dart-define=ZFVOICE_API_BASE_URL` 注入与未配置引导页；登录/注册/退出与 401/`expired` 回登录页（错误展示 `ApiFailure.message` + `requestId` + 429 `Retry-After`）；服务器发现（cursor 分页/加载更多/空态/错误态）与创建服务器；服务器详情、频道列表/创建/加入/成员；聊天消息 cursor 分页、发送（显式 UUIDv7 幂等键，失败重试复用）、删除；附件上传（`authorizeUpload` → `HostDataClient` → `AttachmentUploader`，流式分块 + 进度，不支持取消故不提供取消控件）与 Range 前 1 KB 预览；直播广场列表/详情/开播申请；个人资料查看与 `If-Match` 版本更新（412 冲突提示并刷新）；宽屏 `NavigationRail` / 窄屏 `NavigationBar` 响应式布局。
-  - 验证：`flutter analyze` 无问题；`flutter test` 162 项通过，其中控制器测试覆盖登录成功/失败、未认证、限流、分页加载更多、幂等键、退出清会话、412 冲突、附件分块上传与 Range 预览，Widget 测试覆盖引导页、登录→服务器→频道→聊天主流程、空态/错误态、窄屏与宽屏布局、未知路由占位页与“界面不展示会话令牌”。
-  - 剩余：未做旧版控件逐项对照与截图/交互验收（保持未完成）；OAuth 登录、成员治理（封禁/禁言/角色）、频道白名单编辑、直播心跳与结束、语音/LiveKit 媒体、屏幕共享、未读提示、移动端聊天控制、附件 DELETE 与完整下载界面仍未接入；未与真实控制平面/主机数据面联调。
+  - 当前已有（基于 `ControlPlaneClient` 的真实调用，非静态假数据）：`--dart-define=ZFVOICE_API_BASE_URL` 注入与未配置引导页；登录/注册/退出与 401/`expired` 回登录页（错误展示 `ApiFailure.message` + `requestId` + 429 `Retry-After`）；服务器发现（cursor 分页/加载更多/空态/错误态）与创建服务器；服务器详情、频道列表/创建/加入/成员；聊天消息 cursor 分页、发送（显式 UUIDv7 幂等键，失败重试复用）、删除；附件上传（`authorizeUpload` → `HostDataClient` → `AttachmentUploader`，流式分块 + 进度，不支持取消故不提供取消控件）与 Range 前 1 KB 预览；直播广场列表/详情/开播申请；个人资料查看与 `If-Match` 版本更新（412 冲突提示并刷新）；频道页语音房间面板（加入/离开、阶段状态、成员列表与说话高亮、麦克风开关、重试与重连提示）；宽屏 `NavigationRail` / 窄屏 `NavigationBar` 响应式布局。
+  - 验证：`flutter analyze` 无问题；`flutter test` 192 项通过，其中控制器测试覆盖登录成功/失败、未认证、限流、分页加载更多、幂等键、退出清会话、412 冲突、附件分块上传、Range 预览与删除令牌闭环，语音控制器测试覆盖加入顺序、Token 失败、401 清会话、连接超时重试、重复事件去重、说话/离开归约、重连阶段、意外断开与麦克风权限，Widget 测试覆盖引导页、登录→服务器→频道→聊天主流程、空态/错误态、语音面板连接/失败/重连、窄屏与宽屏布局、未知路由占位页与“界面不展示会话令牌”。
+  - 剩余：未做旧版控件逐项对照与截图/交互验收（保持未完成）；OAuth 登录、成员治理（封禁/禁言/角色）、频道白名单编辑、直播心跳与结束、音频设备选择/PTT/成员音量、屏幕共享、未读提示、移动端聊天控制、附件完整下载界面仍未接入；语音仅完成连接与麦克风开关，未与真实 LiveKit/控制平面/主机数据面联调。
   - 验收：建立旧版控件/行为到新界面的映射和截图/交互测试。
 
 - [ ] **G-03 个人资料与设置**
@@ -291,7 +299,7 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 - 跨平台 API 契约 v1 已冻结于 `docs/API_CONTRACT.md` 与 `docs/contracts/`（B-01，ADR-0003），含 OpenAPI 3.1、25 个 JSON Schema 与契约一致性测试；Host 数据面 7 个 `/v1/host/*` 端点由 Go 主机实现，控制平面 56 个端点由 Worker 实现。
 - D1 数据模型与版本化迁移已设计并通过本地 SQLite 迁移测试（B-02，ADR-0004，详见 `docs/DATA_MODEL.md`；迁移 0001–0005，含 0005 OAuth 表）。
 - Cloudflare Worker 控制平面（B-03/B-04/C-01/E-01/F-02）已实现 56 个控制平面端点（含 5 个 OAuth 端点、旧哈希登录透明升级）并通过 184 项 Node 测试（内存 D1 适配器真实执行迁移）；旧 `voice_*` 一次性账户迁移脚本 `control-plane/tools/legacy-account-migration.mjs` 已实现；`scheduled` 定时维护已实现过期消息（90 天保留）清理、过期会话/幂等/OAuth 状态清理与直播掉线置 `offline`。Google ID token 已用 WebCrypto 做本地 RS256 验签、Steam OpenID 断言已改为 fail closed（仅接受 Steam `check_authentication` 确认的完整断言）。未在真实 Workers/D1/Cron 部署验证，也未与真实 Google/Steam 联调；访客凭据签发在契约与 schema 中无定义，属已记录缺口；Steam 登录因冻结契约 `code` ≤512 字符无法承载完整断言而暂不可用。
-- Flutter 已建立工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口，并在 `features/control_plane/` 补齐 v1 契约接入层（控制平面 56 个端点、主机数据面 7 个端点、分块上传/续传与 Range 下载）；已生成 `client/windows/` 与 `client/android/` 平台工程，`flutter build apk --debug` 真实构建成功，Windows 构建因 Visual Studio C++ 工具链不完整仍未验证；业务界面已接入契约客户端（账户、服务器、频道、聊天、附件、直播、资料、响应式导航），已在 Flutter 3.24.5 通过 `flutter analyze` 与 162 项 `flutter test`（G-01/G-02 部分完成）。OAuth、成员治理、语音/LiveKit 媒体、屏幕共享、持久化会话存储、真实服务联调与旧版控件逐项对照均未完成。
+- Flutter 已建立工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口，并在 `features/control_plane/` 补齐 v1 契约接入层（控制平面 56 个端点、主机数据面 7 个端点、分块上传/续传与 Range 下载）；已生成 `client/windows/` 与 `client/android/` 平台工程，`flutter build apk --debug` 真实构建成功，Windows 构建因 Visual Studio C++ 工具链不完整仍未验证；业务界面已接入契约客户端（账户、服务器、频道、聊天、附件、直播、资料、响应式导航），已在 Flutter 3.24.5 通过 `flutter analyze` 与 192 项 `flutter test`（G-01/G-02 部分完成）。OAuth、成员治理、语音/LiveKit 媒体、屏幕共享、持久化会话存储、真实服务联调与旧版控件逐项对照均未完成。
 - 5 GB 文件传输核心引擎（`server/internal/filetransfer`，分块上传/续传/流式校验/二进制签名校验/原子提交/单段 Range 下载/配额/过期清理）、主机 HTTPS 数据面、上传/下载带宽限制与按维度请求级限流（`X-RateLimit-*` 响应头、429 `rate_limited` + `Retry-After`）已实现并通过 Go 单元测试，下载与删除授权已实现 Worker 在 `Attachment.downloadUrl` 嵌入 300 秒 `download_token`、并在元数据读取响应头向上传者或 `owner`/`admin` 签发 `X-Attachment-Delete-Token` 删除令牌，主机 `DownloadTokenPolicy` 本地验签（下载仅 GET/Range，删除仅 Bearer 删除令牌，类型不匹配 403），但仍缺真实 5 GB 端到端验收；聊天持久化策略的 Worker 消息端点已实现，Web 统一媒体迁移与正式安装更新流程仍未完成。
 - 最近 CI 是否通过，必须以 GitHub Actions 当前运行结果为准；历史成功不能代替最新提交验证。
 

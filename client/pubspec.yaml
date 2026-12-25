@@ -4,7 +4,9 @@ publish_to: "none"
 version: 0.1.0+1
 
 # 固定 Dart/Flutter SDK 范围；CI 使用 Flutter 3.24.5（Dart 3.5.4）。
-# 依赖保持精简：本轮仅使用 SDK 内置包与 lint 规则，不引入未经验证的原生插件。
+# 依赖保持精简：官方 LiveKit Flutter SDK 为实时媒体唯一新增依赖，
+# 版本锁定在仍兼容 Flutter 3.24 / Dart 3.5 的 2.3.3（2.4.0 起依赖 collection ^1.19.1，
+# 与 Flutter 3.24 固定的 collection 1.18.0 冲突）。
 environment:
   sdk: ">=3.5.0 <4.0.0"
   flutter: ">=3.24.0 <4.0.0"
@@ -12,6 +14,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  livekit_client: 2.3.3
+  # 固定原生 WebRTC 版本：livekit_client 2.3.3 允许 ^0.12.5，但 0.12.6 起使用
+  # Flutter 3.27+ 的 TextureRegistry.SurfaceProducer，在 Flutter 3.24.5 上无法编译。
+  flutter_webrtc: 0.12.5+hotfix.2
 
 dev_dependencies:
   flutter_test:

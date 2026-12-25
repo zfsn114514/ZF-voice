@@ -181,6 +181,9 @@ Go 服务应提供经过身份验证的本地健康和指标数据，包括：
 - [ADR-0003：跨平台 API 契约冻结与兼容策略](architecture/decisions/0003-api-contract.md)（已接受，B-01；权威契约见 [API_CONTRACT.md](API_CONTRACT.md)）
 - [ADR-0004：D1 控制平面数据归属与跨服务器约束](architecture/decisions/0004-d1-data-model.md)（已接受，B-02）
 - [ADR-0005：Windows 服务运行基础（事件日志、SCM 恢复、有序停止与防火墙清单）](architecture/decisions/0005-windows-service-runtime.md)（已接受，A-03 工程化部分）
+- [ADR-0006：服主主机侧 5 GB 分块上传与 Range 下载引擎](architecture/decisions/0006-host-file-transfer.md)（已接受，E-01/E-02）
+- [ADR-0007：Go 主机的控制平面注册、心跳客户端与凭据持久化](architecture/decisions/0007-host-controlplane-registration.md)（已接受，C-03）
+- [ADR-0008：Flutter 客户端实时语音集成与 LiveKit SDK 版本锁定](architecture/decisions/0008-flutter-livekit-client.md)（已接受，D-01/D-03 客户端连接层）
 
 后续需要记录的领域包括：
 
