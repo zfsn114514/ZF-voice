@@ -27,7 +27,7 @@ This document tracks legacy behavior that must be inspected and preserved. A fea
 
 ## 2. Voice and audio
 
-- [ ] Room signaling and participant lifecycle.
+- [x] Room signaling and participant lifecycle — inspected in `src/voice-room.js`; see Section 16.
 - [ ] Microphone and output-device selection.
 - [ ] Noise suppression.
 - [ ] Echo cancellation.
@@ -54,9 +54,9 @@ This document tracks legacy behavior that must be inspected and preserved. A fea
 - [ ] Public/private channel behavior.
 - [ ] Password behavior and default state.
 - [ ] Member allowlist behavior.
-- [ ] Owner/admin/member role model.
-- [ ] Kick, ban, and mute authorization.
-- [ ] Existing global-admin assumptions that must become server-scoped.
+- [x] Owner/admin/member role model — legacy global-role implementation inspected; server-scoped migration required.
+- [x] Kick, ban, and mute authorization — legacy global-role checks and mute-enforcement gap documented in Section 16.
+- [x] Existing global-admin assumptions that must become server-scoped — see Section 16.
 - [ ] Audit log and moderation history.
 
 ## 5. Screen sharing and live streaming
@@ -156,8 +156,8 @@ Source: `docs/voice-deploy.md`.
 
 ## 11. Next audit targets
 
-1. Inspect the complete `voice-realtime.js` route handlers for channel ownership, global-admin checks, and LiveKit token issuance.
-2. Inspect `voice-room.js` in full for chat persistence, kick/mute enforcement, and legacy mesh signaling.
+1. [x] Inspect the complete `voice-realtime.js` route handlers for channel ownership, global-admin checks, and LiveKit token issuance — see Section 16.
+2. [x] Inspect `voice-room.js` in full for chat persistence, kick/mute enforcement, and legacy mesh signaling — see Sections 14 and 16.
 3. Inspect frontend modules under `voice/` for the complete user-facing feature inventory and current UI/interaction behavior.
 4. Inspect schema migrations and file-service scripts for data ownership, indexes, storage semantics, and cleanup behavior.
 5. Convert each verified behavior into migration tests before replacing the legacy endpoint or media path.
@@ -218,3 +218,56 @@ Sources: `src/voice-room.js`, `src/voice-realtime.js`, and `schema/0003_voice.sq
 - [x] The legacy schema comments and fields describe Cloudflare-hosted channels as the default and LiveKit as optional self-hosted SFU configuration.
 - [ ] Audit every HTTP route and Durable Object internal route for authorization before mapping it to the new server-owner/admin/member hierarchy.
 - [ ] Replace global-role authorization with server- and channel-scoped policy checks in the new service. Never rely on hidden UI controls as authorization.
+
+
+## 16. Realtime API and room runtime — deeper audit
+
+Sources: `src/voice-realtime.js`, `src/voice-room.js`, and `src/voice-core.js`.
+
+### Realtime API routes and authorization
+
+- [x] The realtime module owns bootstrap, channel list/create/edit/delete, member snapshot, channel join, ICE configuration, SFU session/track operations, LiveKit token issuance, server connectivity test, and global-admin channel/server/kick/mute routes.
+- [x] The legacy `requireAdmin` helper delegates to `adminContext`, which is a global administrator check. It is not a server-owner or server-scoped administrator policy.
+- [x] The ordinary channel edit/delete route checks channel ownership or global admin. Channel deletion refuses while the room reports online members, then removes channel settings and SFU session records and closes the room.
+- [x] The channel join route checks active login, Origin, rate limit, channel visibility/role scope, optional channel password, and current room capacity before returning a room ticket. It also creates a short-lived LiveKit token for self-hosted channels.
+- [x] The join route currently invokes the same per-user rate limiter once before its parallel work and again inside the parallel Promise set. This double-counts a single join attempt and must be corrected in the replacement.
+- [x] The `/api/voice/rtc/session` route checks login, Origin, rate limit, channel existence, and `canJoin`, but does not perform the channel-password check or the room-capacity check used by the regular join route. New session creation must use one shared authorization path.
+- [x] The `/api/voice/rtc/livekit-token` route looks up a server by the supplied server ID and signs a token for the supplied channel ID, but does not verify that the user may join that channel or that the channel belongs to that server. This is a high-priority authorization flaw; do not reproduce this endpoint as written.
+- [x] The `/api/voice/rtc/tracks` route verifies that the SFU session record belongs to the caller, but does not re-check current channel membership/permissions or whether the channel is still valid before forwarding track operations. The new design must define revocation and session expiry behavior.
+- [x] The legacy LiveKit token grants room join, publish, subscribe, data publishing, and own-metadata update for one hour. The new service must issue narrowly scoped, short-lived tokens based on server/channel permissions and the intended publisher/subscriber role.
+- [x] The legacy ICE helper can issue Cloudflare TURN credentials when configured. This is legacy behavior only; the new project's current no-TURN decision supersedes it.
+
+### Server connectivity test and input validation
+
+- [x] The authenticated `/api/voice/servers/test` endpoint performs a server-side HTTP fetch to a user-supplied host and port. The current host validation is not a sufficient SSRF defense: it does not establish a strict hostname/IP allowlist or block private, loopback, link-local, and other prohibited destination ranges after DNS resolution.
+- [x] The new server connectivity test must avoid arbitrary server-side URL fetching, validate and normalize host/port input, reject prohibited address ranges, defend against DNS rebinding, and use bounded timeouts. Prefer a client-to-server challenge/health-check protocol where feasible.
+
+### Admin and moderation API
+
+- [x] The legacy admin channel/server listing and mutation routes are globally administrator-gated, not scoped to a server owner or server administrator.
+- [x] The legacy kick/mute HTTP routes accept channel and target user IDs and dispatch commands to the room after the global-admin check. They do not independently establish a server-scoped moderation permission.
+- [x] The legacy admin server deletion route reassigns associated channels to the Cloudflare backend before deleting the server record. The new project must instead define explicit server deletion, channel disposition, and data-retention confirmation behavior.
+- [x] The legacy admin channel update path accepts a broad set of fields and normalizes some values, but the replacement must centralize validation, permission checks, audit logging, and transactional consistency.
+
+### Durable Object room behavior
+
+- [x] The room authenticates WebSocket connections with a signed room ticket bound to the channel. The ticket is verified before the connection is attached as a member.
+- [x] A new connection for the same account closes an older connection in that room instance; member snapshots deduplicate by user ID and ignore connections whose last activity exceeds the three-minute timeout.
+- [x] The room handles member state, profile updates, publication metadata, legacy SDP/ICE signaling relay, chat, ping/pong, kick, and mute messages.
+- [x] Client-originated state updates can set the member's `mic`, `deaf`, `speaking`, `sharing`, and `ptt` flags. These are reported state, not trusted enforcement.
+- [x] The mute path sets the target member's reported `mic` state to false and sends a `forcedMute` event, but the room does not persist a server-enforced mute restriction. A client can subsequently send another state update. The new media service must enforce mute at the authorization/publication layer, not merely update UI state.
+- [x] The room's `pub` event accepts client-supplied session IDs and track names as bounded metadata. The new service must verify that publication metadata corresponds to a session and participant actually authorized by the server.
+- [x] The legacy `signal` event relays client-provided signaling data to a target member. This is part of the old mesh architecture and must not be carried into the new LiveKit-only media path.
+- [x] The chat handler limits text to 500 characters, applies a per-connection burst limit, and caps attachment metadata at 8 MiB. Messages are broadcast to connected room members and retained only in the in-memory 100-message buffer described above.
+- [x] The internal room HTTP handlers for state, channel update, settings, kick, mute, notice, and close are reached through the Worker Durable Object binding in the inspected architecture. In the new Go service, equivalent internal control operations need authenticated local IPC or another explicit service-to-service trust boundary.
+
+### Migration requirements derived from this audit
+
+- [ ] Implement one shared channel authorization service for join, token issuance, SFU session creation, publication/subscription, and reconnect.
+- [ ] Enforce server-scoped owner/admin/member permissions on every server and channel mutation.
+- [ ] Implement persistent moderation state (including mute/ban where supported) and enforce it in the media authorization path.
+- [ ] Bind every media token and publication to a validated server, channel, user, and capability set; support revocation when membership or permissions change.
+- [ ] Replace the old mesh signaling relay with LiveKit-only media signaling.
+- [ ] Replace arbitrary server-side host probing with an SSRF-resistant health-check design.
+- [ ] Add concurrency-safe room capacity enforcement so simultaneous joins cannot exceed the configured maximum.
+- [ ] Add tests for token/channel mismatch, private-channel password bypass, revoked permissions, forged publication metadata, mute bypass, and server-scoped moderation.
