@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/state/voice_room_controller.dart';
@@ -285,14 +286,97 @@ class _PhaseChip extends StatelessWidget {
   }
 }
 
-class _AudioSettingsSection extends StatelessWidget {
+class _AudioSettingsSection extends StatefulWidget {
   const _AudioSettingsSection({required this.voice});
 
   final VoiceRoomController voice;
 
   @override
+  State<_AudioSettingsSection> createState() => _AudioSettingsSectionState();
+}
+
+class _AudioSettingsSectionState extends State<_AudioSettingsSection> {
+  bool _capturing = false;
+
+  VoiceRoomController get _voice => widget.voice;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    super.dispose();
+  }
+
+  bool _handleKey(KeyEvent event) {
+    if (!mounted) {
+      return false;
+    }
+    if (_capturing) {
+      if (event is KeyDownEvent || event is KeyRepeatEvent) {
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          setState(() => _capturing = false);
+          return true;
+        }
+        if (_isModifierKey(event.logicalKey)) {
+          return true;
+        }
+        unawaited(_voice.setPttKey(event.logicalKey));
+        setState(() => _capturing = false);
+        return true;
+      }
+      return false;
+    }
+    if (!_voice.pttEnabled) {
+      return false;
+    }
+    if (event is! KeyDownEvent && event is! KeyUpEvent) {
+      return false;
+    }
+    // 即使焦点已切到输入框或弹窗，松开按键也必须结束 PTT，避免麦克风常开。
+    if (event is KeyUpEvent && _voice.pttHeld) {
+      return _voice.handlePttKey(event.logicalKey, pressed: false);
+    }
+    if (!(ModalRoute.of(context)?.isCurrent ?? true) ||
+        _isTextFieldFocused()) {
+      return false;
+    }
+    return _voice.handlePttKey(
+      event.logicalKey,
+      pressed: event is KeyDownEvent,
+    );
+  }
+
+  bool _isTextFieldFocused() {
+    final BuildContext? context = FocusManager.instance.primaryFocus?.context;
+    if (context == null) {
+      return false;
+    }
+    return context.widget is EditableText ||
+        context.findAncestorStateOfType<EditableTextState>() != null;
+  }
+
+  static bool _isModifierKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.shiftLeft ||
+        key == LogicalKeyboardKey.shiftRight ||
+        key == LogicalKeyboardKey.controlLeft ||
+        key == LogicalKeyboardKey.controlRight ||
+        key == LogicalKeyboardKey.altLeft ||
+        key == LogicalKeyboardKey.altRight ||
+        key == LogicalKeyboardKey.metaLeft ||
+        key == LogicalKeyboardKey.metaRight ||
+        key == LogicalKeyboardKey.capsLock ||
+        key == LogicalKeyboardKey.fn;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final VoiceRoomController voice = _voice;
     return ExpansionTile(
       key: const Key('voice-audio-settings'),
       tilePadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -341,6 +425,35 @@ class _AudioSettingsSection extends StatelessWidget {
                 : (String id) => unawaited(voice.selectAudioOutput(id)),
           ),
         const SizedBox(height: 4),
+        SwitchListTile(
+          key: const Key('voice-ptt-enabled'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: voice.pttEnabled,
+          onChanged: (bool value) => unawaited(voice.setPttEnabled(value)),
+          title: const Text('按键通话（PTT）'),
+          subtitle: const Text('按住快捷键说话，松开静音；需要硬件键盘与页面焦点'),
+        ),
+        ListTile(
+          key: const Key('voice-ptt-key'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: const Text('PTT 快捷键'),
+          subtitle: Text(
+            _capturing
+                ? '请按下要绑定的按键（Esc 取消）'
+                : (voice.pttEnabled
+                    ? _keyLabel(voice.pttKey)
+                    : '启用 PTT 后可绑定'),
+          ),
+          trailing: TextButton(
+            key: const Key('voice-ptt-rebind'),
+            onPressed: voice.pttEnabled
+                ? () => setState(() => _capturing = !_capturing)
+                : null,
+            child: Text(_capturing ? '取消' : '更改'),
+          ),
+        ),
         SwitchListTile(
           key: const Key('voice-noise-suppression'),
           dense: true,
@@ -416,11 +529,11 @@ class _AudioSettingsSection extends StatelessWidget {
   }
 
   String _inputSummary() {
-    final String? selected = voice.selectedAudioInputId;
+    final String? selected = _voice.selectedAudioInputId;
     if (selected == null) {
-      return voice.audioInputs.isEmpty ? '尚未枚举到麦克风' : '麦克风：系统默认';
+      return _voice.audioInputs.isEmpty ? '尚未枚举到麦克风' : '麦克风：系统默认';
     }
-    for (final VoiceAudioDevice device in voice.audioInputs) {
+    for (final VoiceAudioDevice device in _voice.audioInputs) {
       if (device.id == selected) {
         return '麦克风：${device.displayName}';
       }
@@ -428,8 +541,16 @@ class _AudioSettingsSection extends StatelessWidget {
     return '麦克风：系统默认';
   }
 
+  static String _keyLabel(LogicalKeyboardKey? key) {
+    if (key == null) {
+      return '未设置';
+    }
+    final String label = key.keyLabel;
+    return label.isEmpty ? (key.debugName ?? '按键') : label;
+  }
+
   void _apply(VoiceAudioProcessingOptions options) {
-    unawaited(voice.setAudioProcessing(options));
+    unawaited(_voice.setAudioProcessing(options));
   }
 
   Widget _deviceDropdown(

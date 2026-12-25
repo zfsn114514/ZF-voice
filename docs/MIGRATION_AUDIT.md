@@ -430,7 +430,7 @@
 - [x] 旧版依赖全局 admin 的权限模型替换为服务器级所有权与角色边界：`accounts.platform_role` 与 `server_memberships.role` 分离，频道级子表以 `(server_id, channel_id)` 复合外键在 D1 层拒绝跨服务器 ID 替换；一个账户最多一个服务器。
 - [x] 旧版 OAuth 身份重叠风险：`oauth_identities(provider, provider_subject)` 唯一约束防止静默创建重复账户；B-04 已实现 PKCE S256、一次性 state/nonce、冲突拒绝与一次性 `linkToken` 显式关联、解绑保留至少一种登录方式、停用/删除账户拒绝登录与回调重放拒绝（`node --test` 184/184，`oauth.test.js` 26 项、`oidc.test.js` 9 项）。真实 provider 网络与旧账户迁移脚本仍待验证/实现。
 - [x] 旧版 Cloudflare Tunnel 耦合与明文密钥文件：新契约规定服务器注册使用一次性 `enrollmentToken` 与可轮换 `hostToken`（只存哈希），控制平面不代理媒体或文件正文；Go Host 侧使用 DPAPI 与受保护 Named Pipe IPC。
-- [~] 跨平台契约与客户端接入：B-01 冻结 v1（65 个操作、23 个错误码、UUIDv7、RFC3339 UTC、camelCase JSON ↔ snake_case DB），`node --test docs/contracts` 8/8 通过；G-01 已建立 Flutter 工程骨架、33 字段五维状态模型与 `features/control_plane/` v1 契约接入层（控制平面 56 端点、主机数据面 7 端点、分块上传/续传与 Range 下载），并已生成 `client/windows/`、`client/android/` 平台工程；`flutter build apk --debug` 真实构建成功，Windows 构建因 Visual Studio C++ 工具链不完整未通过；业务界面已接入契约客户端（账户、服务器、频道、聊天、附件、直播、资料、响应式导航、语音房间面板），在 Flutter 3.24.5 下 `flutter analyze` 无问题且 198 项 `flutter test` 全部通过；OAuth、成员治理、输入音量/PTT、屏幕共享、客户端附件完整下载界面与真实服务联调均未实现（附件 GET/Range 下载已接入 Worker 下载令牌与主机本地验签，Worker 已签发上传者/管理员删除令牌、主机可本地验签执行 DELETE，Flutter 已接入删除流程，但完整下载界面仍缺；实时语音已接入 LiveKit 连接层，见第 25 节）。
+- [~] 跨平台契约与客户端接入：B-01 冻结 v1（65 个操作、23 个错误码、UUIDv7、RFC3339 UTC、camelCase JSON ↔ snake_case DB），`node --test docs/contracts` 8/8 通过；G-01 已建立 Flutter 工程骨架、33 字段五维状态模型与 `features/control_plane/` v1 契约接入层（控制平面 56 端点、主机数据面 7 端点、分块上传/续传与 Range 下载），并已生成 `client/windows/`、`client/android/` 平台工程；`flutter build apk --debug` 真实构建成功，Windows 构建因 Visual Studio C++ 工具链不完整未通过；业务界面已接入契约客户端（账户、服务器、频道、聊天、附件、直播、资料、响应式导航、语音房间面板），在 Flutter 3.24.5 下 `flutter analyze` 无问题且 208 项 `flutter test` 全部通过；OAuth、成员治理、输入音量/成员独立音量、屏幕共享、客户端附件完整下载界面与真实服务联调均未实现（附件 GET/Range 下载已接入 Worker 下载令牌与主机本地验签，Worker 已签发上传者/管理员删除令牌、主机可本地验签执行 DELETE，Flutter 已接入删除流程，但完整下载界面仍缺；实时语音已接入 LiveKit 连接层，见第 25 节）。
 - [x] 旧 MIME 白名单与二进制文件签名校验已在 E-02 落实：`DefaultMIMEValidator` 保留完整白名单与扩展名匹配，`DefaultContentValidator` 校验 JPEG/PNG/WebP/GIF/PDF/ZIP/OOXML/旧版 Office/MP3/MP4 魔数（`text/plain` 按 MIME 接受），块 0 写入与完成时均校验并返回 `unsupported_media_type`；尚未解析 OOXML/MP4 内部结构。
 - [ ] 旧账户/身份/会话一次性迁移脚本、真实 D1 环境 apply 与 Worker 集成、真实 5 GB 流式传输仍待后续任务。
 - [~] 控制平面 Worker（B-03/B-04）：`control-plane/worker/` 已实现 56 个控制平面端点（账户/会话/资料、OAuth 登录/关联/解绑、服务器注册/发现/心跳/成员/审核、频道/成员/白名单、LiveKit 短期 Token、聊天消息、上传授权与附件元数据、直播目录/申请/审批/viewer-token/举报）与 148 项 Node 自动化测试（基于 `node:sqlite` 真实执行 D1 迁移，含 0005 OAuth 表）。旧版内存消息缓冲区继续明确不作为永久历史（新消息表带 90 天保留期设计）。未在真实 Cloudflare Workers/D1 部署验证；`/v1/host/*` 属服主 Go 主机数据平面（未在 Worker 实现）；访客受限凭据签发无契约定义，本轮相关端点要求有效 Session，属已记录缺口；旧 `voice_*` 账户/身份/会话一次性迁移脚本尚未实现。
@@ -439,7 +439,7 @@
 
 ## 25. Flutter 实时语音接入（D-01 / D-02 / D-03）
 
-**范围：** `client/lib/features/voice/`、`client/lib/state/voice_room_controller.dart`、`client/lib/ui/widgets/voice_room_panel.dart`。
+**范围：** `client/lib/features/voice/`（含 `voice_settings.dart`）、`client/lib/state/voice_room_controller.dart`、`client/lib/ui/widgets/voice_room_panel.dart`。
 
 - [x] 统一媒体层：客户端只通过 LiveKit 连接服主 SFU，未保留旧版 Cloudflare Realtime SFU 或 Mesh 回退路径；ICE 服务器由 LiveKit 服务端在 JoinResponse 下发，v1 仅 STUN、不使用 TURN。
 - [x] 加入顺序与凭据语义：先 `POST /v1/channels/{channelId}/join`（密码/白名单/封禁/容量由服务端校验），再 `POST /v1/channels/{channelId}/livekit-token` 获取短期 Token；`canPublish`/`canSubscribe` 以 Token 响应为准，客户端不自报角色或能力。
@@ -447,5 +447,6 @@
 - [x] 房间状态归约：成员加入/离开、静音、活跃说话人、网络质量、重连阶段与意外断开均可反映到界面；重复事件去重、未知成员更新忽略，避免幽灵成员；重连成功后以服务端快照覆盖本地列表。
 - [x] 麦克风：默认关闭，按需发布；Token 不允许发布时禁止打开并提示；开关失败保留原状态与错误文案。
 - [x] 音频设备与处理（最小闭环）：进房自动枚举麦克风/扬声器，面板可切换输入；桌面端可切换输出，移动端明确提示不支持。降噪、回声消除、自动增益、90 Hz 高通通过 `AudioCaptureOptions` 下发；已发布轨道用 `LocalAudioTrack.restartTrack` 重启采集，麦克风关闭时记录并在下次开启生效；`Hardware.onDeviceChange` 触发设备刷新，失效选择自动清理。
-- [ ] 输入音量与成员独立音量（`livekit_client 2.3.3` 无 `LocalAudioTrack.setVolume`）、VAD、PTT、加入/离开提示音、音频焦点/蓝牙/后台行为、设置持久化与真机音质测试尚未迁移。
+- [x] PTT 与本地设置：PTT 默认 F8、可重新绑定，按住说话、松开静音；输入框聚焦或弹窗期间松开也会结束 PTT。设备、处理开关、PTT 绑定通过 `path_provider` 写入应用支持目录 `voice_settings.json`，进房后自动恢复。
+- [ ] 输入音量与成员独立音量（`livekit_client 2.3.3` 无 `LocalAudioTrack.setVolume`）、VAD、加入/离开提示音、音频焦点/蓝牙/后台行为与真机音质测试尚未迁移。
 - [ ] 真实 LiveKit v1.14.1 主机、Windows/Android 真机互通、真实断网重连、Token 到期换票与 NAT/CGNAT 环境均未验收；旧版 Web 客户端的“唤醒/焦点/网络恢复”重连策略仍需按平台逐项对照。

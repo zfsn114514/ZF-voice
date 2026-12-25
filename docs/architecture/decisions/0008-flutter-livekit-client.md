@@ -25,6 +25,7 @@
 7. **房间状态归约规则**：重复加入事件按 identity 去重；未见过 identity 的更新直接忽略（防止幽灵成员）；重连成功后以服务端快照覆盖本地列表；主动离开不判定为失败；麦克风默认关闭。
 8. **平台能力诚实呈现**：面板明确显示“仅 STUN + TCP 回退（不使用 TURN），部分受限网络可能无法连通”；不承诺全网络可用。
 9. **音频设备与处理按 SDK 真实能力实现**：设备枚举用 `Hardware.audioInputs()/audioOutputs()`，输入切换用 `Hardware.selectAudioInput` + `LocalAudioTrack.setDeviceId`；扬声器切换仅桌面端启用（`lkPlatformIsDesktop()`），移动端提示不支持。降噪/回声消除/自动增益/高通滤波通过 `AudioCaptureOptions` 下发，已发布轨道必须 `restartTrack` 才会生效（SDK 对已存在 publication 的 `setMicrophoneEnabled(true)` 只 unmute），因此网关维护 `_captureOptionsDirty`：麦克风关闭时记录设置，下次开启后重启轨道。设备热插拔监听 `Hardware.onDeviceChange`，控制器据此重新枚举并清理失效选择。输入音量/成员独立音量因 2.3.3 无 `LocalAudioTrack.setVolume` 暂不提供假控件。
+10. **PTT 与本地设置由客户端负责**：PTT 在频道页注册 `HardwareKeyboard` 全局处理器，默认 F8、可重新捕获，按住开启麦克风、松开静音；输入框聚焦或弹窗打开时不消费按键，但松开事件始终用于结束 PTT，避免麦克风常开。设备、处理开关、PTT 绑定通过 `path_provider` 写入应用支持目录 `voice_settings.json`，进房后自动恢复；设置不进入控制平面契约，也不跨设备同步。文件读写失败按“无设置”降级，不能阻塞语音连接。
 
 ## 后果与边界
 
@@ -32,11 +33,11 @@
 - Android 构建必须使用 **JDK 17**：AGP 8.1.0 在 JDK 21 下对 `android-34/core-for-system-modules.jar` 执行 `jlink` 会报 `ModuleTarget is malformed`，JDK 25 与 Gradle 8.3 也不兼容。
 - 本机 Gradle(JVM) 访问 Maven Central 出现 TLS 握手中断时，仅通过临时本地镜像完成构建验证，仓库内构建配置不变；该镜像脚本已在验证后删除。
 - Windows 构建仍受 Visual Studio C++ 工具链缺失阻塞，不能据此宣称 Windows 语音可用。
-- 设备枚举/切换与降噪/回声消除/AGC/高通滤波已落地；输入音量、PTT、VAD、成员独立音量、加入/离开提示音、音频焦点与蓝牙行为、设置持久化仍属 D-02 未完成部分；Token 到期后的换票重连策略未实现。
+- 设备枚举/切换、降噪/回声消除/AGC/高通滤波、PTT 与本地设置持久化已落地；输入音量、VAD、成员独立音量、加入/离开提示音、音频焦点与蓝牙行为仍属 D-02 未完成部分；Token 到期后的换票重连策略未实现。
 
 ## 验证
 
 - `flutter analyze`：No issues found（Flutter 3.24.5 / Dart 3.5.4）。
-- `flutter test`：198 项全部通过，其中语音失败分类 7 项、控制器 16 项（含设备枚举/切换/热插拔与处理开关）、面板 4 项（含音频设置区）。
+- `flutter test`：208 项全部通过，其中语音失败分类 7 项、控制器 21 项（含设备、处理、PTT 与设置恢复）、面板 5 项（含音频设置与 PTT）、设置持久化 4 项。
 - `flutter build apk --debug`：JDK 17 + AGP 8.1.0 + Gradle 8.3 构建成功，产物约 126 MB（含 WebRTC 原生库）；未在真机安装运行。
 - 真实 LiveKit 主机、真实 Token、断网重连与 NAT/CGNAT 环境尚未验证。

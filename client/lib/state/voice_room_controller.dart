@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
@@ -16,6 +17,7 @@ import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/voice_failure_mapping.dart';
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
+import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
 
@@ -23,16 +25,29 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceRoomController({
     required AppSessionController session,
     required VoiceRoomGateway gateway,
+    VoiceSettingsStore? settingsStore,
     Duration connectTimeout = const Duration(seconds: 25),
   })  : _session = session,
         _gateway = gateway,
+        _settingsStore = settingsStore,
         _connectTimeout = connectTimeout {
     _subscription = _gateway.events.listen(_onGatewayEvent);
+    if (_settingsStore != null) {
+      _settingsReady = _restoreSettings();
+    }
   }
 
   final AppSessionController _session;
   final VoiceRoomGateway _gateway;
+  final VoiceSettingsStore? _settingsStore;
   final Duration _connectTimeout;
+
+  /// 本地设置读取完成；测试可等待它，确保恢复值已应用。
+  Future<void> _settingsReady = Future<void>.value();
+
+  Future<void> get settingsReady => _settingsReady;
+
+  bool _settingsTouched = false;
 
   StreamSubscription<VoiceGatewayEvent>? _subscription;
 
@@ -104,6 +119,16 @@ class VoiceRoomController extends ChangeNotifier {
   String? _selectedAudioInputId;
   String? _selectedAudioOutputId;
 
+  /// 上次持久化的设备选择；进房后优先恢复（设备不存在则丢弃）。
+  String? _savedAudioInputId;
+  String? _savedAudioOutputId;
+
+  bool _pttEnabled = false;
+  LogicalKeyboardKey? _pttKey;
+  bool _pttHeld = false;
+  bool _pttOpenedMic = false;
+  bool _pttMicChanging = false;
+
   /// 已选择的麦克风；`null` 表示使用系统默认。
   String? get selectedAudioInputId => _selectedAudioInputId;
 
@@ -126,6 +151,15 @@ class VoiceRoomController extends ChangeNotifier {
 
   /// 当前平台是否支持切换扬声器（桌面端）。
   bool get supportsOutputSelection => _gateway.supportsOutputSelection;
+
+  /// 是否启用按键通话（PTT）。
+  bool get pttEnabled => _pttEnabled;
+
+  /// PTT 绑定的按键；未设置时为 null。
+  LogicalKeyboardKey? get pttKey => _pttKey;
+
+  /// 当前是否按住 PTT 键（用于界面提示）。
+  bool get pttHeld => _pttHeld;
 
   bool _leaving = false;
   bool _disposed = false;
@@ -270,6 +304,7 @@ class VoiceRoomController extends ChangeNotifier {
       _selectedAudioInputId = null;
       _selectedAudioOutputId = null;
       _deviceLoadError = null;
+      _resetPttState();
       _notify();
     }
   }
@@ -291,14 +326,18 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   /// 切换本地麦克风；成功返回 true。
-  Future<bool> toggleMicrophone() async {
+  Future<bool> toggleMicrophone() => _setMicrophone(!_micEnabled);
+
+  Future<bool> _setMicrophone(bool desired) async {
     if (_disposed || _micBusy) {
       return false;
     }
     if (!_phase.isInRoom) {
       return false;
     }
-    final bool desired = !_micEnabled;
+    if (desired == _micEnabled) {
+      return true;
+    }
     if (desired && !_canPublish) {
       _errorText = '当前语音凭据不允许发布麦克风';
       _notify();
@@ -379,10 +418,16 @@ class VoiceRoomController extends ChangeNotifier {
     if (device == null) {
       return false;
     }
-    return _runAudioAction(
+    final bool ok = await _runAudioAction(
       () => _gateway.selectAudioDevice(device!),
       onSuccess: () => _selectedAudioInputId = deviceId,
     );
+    if (ok) {
+      _savedAudioInputId = deviceId;
+      _settingsTouched = true;
+      await _persistSettings();
+    }
+    return ok;
   }
 
   /// 切换扬声器；成功返回 true。
@@ -402,10 +447,16 @@ class VoiceRoomController extends ChangeNotifier {
     if (device == null) {
       return false;
     }
-    return _runAudioAction(
+    final bool ok = await _runAudioAction(
       () => _gateway.selectAudioDevice(device!),
       onSuccess: () => _selectedAudioOutputId = deviceId,
     );
+    if (ok) {
+      _savedAudioOutputId = deviceId;
+      _settingsTouched = true;
+      await _persistSettings();
+    }
+    return ok;
   }
 
   /// 应用降噪/回声消除/AGC/高通滤波；成功返回 true。
@@ -416,10 +467,189 @@ class VoiceRoomController extends ChangeNotifier {
     if (options == _processing) {
       return true;
     }
-    return _runAudioAction(
+    _settingsTouched = true;
+    final bool ok = await _runAudioAction(
       () => _gateway.applyAudioProcessing(options),
       onSuccess: () => _processing = options,
     );
+    if (ok) {
+      await _persistSettings();
+    }
+    return ok;
+  }
+
+  /// 启用/关闭按键通话；启用但未绑定按键时默认 F8。
+  Future<bool> setPttEnabled(bool enabled) async {
+    if (_pttEnabled == enabled) {
+      return true;
+    }
+    _settingsTouched = true;
+    _pttEnabled = enabled;
+    if (enabled && _pttKey == null) {
+      _pttKey = LogicalKeyboardKey.f8;
+    }
+    if (!enabled && _pttHeld) {
+      _pttHeld = false;
+      unawaited(_setPttMicrophone(false));
+    }
+    _notify();
+    await _persistSettings();
+    return true;
+  }
+
+  /// 绑定 PTT 按键；修饰键与空按键会被拒绝。
+  Future<bool> setPttKey(LogicalKeyboardKey key) async {
+    if (_isModifierKey(key)) {
+      return false;
+    }
+    _settingsTouched = true;
+    _pttKey = key;
+    _notify();
+    await _persistSettings();
+    return true;
+  }
+
+  /// 处理 PTT 按键事件；返回 true 表示事件已被语音层消费。
+  bool handlePttKey(LogicalKeyboardKey key, {required bool pressed}) {
+    final LogicalKeyboardKey? bound = _pttKey;
+    if (!_pttEnabled || bound == null || key.keyId != bound.keyId) {
+      return false;
+    }
+    if (!pressed) {
+      if (!_pttHeld) {
+        return true;
+      }
+      _pttHeld = false;
+      _notify();
+      if (_pttOpenedMic) {
+        unawaited(_setPttMicrophone(false));
+      }
+      return true;
+    }
+    if (_pttHeld) {
+      return true;
+    }
+    _pttHeld = true;
+    if (!_micEnabled && _phase.isInRoom && _canPublish) {
+      _pttOpenedMic = true;
+      unawaited(_setPttMicrophone(true));
+    }
+    _notify();
+    return true;
+  }
+
+  static bool _isModifierKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.shiftLeft ||
+        key == LogicalKeyboardKey.shiftRight ||
+        key == LogicalKeyboardKey.controlLeft ||
+        key == LogicalKeyboardKey.controlRight ||
+        key == LogicalKeyboardKey.altLeft ||
+        key == LogicalKeyboardKey.altRight ||
+        key == LogicalKeyboardKey.metaLeft ||
+        key == LogicalKeyboardKey.metaRight ||
+        key == LogicalKeyboardKey.capsLock ||
+        key == LogicalKeyboardKey.fn;
+  }
+
+  /// PTT 开关麦克风；若按键在开启完成前已松开，则在 finally 中补一次静音。
+  Future<void> _setPttMicrophone(bool enabled) async {
+    if (_pttMicChanging) {
+      return;
+    }
+    _pttMicChanging = true;
+    try {
+      await _setMicrophone(enabled);
+    } finally {
+      _pttMicChanging = false;
+      if (!_pttHeld && _pttOpenedMic) {
+        _pttOpenedMic = false;
+        if (_micEnabled) {
+          await _setMicrophone(false);
+        }
+      }
+    }
+  }
+
+  Future<void> _persistSettings() async {
+    final VoiceSettingsStore? store = _settingsStore;
+    if (store == null) {
+      return;
+    }
+    try {
+      await store.save(VoiceSettings(
+        processing: _processing,
+        inputDeviceId: _savedAudioInputId ?? _selectedAudioInputId,
+        outputDeviceId: _savedAudioOutputId ?? _selectedAudioOutputId,
+        pttEnabled: _pttEnabled,
+        pttKeyId: _pttKey?.keyId,
+        pttKeyLabel: _pttKey?.keyLabel,
+      ));
+    } catch (_) {
+      // 设置持久化失败不影响当前会话。
+    }
+  }
+
+  Future<void> _restoreSettings() async {
+    final VoiceSettingsStore? store = _settingsStore;
+    if (store == null) {
+      return;
+    }
+    try {
+      final VoiceSettings? settings = await store.load();
+      if (settings == null || _disposed || _settingsTouched) {
+        return;
+      }
+      _processing = settings.processing;
+      _savedAudioInputId = settings.inputDeviceId;
+      _savedAudioOutputId = settings.outputDeviceId;
+      _pttEnabled = settings.pttEnabled;
+      _pttKey = settings.pttKey ??
+          (settings.pttEnabled ? LogicalKeyboardKey.f8 : null);
+      _notify();
+    } catch (_) {
+      // 读取失败按无设置处理。
+    }
+  }
+
+  /// 进房后先恢复设备与采集处理，再让用户接管。
+  Future<void> _applyInitialAudioSettings() async {
+    if (_disposed || !_phase.isInRoom) {
+      return;
+    }
+    await loadAudioDevices();
+    await _settingsReady;
+    if (_disposed || !_phase.isInRoom) {
+      return;
+    }
+    bool dirty = false;
+    final String? inputId = _savedAudioInputId;
+    if (inputId != null) {
+      if (_audioInputs.any((VoiceAudioDevice d) => d.id == inputId)) {
+        await selectAudioInput(inputId);
+      } else {
+        _savedAudioInputId = null;
+        dirty = true;
+      }
+    }
+    final String? outputId = _savedAudioOutputId;
+    if (outputId != null && supportsOutputSelection) {
+      if (_audioOutputs.any((VoiceAudioDevice d) => d.id == outputId)) {
+        await selectAudioOutput(outputId);
+      } else {
+        _savedAudioOutputId = null;
+        dirty = true;
+      }
+    }
+    if (_disposed || !_phase.isInRoom) {
+      return;
+    }
+    // 有持久化时才主动下发；否则保持网关默认，避免无意义重启采集。
+    if (_settingsStore != null) {
+      await _runAudioAction(() => _gateway.applyAudioProcessing(_processing));
+    }
+    if (dirty) {
+      await _persistSettings();
+    }
   }
 
   Future<bool> _runAudioAction(
@@ -468,7 +698,7 @@ class VoiceRoomController extends ChangeNotifier {
         _failureKind = null;
         _errorText = null;
         _sortParticipants();
-        unawaited(loadAudioDevices());
+        unawaited(_applyInitialAudioSettings());
       case VoiceParticipantJoinedEvent():
         _upsert(event.participant);
       case VoiceParticipantUpdatedEvent():
@@ -501,6 +731,7 @@ class VoiceRoomController extends ChangeNotifier {
             '${event.reason == null ? '' : "（${event.reason}）"}\n'
             '可以重试重新加入。';
         _micEnabled = false;
+        _resetPttState();
     }
     _notify();
   }
@@ -602,6 +833,13 @@ class VoiceRoomController extends ChangeNotifier {
     _selectedAudioInputId = null;
     _selectedAudioOutputId = null;
     _deviceLoadError = null;
+    _resetPttState();
+  }
+
+  void _resetPttState() {
+    _pttHeld = false;
+    _pttOpenedMic = false;
+    _pttMicChanging = false;
   }
 
   void _resetRoomState() {

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/livekit_voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
+import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/attachment_controller.dart';
 import 'package:zfvoice_client/state/channels_controller.dart';
@@ -24,6 +25,7 @@ class ChannelPage extends StatefulWidget {
     required this.serverId,
     required this.channel,
     this.voiceGateway,
+    this.voiceSettingsStore,
   });
 
   final AppSessionController session;
@@ -32,6 +34,9 @@ class ChannelPage extends StatefulWidget {
 
   /// 语音网关工厂；测试注入内存替身，生产使用 LiveKit 适配器。
   final VoiceRoomGateway Function()? voiceGateway;
+
+  /// 语音设置存储；测试可注入内存实现，生产默认写入应用支持目录。
+  final VoiceSettingsStore? voiceSettingsStore;
 
   @override
   State<ChannelPage> createState() => _ChannelPageState();
@@ -46,6 +51,7 @@ class _ChannelPageState extends State<ChannelPage> {
   late final VoiceRoomController _voice = VoiceRoomController(
     session: widget.session,
     gateway: (widget.voiceGateway ?? LiveKitVoiceGateway.new)(),
+    settingsStore: widget.voiceSettingsStore ?? FileVoiceSettingsStore(),
   );
 
   final TextEditingController _messageInput = TextEditingController();

@@ -4,10 +4,12 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
+import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/voice_room_controller.dart';
 import 'package:zfvoice_client/ui/widgets/voice_room_panel.dart';
@@ -21,6 +23,7 @@ void main() {
   Future<(VoiceRoomController, FakeVoiceGateway)> pumpPanel(
     WidgetTester tester, {
     Object? connectError,
+    VoiceSettingsStore? settingsStore,
   }) async {
     final AppSessionController session = await loggedInController(
       onSend: (ApiHttpRequest request) {
@@ -35,6 +38,7 @@ void main() {
     final VoiceRoomController controller = VoiceRoomController(
       session: session,
       gateway: gateway,
+      settingsStore: settingsStore,
     );
     addTearDown(controller.dispose);
 
@@ -120,6 +124,43 @@ void main() {
 
     expect(gateway.selectedDeviceIds.last, 'mic-2');
     expect(controller.selectedAudioInputId, 'mic-2');
+  });
+
+  testWidgets('PTT 开关、快捷键绑定与按住说话', (WidgetTester tester) async {
+    final (VoiceRoomController controller, FakeVoiceGateway gateway) =
+        await pumpPanel(tester);
+
+    await tester.tap(find.byKey(const Key('voice-join-button')));
+    await tester.pumpAndSettle();
+
+    final Finder settings = find.byKey(const Key('voice-audio-settings'));
+    await tester.ensureVisible(settings);
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('voice-ptt-enabled')));
+    await tester.tap(find.byKey(const Key('voice-ptt-enabled')));
+    await tester.pumpAndSettle();
+    expect(controller.pttEnabled, isTrue);
+    expect(controller.pttKey, LogicalKeyboardKey.f8);
+
+    await tester.tap(find.byKey(const Key('voice-ptt-rebind')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请按下要绑定的按键'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyM);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyM);
+    await tester.pumpAndSettle();
+    expect(controller.pttKey, LogicalKeyboardKey.keyM);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyM);
+    await tester.pumpAndSettle();
+    expect(controller.micEnabled, isTrue);
+    expect(gateway.micRequests, contains(true));
+
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyM);
+    await tester.pumpAndSettle();
+    expect(controller.micEnabled, isFalse);
+    expect(gateway.micRequests.last, isFalse);
   });
 
   testWidgets('连接失败展示分类文案与重试入口', (WidgetTester tester) async {

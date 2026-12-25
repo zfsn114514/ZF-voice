@@ -3,10 +3,12 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
+import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/voice_room_controller.dart';
 
@@ -47,10 +49,14 @@ void main() {
       );
     }
 
-    VoiceRoomController build(AppSessionController session) {
+    VoiceRoomController build(
+      AppSessionController session, {
+      VoiceSettingsStore? settingsStore,
+    }) {
       final VoiceRoomController controller = VoiceRoomController(
         session: session,
         gateway: gateway,
+        settingsStore: settingsStore,
       );
       addTearDown(controller.dispose);
       return controller;
@@ -367,6 +373,126 @@ void main() {
         controller.audioInputs.map((VoiceAudioDevice d) => d.id),
         contains('mic-3'),
       );
+    });
+
+    test('恢复持久化设置并在进房后应用设备与处理选项', () async {
+      final MemoryVoiceSettingsStore store = MemoryVoiceSettingsStore()
+        ..settings = VoiceSettings(
+          processing: VoiceAudioProcessingOptions(
+            noiseSuppression: false,
+            highPassFilter: true,
+          ),
+          inputDeviceId: 'mic-2',
+          outputDeviceId: 'spk-1',
+          pttEnabled: true,
+          pttKeyId: LogicalKeyboardKey.f8.keyId,
+          pttKeyLabel: 'F8',
+        );
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller =
+          build(session, settingsStore: store);
+
+      await controller.settingsReady;
+      expect(controller.processing.noiseSuppression, isFalse);
+      expect(controller.pttEnabled, isTrue);
+      expect(controller.pttKey, LogicalKeyboardKey.f8);
+
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(controller.selectedAudioInputId, 'mic-2');
+      expect(controller.selectedAudioOutputId, 'spk-1');
+      expect(gateway.selectedDeviceIds, containsAll(<String>['mic-2', 'spk-1']));
+      expect(gateway.processingRequests, isNotEmpty);
+      expect(gateway.processingRequests.last.noiseSuppression, isFalse);
+      expect(gateway.processingRequests.last.highPassFilter, isTrue);
+    });
+
+    test('PTT 按下开启麦克风，松开恢复静音', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      await controller.setPttEnabled(true);
+      expect(controller.pttKey, LogicalKeyboardKey.f8);
+
+      expect(
+        controller.handlePttKey(LogicalKeyboardKey.f8, pressed: true),
+        isTrue,
+      );
+      await pumpEventQueue();
+      expect(controller.pttHeld, isTrue);
+      expect(controller.micEnabled, isTrue);
+      expect(gateway.micRequests, contains(true));
+
+      expect(
+        controller.handlePttKey(LogicalKeyboardKey.f8, pressed: false),
+        isTrue,
+      );
+      await pumpEventQueue();
+      expect(controller.pttHeld, isFalse);
+      expect(controller.micEnabled, isFalse);
+      expect(gateway.micRequests.last, isFalse);
+    });
+
+    test('手动开启的麦克风不会被 PTT 松开关闭', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(await controller.toggleMicrophone(), isTrue);
+      await controller.setPttEnabled(true);
+
+      controller.handlePttKey(LogicalKeyboardKey.f8, pressed: true);
+      await pumpEventQueue();
+      controller.handlePttKey(LogicalKeyboardKey.f8, pressed: false);
+      await pumpEventQueue();
+
+      expect(controller.micEnabled, isTrue);
+      expect(gateway.micRequests, isNot(contains(false)));
+    });
+
+    test('PTT 未启用时不消费按键；修饰键不能绑定', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(
+        controller.handlePttKey(LogicalKeyboardKey.f8, pressed: true),
+        isFalse,
+      );
+      expect(gateway.micRequests, isEmpty);
+
+      expect(
+        await controller.setPttKey(LogicalKeyboardKey.shiftLeft),
+        isFalse,
+      );
+      expect(controller.pttKey, isNull);
+    });
+
+    test('音频设置与 PTT 变更写入设置存储', () async {
+      final MemoryVoiceSettingsStore store = MemoryVoiceSettingsStore();
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller =
+          build(session, settingsStore: store);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      await controller.setAudioProcessing(
+        const VoiceAudioProcessingOptions(noiseSuppression: false),
+      );
+      await controller.selectAudioInput('mic-2');
+      await controller.setPttEnabled(true);
+
+      expect(store.settings, isNotNull);
+      expect(store.settings!.processing.noiseSuppression, isFalse);
+      expect(store.settings!.inputDeviceId, 'mic-2');
+      expect(store.settings!.pttEnabled, isTrue);
+      expect(store.settings!.pttKey, LogicalKeyboardKey.f8);
+      expect(store.saveCalls, greaterThan(0));
     });
 
     test('加入过程中重复点击不会发起第二次连接', () async {

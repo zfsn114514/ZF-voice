@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
+import 'package:zfvoice_client/features/voice/voice_settings.dart';
 
 class FakeVoiceGateway implements VoiceRoomGateway {
   final StreamController<VoiceGatewayEvent> _events =
@@ -192,5 +193,20 @@ class FakeVoiceGateway implements VoiceRoomGateway {
 
   void emitDevicesChanged() {
     emit(const VoiceAudioDevicesChangedEvent());
+  }
+}
+
+/// 内存设置存储：记录保存次数，便于断言持久化调用。
+class MemoryVoiceSettingsStore implements VoiceSettingsStore {
+  VoiceSettings? settings;
+  int saveCalls = 0;
+
+  @override
+  Future<VoiceSettings?> load() async => settings;
+
+  @override
+  Future<void> save(VoiceSettings value) async {
+    settings = value;
+    saveCalls += 1;
   }
 }
