@@ -18,11 +18,19 @@ import (
 var version = "dev"
 
 func main() {
-	listenFlag := flag.String("listen", "", "local management API listen address")
+	listenFlag := flag.String("listen", "", "loopback management API listen address")
 	flag.Parse()
 
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(2)
+	}
 	if *listenFlag != "" {
+		if err := config.ValidateListenAddr(*listenFlag); err != nil {
+			slog.Error("invalid listen address", "error", err)
+			os.Exit(2)
+		}
 		cfg.ListenAddr = *listenFlag
 	}
 
