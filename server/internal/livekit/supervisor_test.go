@@ -78,7 +78,6 @@ func TestSupervisorEnforcesRestartLimit(t *testing.T) {
 	}
 }
 
-
 func TestSupervisorRequiresReadinessBeforeRunning(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("test helper uses the Unix sleep executable")
