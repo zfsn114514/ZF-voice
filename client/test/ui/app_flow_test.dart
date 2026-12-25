@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zfvoice_client/app.dart';
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+
+import '../state/controller_test_support.dart';
+
+const String kServerId = '019a0000-0000-7000-8000-000000000003';
+const String kChannelId = '019a0000-0000-7000-8000-000000000004';
+
+/// 按路径返回契约示例的路由表。
+SendHandler router({
+  Map<String, Object?>? serversPage,
+  int serversStatus = 200,
+}) {
+  return (ApiHttpRequest request) {
+    final String path = request.uri.path;
+    if (path == '/v1/auth/login') {
+      return jsonResponse(loadExampleJson('auth'));
+    }
+    if (path == '/v1/servers' && request.method == 'GET') {
+      return jsonResponse(
+        serversPage ?? pageBody(<Object?>[loadExampleJson('serverSummary')]),
+        statusCode: serversStatus,
+      );
+    }
+    if (path == '/v1/servers/$kServerId/channels') {
+      return jsonResponse(pageBody(<Object?>[loadExampleJson('channel')]));
+    }
+    if (path == '/v1/channels/$kChannelId/messages') {
+      if (request.method == 'POST') {
+        return jsonResponse(loadExampleJson('message'));
+      }
+      return jsonResponse(pageBody(<Object?>[loadExampleJson('message')]));
+    }
+    if (path == '/v1/livestreams') {
+      return jsonResponse(pageBody(<Object?>[]));
+    }
+    if (path == '/v1/users/me/profile') {
+      return jsonResponse(loadExampleJson('profile'));
+    }
+    return errorResponse('not_found', 'unexpected path $path', statusCode: 404);
+  };
+}
+
+Future<void> login(WidgetTester tester) async {
+  await tester.enterText(find.byKey(const Key('auth-username')), 'alice_01');
+  await tester.enterText(
+    find.byKey(const Key('auth-password')),
+    'correct-horse-battery',
+  );
+  await tester.tap(find.byKey(const Key('auth-submit')));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('登录 → 服务器 → 频道 → 聊天主流程', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+
+    expect(find.text('登录'), findsWidgets);
+
+    await login(tester);
+
+    expect(find.text("Alice's Voice Server"), findsOneWidget);
+
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+    expect(find.text('general'), findsOneWidget);
+
+    await tester.tap(find.text('general'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hello from Windows!'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('message-input')), '新消息');
+    await tester.tap(find.byKey(const Key('send-message-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新消息'), findsNothing, reason: '发送成功后清空输入框');
+    expect(find.text('Hello from Windows!'), findsWidgets);
+  });
+
+  testWidgets('界面不展示会话令牌', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    expect(find.textContaining(kExampleSessionToken), findsNothing);
+    expect(client.sessionStore.current, isNotNull);
+  });
+
+  testWidgets('服务器列表空态', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(
+      onSend: router(serversPage: pageBody(<Object?>[])),
+    );
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    expect(find.text('暂无公开服务器'), findsOneWidget);
+  });
+
+  testWidgets('服务器列表错误态可重试', (WidgetTester tester) async {
+    bool failOnce = true;
+    final ControlPlaneClient client = buildTestClient(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/servers' && failOnce) {
+          failOnce = false;
+          return errorResponse(
+            'service_unavailable',
+            'upstream unavailable',
+            statusCode: 503,
+          );
+        }
+        return router()(request);
+      },
+    );
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    expect(find.text('upstream unavailable'), findsOneWidget);
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Alice's Voice Server"), findsOneWidget);
+  });
+
+  testWidgets('登录失效后回到登录页', (WidgetTester tester) async {
+    final InMemorySessionStore store = InMemorySessionStore();
+    await seedSession(store);
+    final ControlPlaneClient client = buildTestClient(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/servers') {
+          return errorResponse('expired', 'session expired', statusCode: 401);
+        }
+        return router()(request);
+      },
+      sessionStore: store,
+    );
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('auth-submit')), findsOneWidget);
+    expect(store.current, isNull);
+  });
+
+  testWidgets('宽屏使用侧栏导航', (WidgetTester tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1400, 900);
+
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+  });
+
+  testWidgets('窄屏使用底部导航', (WidgetTester tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(500, 900);
+
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+  });
+
+  testWidgets('未注入基址时显示配置引导页', (WidgetTester tester) async {
+    await tester.pumpWidget(const ZFVoiceApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('占位 · 未实现'), findsOneWidget);
+    expect(find.textContaining('均未实现'), findsOneWidget);
+    expect(find.textContaining('ZFVOICE_API_BASE_URL'), findsOneWidget);
+  });
+}

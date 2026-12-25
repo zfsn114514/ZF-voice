@@ -1,0 +1,217 @@
+/// 服务器发现列表与创建服务器。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/state/servers_controller.dart';
+import 'package:zfvoice_client/state/view_status.dart';
+import 'package:zfvoice_client/ui/server_detail_page.dart';
+import 'package:zfvoice_client/ui/widgets/async_section.dart';
+
+class ServersPage extends StatelessWidget {
+  const ServersPage({
+    super.key,
+    required this.session,
+    required this.controller,
+  });
+
+  final AppSessionController session;
+  final ServersController controller;
+
+  Future<void> _createServer(BuildContext context) async {
+    final TextEditingController name = TextEditingController();
+    final TextEditingController description = TextEditingController();
+    final TextEditingController region = TextEditingController();
+    final ServerEnrollmentResult? enrollment = await showDialog<ServerEnrollmentResult>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('创建服务器'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                key: const Key('server-name'),
+                controller: name,
+                decoration: const InputDecoration(labelText: '名称（1..64）'),
+              ),
+              TextField(
+                key: const Key('server-description'),
+                controller: description,
+                decoration: const InputDecoration(labelText: '简介（可选，≤500）'),
+              ),
+              TextField(
+                key: const Key('server-region'),
+                controller: region,
+                decoration: const InputDecoration(labelText: '区域（可选，≤32）'),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('server-create-confirm'),
+            onPressed: () async {
+              final ServerEnrollmentResult? result = await controller.create(
+                name: name.text.trim(),
+                description: description.text.trim(),
+                region: region.text.trim(),
+              );
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop(result);
+              }
+            },
+            child: const Text('创建'),
+          ),
+        ],
+      ),
+    );
+    name.dispose();
+    description.dispose();
+    region.dispose();
+    if (enrollment == null || !context.mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('服务器已创建'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text('服务器：${enrollment.server.name}'),
+              const SizedBox(height: 8),
+              const Text(
+                '主机注册令牌仅签发一次，用于在 Go 主机端完成注册；'
+                '客户端不保存该令牌，请立即复制到主机端：',
+              ),
+              const SizedBox(height: 8),
+              SelectableText(
+                enrollment.enrollmentToken,
+                key: const Key('enrollment-token'),
+              ),
+              const SizedBox(height: 8),
+              Text('有效期至：${enrollment.enrollmentExpiresAt.toLocal()}'),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('我已复制'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (BuildContext context, _) {
+        return Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '公开服务器',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const Key('create-server-button'),
+                    onPressed: controller.actionBusy
+                        ? null
+                        : () => unawaited(_createServer(context)),
+                    icon: const Icon(Icons.add),
+                    label: const Text('创建服务器'),
+                  ),
+                ],
+              ),
+            ),
+            if (controller.actionBusy)
+              const LinearProgressIndicator(),
+            if (controller.errorText != null &&
+                controller.status == ViewStatus.ready)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  controller.errorText!,
+                  key: const Key('servers-action-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            Expanded(
+              child: AsyncSection(
+                status: controller.status,
+                errorText: controller.errorText,
+                onRetry: () => unawaited(controller.load()),
+                emptyText: '暂无公开服务器',
+                child: ListView.builder(
+                  itemCount: controller.items.length + 1,
+                  itemBuilder: (BuildContext context, int index) {
+                    if (index == controller.items.length) {
+                      if (!controller.hasMore) {
+                        return const SizedBox(height: 24);
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: OutlinedButton(
+                          key: const Key('servers-load-more'),
+                          onPressed: controller.loadingMore
+                              ? null
+                              : () => unawaited(controller.loadMore()),
+                          child: controller.loadingMore
+                              ? const Text('加载中…')
+                              : const Text('加载更多'),
+                        ),
+                      );
+                    }
+                    final ServerSummary server = controller.items[index];
+                    return ListTile(
+                      key: Key('server-${server.serverId}'),
+                      title: Text(server.name),
+                      subtitle: Text(
+                        <String>[
+                          if (server.region != null) server.region!,
+                          '在线 ${server.onlineUserCount}',
+                          server.status.wireValue,
+                        ].join(' · '),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ServerDetailPage(
+                              session: session,
+                              serverId: server.serverId,
+                              serverName: server.name,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

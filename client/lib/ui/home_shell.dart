@@ -1,0 +1,133 @@
+/// 主界面外壳：宽屏侧栏 + 内容区，窄屏底部导航。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/state/livestreams_controller.dart';
+import 'package:zfvoice_client/state/profile_controller.dart';
+import 'package:zfvoice_client/state/servers_controller.dart';
+import 'package:zfvoice_client/ui/livestreams_page.dart';
+import 'package:zfvoice_client/ui/profile_page.dart';
+import 'package:zfvoice_client/ui/servers_page.dart';
+
+/// 宽屏与窄屏的分界宽度。
+const double kWideLayoutBreakpoint = 900;
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key, required this.session});
+
+  final AppSessionController session;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  late final ServersController _servers = ServersController(widget.session);
+  late final LivestreamsController _livestreams =
+      LivestreamsController(widget.session);
+  late final ProfileController _profile = ProfileController(widget.session);
+
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_servers.load());
+    unawaited(_livestreams.load());
+    unawaited(_profile.load());
+  }
+
+  @override
+  void dispose() {
+    _servers.dispose();
+    _livestreams.dispose();
+    _profile.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Widget> pages = <Widget>[
+      ServersPage(session: widget.session, controller: _servers),
+      LivestreamsPage(session: widget.session, controller: _livestreams),
+      ProfilePage(session: widget.session, controller: _profile),
+    ];
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool wide = constraints.maxWidth >= kWideLayoutBreakpoint;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('ZFVoice'),
+            actions: <Widget>[
+              TextButton.icon(
+                key: const Key('logout-button'),
+                onPressed: () => unawaited(widget.session.logout()),
+                icon: const Icon(Icons.logout),
+                label: const Text('退出登录'),
+              ),
+            ],
+          ),
+          body: wide
+              ? Row(
+                  children: <Widget>[
+                    NavigationRail(
+                      selectedIndex: _index,
+                      onDestinationSelected: (int value) =>
+                          setState(() => _index = value),
+                      labelType: NavigationRailLabelType.all,
+                      destinations: const <NavigationRailDestination>[
+                        NavigationRailDestination(
+                          icon: Icon(Icons.dns_outlined),
+                          selectedIcon: Icon(Icons.dns),
+                          label: Text('服务器'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.live_tv_outlined),
+                          selectedIcon: Icon(Icons.live_tv),
+                          label: Text('直播'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.person_outline),
+                          selectedIcon: Icon(Icons.person),
+                          label: Text('资料'),
+                        ),
+                      ],
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: pages[_index]),
+                  ],
+                )
+              : pages[_index],
+          bottomNavigationBar: wide
+              ? null
+              : NavigationBar(
+                  selectedIndex: _index,
+                  onDestinationSelected: (int value) =>
+                      setState(() => _index = value),
+                  destinations: const <NavigationDestination>[
+                    NavigationDestination(
+                      icon: Icon(Icons.dns_outlined),
+                      selectedIcon: Icon(Icons.dns),
+                      label: '服务器',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.live_tv_outlined),
+                      selectedIcon: Icon(Icons.live_tv),
+                      label: '直播',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.person_outline),
+                      selectedIcon: Icon(Icons.person),
+                      label: '资料',
+                    ),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+}

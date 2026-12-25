@@ -1,15 +1,20 @@
+/// 应用主题、路由与根界面。
+///
+/// 状态：账户、服务器、频道、聊天、附件、直播与资料界面已接入
+/// `features/control_plane/` 的真实 API 客户端；语音、屏幕共享、
+/// LiveKit 媒体与本机管理 IPC 仍为未实现占位。
+library;
+
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/runtime_config.dart';
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/ui/auth_page.dart';
+import 'package:zfvoice_client/ui/guide_page.dart';
+import 'package:zfvoice_client/ui/home_shell.dart';
 import 'package:zfvoice_client/ui/placeholder_pages.dart';
 
-/// 应用主题与路由骨架。
-///
-/// 状态：仅工程骨架。账户、服务器发现、频道、语音、聊天、附件、
-/// 屏幕共享与本机管理状态面板均为占位，不代表已实现功能。
-///
-/// 远端控制平面 v1 契约接入层已实现于 features/control_plane/（控制平面 56 个端点、
-/// 主机数据面 7 个端点、分块上传与断点续传），但尚未接入界面：
-/// 账户、服务器、频道、聊天、附件、直播等页面仍为占位。
 abstract final class AppTheme {
   static const Color seedColor = Color(0xFF8B78FF);
 
@@ -35,8 +40,71 @@ abstract final class ZFVoiceRoutes {
   static const String placeholder = '/placeholder';
 }
 
-class ZFVoiceApp extends StatelessWidget {
-  const ZFVoiceApp({super.key});
+class ZFVoiceApp extends StatefulWidget {
+  const ZFVoiceApp({super.key, this.client, this.injectedBaseUrl});
+
+  /// 测试或宿主注入的客户端；为 null 时按 `--dart-define` 创建并在退出时关闭。
+  final ControlPlaneClient? client;
+
+  /// 覆盖编译期注入的基址（测试用）。
+  final String? injectedBaseUrl;
+
+  @override
+  State<ZFVoiceApp> createState() => _ZFVoiceAppState();
+}
+
+class _ZFVoiceAppState extends State<ZFVoiceApp> {
+  ControlPlaneClient? _ownedClient;
+  AppSessionController? _session;
+  String? _configError;
+
+  @override
+  void initState() {
+    super.initState();
+    final ControlPlaneClient? injected = widget.client;
+    if (injected != null) {
+      _session = AppSessionController(client: injected);
+      return;
+    }
+    final String? raw = widget.injectedBaseUrl ?? RuntimeConfig.injectedBaseUrl;
+    if (raw == null) {
+      return;
+    }
+    final Uri? uri = Uri.tryParse(raw);
+    if (uri == null) {
+      _configError = '基址不是合法的 URL';
+      return;
+    }
+    try {
+      final ControlPlaneClient client = ControlPlaneClient(baseUrl: uri);
+      _ownedClient = client;
+      _session = AppSessionController(client: client);
+    } on ArgumentError {
+      _configError = '必须为 https（仅本机回环地址允许 http），且不含凭据、查询串或片段';
+    }
+  }
+
+  @override
+  void dispose() {
+    _session?.dispose();
+    _ownedClient?.close();
+    super.dispose();
+  }
+
+  Widget _root() {
+    final AppSessionController? session = _session;
+    if (session == null) {
+      return GuidePage(configError: _configError);
+    }
+    return ListenableBuilder(
+      listenable: session,
+      builder: (BuildContext context, _) {
+        return session.isAuthenticated
+            ? HomeShell(session: session)
+            : AuthPage(session: session);
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +120,7 @@ class ZFVoiceApp extends StatelessWidget {
         if (name == ZFVoiceRoutes.bootstrap) {
           return MaterialPageRoute<void>(
             settings: settings,
-            builder: (_) => const BootstrapPage(),
+            builder: (_) => _root(),
           );
         }
         final String feature = name.startsWith('${ZFVoiceRoutes.placeholder}/')

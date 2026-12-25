@@ -1,0 +1,421 @@
+/// 频道页：加入频道、成员、聊天消息与附件上传/预览。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/state/attachment_controller.dart';
+import 'package:zfvoice_client/state/channels_controller.dart';
+import 'package:zfvoice_client/state/chat_controller.dart';
+import 'package:zfvoice_client/state/view_status.dart';
+import 'package:zfvoice_client/ui/widgets/async_section.dart';
+
+class ChannelPage extends StatefulWidget {
+  const ChannelPage({
+    super.key,
+    required this.session,
+    required this.serverId,
+    required this.channel,
+  });
+
+  final AppSessionController session;
+  final String serverId;
+  final Channel channel;
+
+  @override
+  State<ChannelPage> createState() => _ChannelPageState();
+}
+
+class _ChannelPageState extends State<ChannelPage> {
+  late final ChatController _chat =
+      ChatController(widget.session, channelId: widget.channel.channelId);
+  late final ChannelsController _channels = ChannelsController(widget.session);
+  late final AttachmentController _attachments =
+      AttachmentController(widget.session);
+
+  final TextEditingController _messageInput = TextEditingController();
+  final TextEditingController _joinPassword = TextEditingController();
+  final TextEditingController _filePath = TextEditingController();
+  final TextEditingController _attachmentId = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_chat.load());
+  }
+
+  @override
+  void dispose() {
+    _chat.dispose();
+    _channels.dispose();
+    _attachments.dispose();
+    _messageInput.dispose();
+    _joinPassword.dispose();
+    _filePath.dispose();
+    _attachmentId.dispose();
+    super.dispose();
+  }
+
+  Future<void> _join() async {
+    final ChannelJoinResult? joined = await _channels.join(
+      channelId: widget.channel.channelId,
+      password: _joinPassword.text,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (joined == null) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '已加入房间 ${joined.roomName}'
+          '（发布：${joined.canPublish ? "允许" : "禁止"}，'
+          '订阅：${joined.canSubscribe ? "允许" : "禁止"}）',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMembers() async {
+    await _channels.loadMembers(widget.channel.channelId);
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('频道成员'),
+        content: SizedBox(
+          width: 360,
+          height: 320,
+          child: ListenableBuilder(
+            listenable: _channels,
+            builder: (BuildContext context, _) {
+              if (_channels.members.isEmpty) {
+                return const Center(child: Text('暂无可见成员'));
+              }
+              return ListView(
+                children: <Widget>[
+                  for (final Member member in _channels.members)
+                    ListTile(
+                      title: Text(member.nickname ?? member.userId),
+                      subtitle: Text('角色：${member.role.wireValue}'),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _upload() async {
+    final String? attachmentId = await _attachments.upload(
+      channelId: widget.channel.channelId,
+      filePath: _filePath.text.trim(),
+    );
+    if (!mounted || attachmentId == null) {
+      return;
+    }
+    _chat.attachPendingAttachment(attachmentId);
+    _attachmentId.text = attachmentId;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('附件已上传：$attachmentId（已绑定到下一条消息）')),
+    );
+  }
+
+  Future<void> _preview() async {
+    final bool ok = await _attachments.preview(_attachmentId.text.trim());
+    if (!mounted || !ok) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '已读取前 ${_attachments.previewLength} 字节'
+          '（${_attachments.previewContentType ?? "未知类型"}，'
+          '${_attachments.previewPartial ? "206 部分内容" : "200 完整响应"}）',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _send() async {
+    final String content = _messageInput.text;
+    if (content.trim().isEmpty) {
+      return;
+    }
+    final ChatMessage? sent = await _chat.send(content);
+    if (sent != null) {
+      _messageInput.clear();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Channel channel = widget.channel;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(channel.name),
+        actions: <Widget>[
+          IconButton(
+            key: const Key('channel-members-button'),
+            tooltip: '成员',
+            onPressed: () => unawaited(_showMembers()),
+            icon: const Icon(Icons.group_outlined),
+          ),
+        ],
+      ),
+      body: ListenableBuilder(
+        listenable: Listenable.merge(<Listenable>[_chat, _channels, _attachments]),
+        builder: (BuildContext context, _) {
+          return Column(
+            children: <Widget>[
+              if (channel.passwordRequired)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          key: const Key('join-password'),
+                          controller: _joinPassword,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: '频道密码',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        key: const Key('join-channel-button'),
+                        onPressed:
+                            _channels.actionBusy ? null : () => unawaited(_join()),
+                        child: const Text('加入频道'),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.tonal(
+                      key: const Key('join-channel-button'),
+                      onPressed:
+                          _channels.actionBusy ? null : () => unawaited(_join()),
+                      child: const Text('加入频道'),
+                    ),
+                  ),
+                ),
+              if (_channels.errorText != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Text(
+                    _channels.errorText!,
+                    key: const Key('join-error'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+              const Divider(height: 16),
+              Expanded(
+                child: AsyncSection(
+                  status: _chat.status,
+                  errorText: _chat.errorText,
+                  onRetry: () => unawaited(_chat.load()),
+                  emptyText: '暂无消息',
+                  child: ListView.builder(
+                    itemCount: _chat.messages.length + 1,
+                    itemBuilder: (BuildContext context, int index) {
+                      if (index == _chat.messages.length) {
+                        if (!_chat.hasMore) {
+                          return const SizedBox(height: 16);
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: OutlinedButton(
+                            key: const Key('messages-load-more'),
+                            onPressed: _chat.loadingMore
+                                ? null
+                                : () => unawaited(_chat.loadMore()),
+                            child: const Text('加载更早消息'),
+                          ),
+                        );
+                      }
+                      final ChatMessage message = _chat.messages[index];
+                      return ListTile(
+                        key: Key('message-${message.messageId}'),
+                        title: Text(message.senderDisplayName ?? message.senderId),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(message.content),
+                            if (message.attachmentIds.isNotEmpty)
+                              Text(
+                                '附件：${message.attachmentIds.join(", ")}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                        trailing: IconButton(
+                          key: Key('delete-${message.messageId}'),
+                          tooltip: '删除消息',
+                          onPressed: _chat.actionBusy
+                              ? null
+                              : () => unawaited(_chat.delete(message.messageId)),
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              if (_chat.errorText != null && _chat.status == ViewStatus.ready)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    _chat.errorText!,
+                    key: const Key('chat-action-error'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+              _AttachmentBar(
+                attachments: _attachments,
+                filePath: _filePath,
+                attachmentId: _attachmentId,
+                onUpload: () => unawaited(_upload()),
+                onPreview: () => unawaited(_preview()),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          key: const Key('message-input'),
+                          controller: _messageInput,
+                          maxLength: Contract.maxMessageLength,
+                          decoration: InputDecoration(
+                            labelText: '消息（≤${Contract.maxMessageLength} 字符）',
+                            helperText: _chat.pendingAttachmentId == null
+                                ? '最多附带 1 个附件'
+                                : '已绑定附件：${_chat.pendingAttachmentId}',
+                          ),
+                          onSubmitted: (_) => unawaited(_send()),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        key: const Key('send-message-button'),
+                        onPressed:
+                            _chat.actionBusy ? null : () => unawaited(_send()),
+                        child: const Text('发送'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _AttachmentBar extends StatelessWidget {
+  const _AttachmentBar({
+    required this.attachments,
+    required this.filePath,
+    required this.attachmentId,
+    required this.onUpload,
+    required this.onPreview,
+  });
+
+  final AttachmentController attachments;
+  final TextEditingController filePath;
+  final TextEditingController attachmentId;
+  final VoidCallback onUpload;
+  final VoidCallback onPreview;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  key: const Key('attachment-path'),
+                  controller: filePath,
+                  decoration: const InputDecoration(
+                    labelText: '本机文件路径（流式上传，不整文件入内存）',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.tonal(
+                key: const Key('upload-attachment-button'),
+                onPressed: attachments.actionBusy ? null : onUpload,
+                child: const Text('上传附件'),
+              ),
+            ],
+          ),
+          if (attachments.actionBusy) ...<Widget>[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: attachments.totalBytes == 0 ? null : attachments.progress),
+            const SizedBox(height: 4),
+            Text(
+              '已上传 ${attachments.uploadedBytes} / ${attachments.totalBytes} 字节'
+              '（当前不支持中途取消）',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          if (attachments.errorText != null)
+            Text(
+              attachments.errorText!,
+              key: const Key('attachment-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  key: const Key('attachment-id'),
+                  controller: attachmentId,
+                  decoration: const InputDecoration(
+                    labelText: '附件 ID（预览前 1 KB）',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                key: const Key('preview-attachment-button'),
+                onPressed: attachments.actionBusy ? null : onPreview,
+                child: const Text('预览下载'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

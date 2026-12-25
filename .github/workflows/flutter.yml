@@ -48,7 +48,8 @@ jobs:
       - name: 单元测试与 Widget 测试
         run: flutter test
 
-  # 可选实验步骤：平台工程尚未生成，APK / Windows 发布产物尚未验证。
+  # 可选实验步骤：平台工程已提交（client/android、client/windows），但 APK / Windows
+  # 产物尚未在 CI 上验证（Windows 需要完整的 Visual Studio C++ 工作负载）。
   # 默认不执行；只有在 workflow_dispatch 中显式勾选 run_unverified_builds 才会运行。
   unverified-release-builds:
     name: 可选实验构建 (${{ matrix.target }}, 尚未验证)
@@ -60,11 +61,9 @@ jobs:
         include:
           - os: ubuntu-latest
             target: apk
-            platforms: android
             build_command: flutter build apk --release
           - os: windows-latest
             target: windows
-            platforms: windows,android
             build_command: flutter build windows --release
     runs-on: ${{ matrix.os }}
     defaults:
@@ -79,8 +78,6 @@ jobs:
           channel: stable
           flutter-version: "3.24.5"
           cache: true
-      - name: 生成平台工程（尚未验证）
-        run: flutter create --platforms=${{ matrix.platforms }} .
       - name: 拉取依赖
         run: flutter pub get
       - name: 构建 ${{ matrix.target }}（尚未验证，可能失败）

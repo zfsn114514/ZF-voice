@@ -1,0 +1,132 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/state/chat_controller.dart';
+import 'package:zfvoice_client/state/view_status.dart';
+
+import 'controller_test_support.dart';
+
+const String kChannelId = '019a0000-0000-7000-8000-000000000004';
+
+void main() {
+  group('ChatController', () {
+    test('发送消息携带 UUIDv7 幂等键', () async {
+      final List<String?> keys = <String?>[];
+      final ChatController controller = ChatController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            keys.add(request.headers[ContractHeaders.idempotencyKey]);
+            return jsonResponse(loadExampleJson('message'));
+          },
+        ),
+        channelId: kChannelId,
+      );
+
+      final ChatMessage? sent = await controller.send('你好');
+
+      expect(sent, isNotNull);
+      expect(keys, hasLength(1));
+      expect(keys.single, isNotNull);
+      expect(isUuidV7(keys.single!), isTrue);
+      expect(controller.messages, hasLength(1));
+    });
+
+    test('同一内容失败后重试复用同一幂等键，内容变化则换键', () async {
+      final List<String?> keys = <String?>[];
+      bool failNext = true;
+      final ChatController controller = ChatController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            keys.add(request.headers[ContractHeaders.idempotencyKey]);
+            if (failNext) {
+              failNext = false;
+              return errorResponse('service_unavailable', 'upstream', statusCode: 503);
+            }
+            return jsonResponse(loadExampleJson('message'));
+          },
+        ),
+        channelId: kChannelId,
+      );
+
+      final ChatMessage? first = await controller.send('重试内容');
+      expect(first, isNull);
+      expect(controller.status, ViewStatus.error);
+
+      final ChatMessage? second = await controller.send('重试内容');
+      expect(second, isNotNull);
+      expect(keys[0], keys[1]);
+
+      await controller.send('另一条内容');
+      expect(keys[2], isNot(keys[1]));
+    });
+
+    test('附件 ID 随消息发送且成功后清空待发附件', () async {
+      final List<Map<String, Object?>> bodies = <Map<String, Object?>>[];
+      final ChatController controller = ChatController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            bodies.add(decodeJsonBody(request));
+            return jsonResponse(loadExampleJson('message'));
+          },
+        ),
+        channelId: kChannelId,
+      );
+      controller.attachPendingAttachment('019a0000-0000-7000-8000-000000000006');
+
+      await controller.send('带附件');
+
+      expect(bodies.single['attachmentIds'], <String>['019a0000-0000-7000-8000-000000000006']);
+      expect(controller.pendingAttachmentId, isNull);
+    });
+
+    test('删除消息后从列表移除', () async {
+      final ChatController controller = ChatController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            if (request.method == 'GET') {
+              return jsonResponse(
+                pageBody(<Object?>[loadExampleJson('message')]),
+              );
+            }
+            return jsonResponse(null, statusCode: 204);
+          },
+        ),
+        channelId: kChannelId,
+      );
+
+      await controller.load();
+      expect(controller.messages, hasLength(1));
+
+      final bool ok = await controller.delete(controller.messages.single.messageId);
+
+      expect(ok, isTrue);
+      expect(controller.messages, isEmpty);
+    });
+
+    test('cursor 分页加载更多', () async {
+      final List<String?> cursors = <String?>[];
+      final ChatController controller = ChatController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            cursors.add(request.uri.queryParameters['cursor']);
+            final bool first = request.uri.queryParameters['cursor'] == null;
+            return jsonResponse(
+              pageBody(
+                <Object?>[loadExampleJson('message')],
+                nextCursor: first ? 'older-page' : null,
+                hasMore: first,
+              ),
+            );
+          },
+        ),
+        channelId: kChannelId,
+      );
+
+      await controller.load();
+      await controller.loadMore();
+
+      expect(controller.messages, hasLength(2));
+      expect(cursors, <String?>[null, 'older-page']);
+      expect(controller.hasMore, isFalse);
+    });
+  });
+}

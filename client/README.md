@@ -2,31 +2,57 @@
 
 本目录包含面向 Windows 和 Android 的 Flutter 客户端源码。
 
-## 当前状态（G-01 骨架 + v1 API 接入层）
-
-已建立可维护的工程骨架、本地状态模型层与 v1 契约 API 客户端层：
+## 当前状态（平台工程已生成 + v1 API 接入层 + 业务界面骨架）
 
 - 工程配置与静态分析规则：`pubspec.yaml`、`analysis_options.yaml`、`.github/workflows/flutter.yml`（CI 固定 Flutter 3.24.5，运行 `flutter analyze` 与 `flutter test`）。
-- `lib/core/`：配置常量、脱敏错误模型、`Result` 类型与日志脱敏工具。
-- `lib/features/host_status/`：严格镜像 `server/internal/hoststatus/types.go` 的 33 个五维状态 JSON 字段、状态枚举与不变量校验（进程未运行则健康绝不就绪；注册未配置如实报告 `unconfigured`；公网默认 `unverified`）。
-- `lib/features/local_management/`：受保护 IPC 的抽象接口与 `host.status` / `livekit.status` 请求模型，包含空参数与 `bad_request` 语义；**不伪造已连接或模拟状态**。
+- 平台工程：`windows/`、`android/`（`flutter create --platforms=windows,android --project-name zfvoice_client --org com.zfvoice .`；应用显示名 ZFVoice；Android 主清单仅新增 `INTERNET` 权限；未添加签名密钥或额外权限）。
+- `lib/core/`：配置常量、运行时注入（`--dart-define`）、脱敏错误模型、`Result` 类型与日志脱敏工具。
+- `lib/features/host_status/`：严格镜像 `server/internal/hoststatus/types.go` 的 33 个五维状态 JSON 字段、状态枚举与不变量校验。
+- `lib/features/local_management/`：受保护 IPC 的抽象接口与 `host.status` / `livekit.status` 请求模型；**不伪造已连接或模拟状态**。
 - `lib/features/control_plane/`：v1 API 契约客户端接入层（零第三方依赖，HTTP 基于 `dart:io`）：
-  - 契约常量/格式校验（UUIDv7、RFC3339 UTC、SHA-256、MIME、HTTPS/WSS URL）、全部请求与响应模型严格解析（未知字段忽略、未知枚举降级为 `unknown`）。
-  - 可注入 `ApiTransport`（默认 `IoApiTransport`：拒绝重定向与无效证书、JSON 响应限 8 MiB、流式下载）、统一错误信封解析（23 个规范错误码 + `requestId`/`details`/`Retry-After`，消息与 details 脱敏截断）与 `ResponseMeta`（限流头、`Idempotency-Replayed`）。
-  - 自动附加 `Authorization`、`X-Protocol-Version: 1`、`X-Request-Id`（UUIDv7），按端点要求强制 `Idempotency-Key`；本地参数校验失败返回 `validation_error` 且不发送请求。
-  - 覆盖已实现的全部控制平面 56 个端点：`auth`、`oauth`、`servers`、`channels`、`liveKit`、`chat`、`attachments`、`livestreams`、`profile`；内存 `SessionStore`（令牌不落盘、不写日志）。
-  - 主机数据面 7 个端点：`HostDataClient`（上传会话创建/查询/中止/分块 PUT/完成/附件 Range 下载/删除）与 `AttachmentUploader`（本地 SHA-256、分块读取、进度回调、断点续传、失败重试上限）。
+  - 契约常量/格式校验、全部请求与响应模型严格解析（未知字段忽略、未知枚举降级为 `unknown`）。
+  - 可注入 `ApiTransport`（默认 `IoApiTransport`：拒绝重定向与无效证书、JSON 响应限 8 MiB、流式下载）、统一错误信封解析与 `ResponseMeta`。
+  - 覆盖全部控制平面 56 个端点；内存 `SessionStore`（令牌不落盘、不写日志）。
+  - 主机数据面 7 个端点：`HostDataClient` 与 `AttachmentUploader`（本地 SHA-256、分块、进度、断点续传、失败重试上限）。
   - `sha256.dart`：纯 Dart FIPS 180-4 SHA-256（支持流式与任意分片）。
-- `lib/app.dart`、`lib/main.dart`、`lib/ui/placeholder_pages.dart`：主题、路由与明确标注的占位页。
-- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、Widget 冒烟测试，共 126 项。
+- `lib/state/`：`AppSessionController`（登录/注册/退出/登录失效）与统一 `AsyncController`（`loading/ready/empty/error/unauthorized/rateLimited`），以及服务器、频道、聊天、附件、直播、资料控制器。
+- `lib/ui/`：配置引导页、登录/注册页、响应式主界面（宽屏 `NavigationRail` + 内容区，窄屏 `NavigationBar`）、服务器发现/创建、服务器详情与频道、频道聊天与附件、直播广场、个人资料；`placeholder_pages.dart` 保留未知路由占位页。
+- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、控制器单元测试与 Widget 流程测试，共 159 项。
 
-**尚未实现：** 真实 Named Pipe 客户端、Windows UAC 提权交互/受限 broker、状态面板；账户、服务器、频道、聊天、附件、直播等业务 UI 与状态管理；真实服务联调与持久化会话存储；LiveKit 媒体与音频处理、屏幕共享；主机数据面带宽限制、下载授权凭据与真实 5 GB 端到端验收。占位页与接入层不代表对应界面功能已可用。
+## 运行方式
+
+必须通过 `--dart-define` 注入控制平面基址（源码中不硬编码任何服务器地址，未注入时显示配置引导页，不自动连接）：
+
+```
+flutter run --dart-define=ZFVOICE_API_BASE_URL=https://<你的控制平面域名>
+```
+
+本地开发可使用回环地址（仅回环允许 `http`）：`--dart-define=ZFVOICE_API_BASE_URL=http://127.0.0.1:8787`。
+基址不得包含凭据、查询串或片段。
+
+## 已实现的界面与交互（均为真实 API 调用，非静态假数据）
+
+- 账户：登录、注册（含邀请码）、退出；401/`expired` 清会话并回登录页；错误展示 `ApiFailure.message`、请求 ID 与 429 `Retry-After` 秒数。OAuth 仅提供说明入口，**不发起任何登录**。
+- 服务器：公开服务器发现（cursor 分页、加载更多、空态/错误态）、创建服务器（一次性主机注册令牌仅在创建后显示一次，客户端不保存）。
+- 频道：列表、创建（名称/主题/可见性/密码/白名单）、加入（密码由服务端校验）、成员列表。
+- 聊天：消息 cursor 分页、发送（显式 UUIDv7 幂等键；同一内容失败重试复用同一键）、删除；500 字符与单附件限制的前端提示。
+- 附件：上传（`authorizeUpload` → `HostDataClient` → `AttachmentUploader`，`File.openRead` 流式分块、进度显示、5 GB 客户端校验）；**当前不支持中途取消，因此界面不提供取消按钮**。下载仅支持按 `Range` 预览前 1 KB。
+- 直播：公开直播目录、详情、提交开播申请。
+- 个人资料：查看与编辑（`If-Match` 版本；412 冲突提示并刷新为最新版本）。
+
+## 仍为占位 / 未实现
+
+- 语音与 LiveKit 媒体、屏幕共享、设备选择与音量控制；频道成员治理（封禁/禁言/角色）、频道白名单编辑、直播心跳/结束/观看；OAuth 登录与回调；未读提示与移动端聊天控制。
+- 附件下载/删除授权凭据仍是已知缺口：下载地址不符合主机数据面形状（`.../v1/host/attachments/{id}`）时界面显示明确错误，不伪造下载成功。
+- 真实 Named Pipe IPC 客户端、UAC 提权交互、状态面板；持久化会话存储（当前为内存 `SessionStore`，已预留注入点）。
+- 与真实控制平面/主机数据面的联调；旧版控件逐项对照与截图/交互验收。
 
 Android 仅作为客户端平台。Windows 除客户端外，还将提供独立的 Go 服务管理能力。
 
 ## 环境要求与验证状态
 
-- Flutter SDK，Dart 版本 3.5 或更高。
-- 在 Windows 上构建时启用 Windows 桌面支持；构建 Android 版本需要 Android SDK 和对应工具链。
-- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（126 项全部通过）；CI `.github/workflows/flutter.yml` 固定同一版本。
-- 仍需通过 Flutter SDK 生成 Windows 和 Android 平台工程，并完成构建与平台 smoke 验证；当前 `client/` 下尚无 `windows/`、`android/` 平台目录，未声称任何平台构建成功。
+- Flutter SDK 3.24.5（Dart 3.5.4）。
+- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（159 项全部通过）。
+- **Android**：`flutter build apk --debug` 已真实构建成功（`build/app/outputs/flutter-apk/app-debug.apk`）。构建需要 `ANDROID_HOME` 指向可用 SDK 且使用 JDK 17–20（默认 JDK 25 与 Gradle 8.3 不兼容会失败）。APK 尚未在真机或模拟器安装运行。
+- **Windows**：`flutter build windows --debug` **未通过**。`flutter doctor -v` 报告 Visual Studio 生成工具 2022 安装不完整，缺少可用 C++ 工具链；未安装任何工具链，Windows 构建与平台 smoke 验证仍未完成。
+- 构建产物不提交仓库；CI 状态以 GitHub Actions 实际结果为准。
