@@ -72,7 +72,7 @@ This document tracks legacy behavior that must be inspected and preserved. A fea
 
 ## 6. Admin and operations
 
-- [ ] Existing admin pages and controls.
+- [x] Existing admin pages and controls — `assets/js/admin-voice.js` and its API bindings inspected; see Section 21.
 - [x] User and invitation management — legacy admin API routes inspected; see Section 20.
 - [x] Server/channel settings — legacy Worker admin routes inspected; server-scoped redesign still required.
 - [x] Audit events — legacy audit writer and read endpoint inspected; see Section 20.
@@ -384,3 +384,15 @@ Source: `src/voice-auth.js` (including `adminContext`, registration/login, profi
 - [ ] Make account creation and identity linking transaction-safe or implement tested compensating actions.
 - [ ] Ensure disabled/banned accounts are rejected consistently by all API, WebSocket ticket, file, and media-token paths.
 - [ ] Add tests for role demotion, account disable/ban, deletion with each avatar format, linked-provider cleanup, orphaned SFU sessions, and partial registration failure.
+
+
+## 21. Legacy administrator UI — verified
+
+Source: `assets/js/admin-voice.js`.
+
+- [x] The legacy admin experience injects a dedicated “ZF语音” tab and management pane into the existing ZFSN admin interface; it is not a standalone server-owner console.
+- [x] The panel includes invite-code creation/listing/revocation, user search and role/status/password/delete actions, registration/captcha/guest/private-channel policy, recent audit events, channel creation/edit/delete/reordering, audio codec settings, screen-share limits, and optional self-hosted SFU configuration.
+- [x] The panel's request wrapper supports the site's global `X-Admin-Token` and same-origin voice-admin session path. The legacy interface is therefore coupled to the existing ZFSN admin shell and global-admin authentication.
+- [x] The displayed operational summary is based on loaded channel/user/invite/server records. It is not a live host dashboard with Windows process/service status, CPU, RAM, disk, bandwidth, per-user traffic, host heartbeat, or server recovery controls.
+- [x] The inspected panel has no cross-server live directory moderation, stream application approval queue, multi-stream viewer operations, or per-server role/member management.
+- [ ] Rebuild the new administration experience around the Windows host service and server-scoped permissions. Preserve the legacy management capabilities where applicable, but do not carry over the injected ZFSN admin-shell dependency.
