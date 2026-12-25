@@ -73,6 +73,7 @@ void main() {
     await tester.tap(find.text('general'));
     await tester.pumpAndSettle();
     expect(find.text('Hello from Windows!'), findsOneWidget);
+    expect(find.byKey(const Key('delete-attachment-button')), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('message-input')), '新消息');
     await tester.tap(find.byKey(const Key('send-message-button')));

@@ -152,6 +152,20 @@ class _ChannelPageState extends State<ChannelPage> {
     );
   }
 
+  Future<void> _delete() async {
+    final String attachmentId = _attachmentId.text.trim();
+    final bool ok = await _attachments.delete(attachmentId);
+    if (!mounted || !ok) {
+      return;
+    }
+    if (_chat.pendingAttachmentId == attachmentId) {
+      _chat.attachPendingAttachment(null);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('附件已删除：$attachmentId')),
+    );
+  }
+
   Future<void> _send() async {
     final String content = _messageInput.text;
     if (content.trim().isEmpty) {
@@ -298,6 +312,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 attachmentId: _attachmentId,
                 onUpload: () => unawaited(_upload()),
                 onPreview: () => unawaited(_preview()),
+                onDelete: () => unawaited(_delete()),
               ),
               SafeArea(
                 top: false,
@@ -345,6 +360,7 @@ class _AttachmentBar extends StatelessWidget {
     required this.attachmentId,
     required this.onUpload,
     required this.onPreview,
+    required this.onDelete,
   });
 
   final AttachmentController attachments;
@@ -352,6 +368,7 @@ class _AttachmentBar extends StatelessWidget {
   final TextEditingController attachmentId;
   final VoidCallback onUpload;
   final VoidCallback onPreview;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -402,15 +419,21 @@ class _AttachmentBar extends StatelessWidget {
                   key: const Key('attachment-id'),
                   controller: attachmentId,
                   decoration: const InputDecoration(
-                    labelText: '附件 ID（预览前 1 KB）',
+                    labelText: '附件 ID（预览前 1 KB / 删除）',
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               OutlinedButton(
                 key: const Key('preview-attachment-button'),
                 onPressed: attachments.actionBusy ? null : onPreview,
                 child: const Text('预览下载'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: const Key('delete-attachment-button'),
+                onPressed: attachments.actionBusy ? null : onDelete,
+                child: const Text('删除附件'),
               ),
             ],
           ),
