@@ -13,10 +13,10 @@
 - Windows 服务默认配置为自动启动。
 - Windows Service 收到停止请求时，会取消服务上下文并等待 HTTP 服务优雅关闭。
 - LiveKit v1.14.1 Windows AMD64 官方发行资产已固定版本与 SHA-256；安装器会先校验整个 ZIP，再安全提取指定可执行文件。
-- LiveKit 子进程管理器已实现：启动、状态查询、停止、日志输出和单备份日志轮转。
+- LiveKit 子进程管理器已实现：启动、状态查询、停止、日志输出和单备份日志轮转；Windows 使用 Job Object 管理进程树，关闭 Job 时自动清理其子进程。
 - LiveKit supervisor 已实现有上限的指数退避重启策略，并支持在重启后等待健康探测通过。
 - LiveKit 配置生成器可生成随机 API key/secret，并渲染当前单节点、无 TURN 的端口配置；它只返回配置内容，不会擅自将密钥写入磁盘。
-- Windows DPAPI 加解密封装已实现，采用当前 Windows 服务账户的用户范围；Windows 原生 CI 正在验证往返加解密。尚未实现受限 ACL 的密钥文件持久化，也尚未接入服务启动流程。
+- Windows DPAPI 加解密封装已实现，采用当前 Windows 服务账户的用户范围；尚未实现受限 ACL 的密钥文件持久化，也尚未接入服务启动流程。
 
 ## 本地开发运行
 
@@ -57,7 +57,7 @@ go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 
 - 管理 HTTP API 仅监听本机回环地址，尚未实现管理 API 的身份验证和 IPC 授权协议。
 - LiveKit 安装器、进程管理器和 supervisor 目前是独立模块，尚未接入 Windows Service 启停流程。
-- 当前进程停止策略使用直接终止子进程；Windows Job Object、子进程树清理和优雅关闭尚未实现。
+- Windows 已使用 Job Object 终止 LiveKit 进程树；尚未实现 LiveKit 应用层优雅关闭。若宿主环境不允许将子进程加入 Job Object，LiveKit 启动将失败，而不会降级为可能遗留进程的模式。
 - 已实现 LiveKit v1.14.1 `GET /` 就绪探测（HTTP 200 表示节点就绪，非 200 视为未就绪），supervisor 支持启动后等待健康检查；但尚未接入 Windows Service 入口。
 - supervisor 尚未接入服务入口，重启策略尚未在真实 Windows Service 环境验证。
 - 尚未实现 Windows 事件日志、DPAPI Secret 存储、安装包提权界面和升级回滚。
@@ -67,7 +67,7 @@ go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 ## 后续实现顺序
 
 1. 本机 IPC 身份验证、请求授权和防重放。
-2. LiveKit Windows 子进程树管理、服务就绪探测和 supervisor 集成。
+2. LiveKit supervisor、进程树管理和服务就绪探测接入 Windows Service。
 3. LiveKit 配置生成、API key/secret 保护和 Windows ACL。
 4. Windows 服务恢复策略、事件日志、安装器和升级回滚。
 5. 服务器注册、心跳和服务器级权限策略。
