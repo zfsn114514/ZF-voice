@@ -1,0 +1,143 @@
+{
+  "title": "UploadSession",
+  "description": "Host-side resumable upload session; only bytes for missing chunks are transmitted.",
+  "type": "object",
+  "required": [
+    "uploadSessionId",
+    "serverId",
+    "channelId",
+    "uploaderId",
+    "status",
+    "maxBytes",
+    "chunkSize",
+    "uploadedBytes",
+    "receivedChunkIndexes",
+    "createdAt",
+    "expiresAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "uploadSessionId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "channelId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "uploaderId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "completed",
+        "aborted",
+        "expired"
+      ]
+    },
+    "maxBytes": {
+      "const": 5000000000
+    },
+    "chunkSize": {
+      "type": "integer",
+      "minimum": 1048576,
+      "maximum": 16777216
+    },
+    "totalBytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 5000000000
+    },
+    "uploadedBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000000000
+    },
+    "receivedChunkIndexes": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 596
+      }
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "expiresAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$defs": {
+    "UploadChunkResult": {
+      "type": "object",
+      "required": [
+        "chunkIndex",
+        "chunkSizeBytes",
+        "uploadedBytes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chunkIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 596
+        },
+        "chunkSizeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16777216
+        },
+        "uploadedBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000000000
+        }
+      }
+    },
+    "UploadCompleteResult": {
+      "type": "object",
+      "required": [
+        "attachmentId",
+        "sizeBytes",
+        "sha256Hex",
+        "mimeType",
+        "filename",
+        "committedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "attachmentId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000000000
+        },
+        "sha256Hex": {
+          "$ref": "./common.json#/$defs/sha256Hex"
+        },
+        "mimeType": {
+          "$ref": "./common.json#/$defs/mimeType"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "committedAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/uploadSession.json"
+}

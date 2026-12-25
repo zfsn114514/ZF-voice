@@ -1,0 +1,48 @@
+{
+  "title": "Session",
+  "description": "Session metadata. The raw session token is returned only in AuthResult.sessionToken and is never stored in cleartext.",
+  "type": "object",
+  "required": [
+    "sessionId",
+    "userId",
+    "createdAt",
+    "expiresAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sessionId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "userId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "deviceLabel": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 128
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "lastSeenAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "expiresAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "revokedAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/session.json"
+}

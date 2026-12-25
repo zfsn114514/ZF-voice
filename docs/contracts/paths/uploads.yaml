@@ -1,0 +1,582 @@
+"/v1/channels/{channelId}/attachments/upload-authorization":
+  "post":
+    "operationId": "authorizeUpload"
+    "summary": "Issue single-purpose short-lived upload authorization"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+      - "quota_exceeded"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "channelId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "requestBody":
+      "required": true
+      "description": "Upload intent: filename, mimeType, sizeBytes <= 5000000000, sha256Hex"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/UploadAuthorizationRequest"
+          "x-example-ref": "../examples/reqUploadAuthorization.example.json"
+    "responses":
+      "201":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/attachment.json#/$defs/UploadAuthorization"
+            "x-example-ref": "../examples/uploadAuthorization.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/attachments/{attachmentId}":
+  "get":
+    "operationId": "getAttachmentMetadata"
+    "summary": "Get attachment metadata from control plane"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "attachmentId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/attachment.json"
+            "x-example-ref": "../examples/attachment.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/host/uploads":
+  "post":
+    "operationId": "createUploadSession"
+    "summary": "Create resumable upload session directly on owner host"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "upload-token"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+      - "payload_too_large"
+      - "quota_exceeded"
+    "security":
+      -
+        "UploadBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+    "requestBody":
+      "required": true
+      "description": "Upload session payload: filename, mimeType, totalBytes, sha256Hex"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/CreateUploadSessionRequest"
+          "x-example-ref": "../examples/reqCreateUploadSession.example.json"
+    "responses":
+      "201":
+        "description": "Direct to host HTTPS; control plane never proxies file bytes"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/uploadSession.json"
+            "x-example-ref": "../examples/uploadSession.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/host/uploads/{uploadSessionId}":
+  "get":
+    "operationId": "getUploadSession"
+    "summary": "Query upload session progress for resumption"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "upload-token"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "UploadBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "uploadSessionId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/uploadSession.json"
+            "x-example-ref": "../examples/uploadSession.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+  "delete":
+    "operationId": "abortUpload"
+    "summary": "Abort upload session and remove temporary file"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "upload-token"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "UploadBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "uploadSessionId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/host/uploads/{uploadSessionId}/chunks/{chunkIndex}":
+  "put":
+    "operationId": "uploadChunk"
+    "summary": "Stream a single chunk to temporary file"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "upload-token"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "payload_too_large"
+      - "quota_exceeded"
+      - "rate_limited"
+      - "request_timeout"
+      - "internal_error"
+    "security":
+      -
+        "UploadBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "uploadSessionId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+      -
+        "name": "chunkIndex"
+        "in": "path"
+        "required": true
+        "schema":
+          "type": "integer"
+          "minimum": 0
+      -
+        "$ref": "../common.yaml#/components/parameters/ChunkSha256"
+    "requestBody":
+      "required": true
+      "description": "Raw chunk bytes (1 MiB..16 MiB except final chunk); streamed to disk, never buffered whole"
+      "content":
+        "application/octet-stream":
+          "schema":
+            "type": "string"
+            "format": "binary"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/uploadSession.json#/$defs/UploadChunkResult"
+            "x-example-ref": "../examples/uploadChunkResult.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/host/uploads/{uploadSessionId}/complete":
+  "post":
+    "operationId": "completeUpload"
+    "summary": "Verify total size and SHA-256 then atomically commit"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "upload-token"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+      - "payload_too_large"
+      - "quota_exceeded"
+      - "precondition_failed"
+    "security":
+      -
+        "UploadBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "uploadSessionId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "requestBody":
+      "required": true
+      "description": "Completion payload: totalBytes, sha256Hex, filename, mimeType"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/CompleteUploadRequest"
+          "x-example-ref": "../examples/reqCompleteUpload.example.json"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/uploadSession.json#/$defs/UploadCompleteResult"
+            "x-example-ref": "../examples/uploadCompleteResult.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/host/attachments/{attachmentId}":
+  "get":
+    "operationId": "downloadAttachment"
+    "summary": "Download attachment with single Range support"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated-or-download-token"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "range_not_satisfiable"
+      - "rate_limited"
+      - "request_timeout"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "attachmentId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+      -
+        "$ref": "../common.yaml#/components/parameters/Range"
+    "responses":
+      "206":
+        "description": "Partial content (206) when Range is present"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "200":
+        "description": "Full content"
+        "content":
+          "application/octet-stream":
+            "schema":
+              "type": "string"
+              "format": "binary"
+      "416":
+        "$ref": "../common.yaml#/components/responses/Error"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+  "delete":
+    "operationId": "deleteAttachment"
+    "summary": "Delete attachment and release storage quota"
+    "tags": "Uploads"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "uploader-or-admin"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "attachmentId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"

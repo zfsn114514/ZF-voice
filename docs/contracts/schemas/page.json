@@ -1,0 +1,27 @@
+{
+  "title": "PageResponse",
+  "description": "Cursor pagination envelope shared by all list endpoints.",
+  "type": "object",
+  "required": [
+    "items",
+    "nextCursor",
+    "hasMore"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array"
+    },
+    "nextCursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "hasMore": {
+      "type": "boolean"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/page.json"
+}

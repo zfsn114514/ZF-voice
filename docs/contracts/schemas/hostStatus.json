@@ -1,0 +1,245 @@
+{
+  "title": "StatusSnapshot",
+  "description": "FROZEN ADR-0002 five-dimension local management IPC snapshot (snake_case json tags from server/internal/hoststatus/types.go; explicit camelCase exception).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "timestamp",
+    "management",
+    "livekit",
+    "registration",
+    "public_reachability"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "timestamp": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "management": {
+      "$ref": "#/$defs/ManagementStatus"
+    },
+    "livekit": {
+      "$ref": "#/$defs/LiveKitStatus"
+    },
+    "registration": {
+      "$ref": "#/$defs/RegistrationStatus"
+    },
+    "public_reachability": {
+      "$ref": "#/$defs/PublicReachabilityStatus"
+    }
+  },
+  "$defs": {
+    "ManagementStatus": {
+      "type": "object",
+      "required": [
+        "ok",
+        "state",
+        "version",
+        "service_mode",
+        "protocol_version",
+        "uptime_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "state": {
+          "const": "running"
+        },
+        "version": {
+          "type": "string"
+        },
+        "service_mode": {
+          "type": "string"
+        },
+        "protocol_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "uptime_seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "LiveKitStatus": {
+      "type": "object",
+      "required": [
+        "managed",
+        "process",
+        "health"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "managed": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "process": {
+          "$ref": "#/$defs/LiveKitProcessStatus"
+        },
+        "health": {
+          "$ref": "#/$defs/LiveKitHealthStatus"
+        }
+      }
+    },
+    "LiveKitProcessStatus": {
+      "type": "object",
+      "required": [
+        "state",
+        "running",
+        "pid",
+        "restart_count",
+        "max_restarts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "stopped",
+            "starting",
+            "running",
+            "restarting",
+            "failed"
+          ]
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "started_at": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        "restart_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_restarts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_exit_at": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        "last_error": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "LiveKitHealthStatus": {
+      "type": "object",
+      "required": [
+        "state",
+        "ready",
+        "consecutive_failures"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "checking",
+            "healthy",
+            "unhealthy",
+            "timeout"
+          ]
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "last_checked_at": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        "latency_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "consecutive_failures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_error": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "RegistrationStatus": {
+      "type": "object",
+      "required": [
+        "state",
+        "registered"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "unconfigured",
+            "registering",
+            "registered",
+            "failed"
+          ]
+        },
+        "registered": {
+          "type": "boolean"
+        },
+        "server_id": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "PublicReachabilityStatus": {
+      "type": "object",
+      "required": [
+        "state",
+        "reachable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "unverified",
+            "checking",
+            "reachable",
+            "unreachable"
+          ]
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "checked_at": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^https://[^/?#\\s]+$",
+          "description": "scheme://host:port only; never credentials or query"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/hostStatus.json"
+}

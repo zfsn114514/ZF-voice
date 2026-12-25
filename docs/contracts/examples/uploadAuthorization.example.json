@@ -1,0 +1,10 @@
+{
+  "uploadToken": "upload-token-example-0123456789abcdef",
+  "uploadUrl": "https://voice.example.com/v1/host/uploads",
+  "serverId": "019a0000-0000-7000-8000-000000000003",
+  "channelId": "019a0000-0000-7000-8000-000000000004",
+  "userId": "019a0000-0000-7000-8000-000000000001",
+  "maxBytes": 5000000000,
+  "chunkSize": 8388608,
+  "expiresAt": "2026-12-25T09:00:00Z"
+}

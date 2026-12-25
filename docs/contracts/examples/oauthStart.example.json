@@ -1,0 +1,5 @@
+{
+  "authorizationUrl": "https://github.com/login/oauth/authorize?client_id=example",
+  "state": "abcdef0123456789abcdef0123456789",
+  "expiresAt": "2026-12-25T08:10:00Z"
+}

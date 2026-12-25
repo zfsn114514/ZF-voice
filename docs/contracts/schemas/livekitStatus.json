@@ -1,0 +1,7 @@
+{
+  "$ref": "./hostStatus.json#/$defs/LiveKitStatus",
+  "title": "LiveKitStatus",
+  "description": "FROZEN ADR-0002 livekit.status IPC result (process + health subtree only).",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/livekitStatus.json"
+}

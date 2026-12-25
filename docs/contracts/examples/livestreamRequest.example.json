@@ -1,0 +1,13 @@
+{
+  "requestId": "019a0000-0000-7000-8000-000000000009",
+  "serverId": "019a0000-0000-7000-8000-000000000003",
+  "channelId": "019a0000-0000-7000-8000-000000000004",
+  "applicantId": "019a0000-0000-7000-8000-000000000002",
+  "title": "Live Coding",
+  "coverUrl": "https://cdn.example.com/covers/live.webp",
+  "status": "pending",
+  "reviewedBy": null,
+  "reviewedAt": null,
+  "reason": null,
+  "createdAt": "2026-12-25T08:05:00.000000000Z"
+}

@@ -1,0 +1,13 @@
+{
+  "attachmentId": "019a0000-0000-7000-8000-000000000006",
+  "serverId": "019a0000-0000-7000-8000-000000000003",
+  "channelId": "019a0000-0000-7000-8000-000000000004",
+  "uploaderId": "019a0000-0000-7000-8000-000000000001",
+  "filename": "notes.pdf",
+  "mimeType": "application/pdf",
+  "sizeBytes": 5000000000,
+  "sha256Hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "downloadUrl": "https://voice.example.com/v1/attachments/019a0000-0000-7000-8000-000000000006",
+  "createdAt": "2026-12-25T08:05:00.000000000Z",
+  "deletedAt": null
+}

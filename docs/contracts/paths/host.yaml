@@ -1,0 +1,66 @@
+"/healthz":
+  "get":
+    "operationId": "hostHealthz"
+    "summary": "Loopback read-only health check (ADR-0001, implemented)"
+    "tags": "HostLocal"
+    "x-plane": "host-local"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "implemented"
+    "x-permission": "loopback-read-only"
+    "x-error-envelope": "host-http-legacy"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "method_not_allowed"
+      - "not_found"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+    "responses":
+      "200":
+        "description": "Service name, version and UTC timestamp only"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/health.json"
+            "x-example-ref": "../examples/health.example.json"
+      "405":
+        "$ref": "../common.yaml#/components/responses/HostHttpNotFound"
+      "default":
+        "$ref": "../common.yaml#/components/responses/HostHttpNotFound"
+"/readyz":
+  "get":
+    "operationId": "hostReadyz"
+    "summary": "Loopback read-only management API liveness (ADR-0001/0002, implemented)"
+    "tags": "HostLocal"
+    "x-plane": "host-local"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "implemented"
+    "x-permission": "loopback-read-only"
+    "x-error-envelope": "host-http-legacy"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "method_not_allowed"
+      - "not_found"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+    "responses":
+      "200":
+        "description": "Only means Go management API is alive; never LiveKit readiness"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/ready.json"
+            "x-example-ref": "../examples/ready.example.json"
+      "405":
+        "$ref": "../common.yaml#/components/responses/HostHttpNotFound"
+      "default":
+        "$ref": "../common.yaml#/components/responses/HostHttpNotFound"

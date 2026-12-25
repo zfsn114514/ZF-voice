@@ -1,0 +1,571 @@
+"/v1/livestreams":
+  "get":
+    "operationId": "discoverLivestreams"
+    "summary": "Cross-server public livestream directory"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "public"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unsupported_version"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/Cursor"
+      -
+        "$ref": "../common.yaml#/components/parameters/Limit"
+    "x-paginated": true
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/page.json"
+            "x-example-ref": "../examples/page.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/livestreams/{livestreamId}":
+  "get":
+    "operationId": "getLivestream"
+    "summary": "Get livestream details"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "public"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unsupported_version"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+      - "not_found"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "livestreamId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/livestream.json"
+            "x-example-ref": "../examples/livestream.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/servers/{serverId}/livestream-requests":
+  "post":
+    "operationId": "requestLivestream"
+    "summary": "Member applies to start a livestream"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "server-member"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "serverId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "requestBody":
+      "required": true
+      "description": "Application payload: channelId, title, coverUrl"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/CreateLivestreamRequestRequest"
+          "x-example-ref": "../examples/reqCreateLivestreamRequest.example.json"
+    "responses":
+      "201":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/livestream.json#/$defs/LivestreamRequest"
+            "x-example-ref": "../examples/livestreamRequest.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+  "get":
+    "operationId": "listLivestreamRequests"
+    "summary": "List pending/historical applications"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "owner-or-admin"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/Cursor"
+      -
+        "$ref": "../common.yaml#/components/parameters/Limit"
+      -
+        "name": "serverId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "x-paginated": true
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/page.json"
+            "x-example-ref": "../examples/page.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/servers/{serverId}/livestream-requests/{requestId}/decision":
+  "post":
+    "operationId": "decideLivestreamRequest"
+    "summary": "Owner approves or rejects an application"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "owner-or-admin"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "serverId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+      -
+        "name": "requestId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "requestBody":
+      "required": true
+      "description": "Decision payload: approved, title, coverUrl, reason"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/LivestreamDecisionRequest"
+          "x-example-ref": "../examples/reqLivestreamDecision.example.json"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/livestream.json#/$defs/LivestreamDecisionResult"
+            "x-example-ref": "../examples/livestreamDecision.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/livestreams/{livestreamId}/heartbeat":
+  "post":
+    "operationId": "livestreamHeartbeat"
+    "summary": "Livestream liveness and viewer count heartbeat"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "host-or-streamer"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-required"
+    "x-error-codes":
+      - "bad_request"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+    "security":
+      -
+        "HostBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "livestreamId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "requestBody":
+      "required": false
+      "description": "Optional viewerCount from host"
+      "content":
+        "application/json":
+          "schema":
+            "type": "object"
+            "additionalProperties": false
+            "properties":
+              "viewerCount":
+                "type": "integer"
+                "minimum": 0
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/livestream.json#/$defs/LivestreamHeartbeatResult"
+            "x-example-ref": "../examples/livestreamHeartbeatResult.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/livestreams/{livestreamId}/end":
+  "post":
+    "operationId": "endLivestream"
+    "summary": "End a livestream"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "host-or-streamer"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-required"
+    "x-error-codes":
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+    "security":
+      -
+        "HostBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "livestreamId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/livestreams/{livestreamId}/viewer-token":
+  "post":
+    "operationId": "issueViewerToken"
+    "summary": "Issue viewer-only LiveKit token for multi-view"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated-or-guest"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "livestreamId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/livekitToken.json"
+            "x-example-ref": "../examples/livekitToken.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/livestreams/{livestreamId}/reports":
+  "post":
+    "operationId": "reportLivestream"
+    "summary": "Report a livestream for moderation"
+    "tags": "Livestreams"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "livestreamId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "requestBody":
+      "required": true
+      "description": "Report payload: reason"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/ReportLivestreamRequest"
+          "x-example-ref": "../examples/reqReportLivestream.example.json"
+    "responses":
+      "201":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/livestream.json#/$defs/LivestreamReport"
+            "x-example-ref": "../examples/livestreamReport.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"

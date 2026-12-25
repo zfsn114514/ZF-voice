@@ -1,0 +1,169 @@
+{
+  "title": "Channel",
+  "type": "object",
+  "required": [
+    "channelId",
+    "serverId",
+    "name",
+    "visibility",
+    "passwordRequired",
+    "whitelistEnabled",
+    "createdBy",
+    "createdAt",
+    "updatedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "channelId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "topic": {
+      "type": "string",
+      "maxLength": 280
+    },
+    "visibility": {
+      "$ref": "./common.json#/$defs/channelVisibility"
+    },
+    "passwordRequired": {
+      "type": "boolean"
+    },
+    "whitelistEnabled": {
+      "type": "boolean"
+    },
+    "maxMembers": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/positiveInt"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "createdBy": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "updatedAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$defs": {
+    "Member": {
+      "type": "object",
+      "required": [
+        "serverId",
+        "userId",
+        "role",
+        "joinedAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "serverId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "userId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "role": {
+          "$ref": "./common.json#/$defs/serverRole"
+        },
+        "nickname": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        },
+        "joinedAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        "mutedUntil": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/rfc3339Utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bannedUntil": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/rfc3339Utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ChannelJoinResult": {
+      "type": "object",
+      "required": [
+        "channelId",
+        "serverId",
+        "roomName",
+        "joinedAt",
+        "canPublish",
+        "canSubscribe"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "channelId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "serverId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "roomName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "joinedAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        "canPublish": {
+          "type": "boolean"
+        },
+        "canSubscribe": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Whitelist": {
+      "type": "object",
+      "required": [
+        "channelId",
+        "userIds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "channelId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "userIds": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/uuid7"
+          }
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/channel.json"
+}

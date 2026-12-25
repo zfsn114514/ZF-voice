@@ -1,0 +1,13 @@
+{
+  "channelId": "019a0000-0000-7000-8000-000000000004",
+  "serverId": "019a0000-0000-7000-8000-000000000003",
+  "name": "general",
+  "topic": "Voice and chat",
+  "visibility": "public",
+  "passwordRequired": false,
+  "whitelistEnabled": false,
+  "maxMembers": 50,
+  "createdBy": "019a0000-0000-7000-8000-000000000001",
+  "createdAt": "2026-12-25T08:00:00.000000000Z",
+  "updatedAt": "2026-12-25T08:05:00.000000000Z"
+}

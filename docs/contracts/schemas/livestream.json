@@ -1,0 +1,256 @@
+{
+  "title": "Livestream",
+  "type": "object",
+  "required": [
+    "livestreamId",
+    "serverId",
+    "serverName",
+    "channelId",
+    "title",
+    "viewerCount",
+    "state",
+    "createdAt",
+    "updatedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "livestreamId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "serverName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "channelId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "coverUrl": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/httpUrl"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "viewerCount": {
+      "$ref": "./common.json#/$defs/nonNegativeInt"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "requested",
+        "approved",
+        "live",
+        "ended",
+        "rejected",
+        "offline"
+      ]
+    },
+    "startedAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "endedAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "updatedAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$defs": {
+    "LivestreamRequest": {
+      "type": "object",
+      "required": [
+        "requestId",
+        "serverId",
+        "channelId",
+        "applicantId",
+        "title",
+        "status",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "serverId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "channelId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "applicantId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "coverUrl": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/httpUrl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "reviewedBy": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/uuid7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewedAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/rfc3339Utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 280
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    },
+    "LivestreamHeartbeatResult": {
+      "type": "object",
+      "required": [
+        "livestreamId",
+        "viewerCount",
+        "nextHeartbeatSeconds",
+        "serverTime"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "livestreamId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "viewerCount": {
+          "$ref": "./common.json#/$defs/nonNegativeInt"
+        },
+        "nextHeartbeatSeconds": {
+          "$ref": "./common.json#/$defs/positiveInt"
+        },
+        "serverTime": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    },
+    "LivestreamDecisionResult": {
+      "type": "object",
+      "required": [
+        "request",
+        "livestream"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "$ref": "./livestream.json#/$defs/LivestreamRequest"
+        },
+        "livestream": {
+          "oneOf": [
+            {
+              "$ref": "./livestream.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "LivestreamReport": {
+      "type": "object",
+      "required": [
+        "reportId",
+        "livestreamId",
+        "reporterId",
+        "reason",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reportId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "livestreamId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "reporterId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "reviewed",
+            "dismissed"
+          ]
+        },
+        "createdAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/livestream.json"
+}

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "timestamp": "2026-12-25T08:00:00.000000000Z",
+  "management": {
+    "ok": true,
+    "state": "running",
+    "version": "0.2.0",
+    "service_mode": "windows-service",
+    "protocol_version": 1,
+    "uptime_seconds": 42
+  },
+  "livekit": {
+    "managed": true,
+    "process": {
+      "state": "running",
+      "running": true,
+      "pid": 1234,
+      "started_at": "2026-12-25T08:00:00.000000000Z",
+      "restart_count": 0,
+      "max_restarts": 5
+    },
+    "health": {
+      "state": "healthy",
+      "ready": true,
+      "last_checked_at": "2026-12-25T08:05:00.000000000Z",
+      "latency_ms": 3,
+      "consecutive_failures": 0
+    }
+  },
+  "registration": {
+    "state": "unconfigured",
+    "registered": false,
+    "reason": "server registration on the control plane is not configured on this host"
+  },
+  "public_reachability": {
+    "state": "unverified",
+    "reachable": false,
+    "reason": "no public endpoint is configured; public reachability has not been verified"
+  }
+}

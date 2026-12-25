@@ -1,0 +1,482 @@
+"/v1/auth/register":
+  "post":
+    "operationId": "register"
+    "summary": "Register a new account"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "public"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+    "requestBody":
+      "required": true
+      "description": "Registration payload: username, displayName, password, optional invitationCode"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/RegisterRequest"
+          "x-example-ref": "../examples/reqRegister.example.json"
+    "responses":
+      "201":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/auth.json"
+            "x-example-ref": "../examples/auth.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/login":
+  "post":
+    "operationId": "login"
+    "summary": "Authenticate with username and password"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "public"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "rate_limited"
+      - "internal_error"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+    "requestBody":
+      "required": true
+      "description": "Login payload: username, password"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/LoginRequest"
+          "x-example-ref": "../examples/reqLogin.example.json"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/auth.json"
+            "x-example-ref": "../examples/auth.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/logout":
+  "post":
+    "operationId": "logout"
+    "summary": "Revoke current session"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/me":
+  "get":
+    "operationId": "getMe"
+    "summary": "Get authenticated user"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/user.json"
+            "x-example-ref": "../examples/user.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/sessions/refresh":
+  "post":
+    "operationId": "refreshSession"
+    "summary": "Rotate current session token"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/auth.json"
+            "x-example-ref": "../examples/auth.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/sessions":
+  "get":
+    "operationId": "listSessions"
+    "summary": "List sessions of current user"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/Cursor"
+      -
+        "$ref": "../common.yaml#/components/parameters/Limit"
+    "x-paginated": true
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/page.json"
+            "x-example-ref": "../examples/page.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/sessions/{sessionId}":
+  "delete":
+    "operationId": "revokeSession"
+    "summary": "Revoke a specific session"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "self-or-operator"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "sessionId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/password":
+  "patch":
+    "operationId": "changePassword"
+    "summary": "Change password and revoke other sessions"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/account":
+  "delete":
+    "operationId": "deleteAccount"
+    "summary": "Delete own account and cascade identities and sessions"
+    "tags": "Account"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"

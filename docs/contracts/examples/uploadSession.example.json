@@ -1,0 +1,17 @@
+{
+  "uploadSessionId": "019a0000-0000-7000-8000-000000000007",
+  "serverId": "019a0000-0000-7000-8000-000000000003",
+  "channelId": "019a0000-0000-7000-8000-000000000004",
+  "uploaderId": "019a0000-0000-7000-8000-000000000001",
+  "status": "active",
+  "maxBytes": 5000000000,
+  "chunkSize": 8388608,
+  "totalBytes": 5000000000,
+  "uploadedBytes": 16777216,
+  "receivedChunkIndexes": [
+    0,
+    1
+  ],
+  "createdAt": "2026-12-25T08:05:00.000000000Z",
+  "expiresAt": "2026-12-25T09:00:00Z"
+}

@@ -1,0 +1,85 @@
+{
+  "title": "OAuthIdentity",
+  "type": "object",
+  "required": [
+    "provider",
+    "providerSubject",
+    "userId",
+    "linkedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "provider": {
+      "$ref": "./common.json#/$defs/oauthProvider"
+    },
+    "providerSubject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "userId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "linkedAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$defs": {
+    "OAuthStartResult": {
+      "type": "object",
+      "required": [
+        "authorizationUrl",
+        "state",
+        "expiresAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "authorizationUrl": {
+          "$ref": "./common.json#/$defs/httpUrl"
+        },
+        "state": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 256
+        },
+        "expiresAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    },
+    "OAuthCallbackResult": {
+      "type": "object",
+      "required": [
+        "user",
+        "session",
+        "sessionToken",
+        "requiresLinkConfirmation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "user": {
+          "$ref": "./user.json"
+        },
+        "session": {
+          "$ref": "./session.json"
+        },
+        "sessionToken": {
+          "$ref": "./common.json#/$defs/opaqueToken"
+        },
+        "requiresLinkConfirmation": {
+          "type": "boolean"
+        },
+        "linkToken": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 16,
+          "maxLength": 4096
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/oauth.json"
+}

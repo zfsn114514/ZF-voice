@@ -1,0 +1,9 @@
+{
+  "name": "Alice's Voice Server",
+  "discoveryVisible": true,
+  "limits": {
+    "maxConcurrentUsers": 100,
+    "maxChannels": 20,
+    "maxLivestreams": 5
+  }
+}

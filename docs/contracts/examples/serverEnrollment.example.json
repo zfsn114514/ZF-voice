@@ -1,0 +1,32 @@
+{
+  "server": {
+    "serverId": "019a0000-0000-7000-8000-000000000003",
+    "ownerId": "019a0000-0000-7000-8000-000000000001",
+    "name": "Alice's Voice Server",
+    "description": "Self-hosted LiveKit",
+    "region": "ap-east",
+    "status": "online",
+    "discoveryVisible": true,
+    "livekitUrl": "wss://voice.example.com",
+    "iceServers": [
+      {
+        "urls": [
+          "stun:stun.example.com:3478"
+        ]
+      }
+    ],
+    "onlineUserCount": 3,
+    "limits": {
+      "maxConcurrentUsers": 100,
+      "maxChannels": 20,
+      "maxLivestreams": 5,
+      "maxUploadBytesPerUser": 5000000000,
+      "maxDownloadBytesPerUser": null
+    },
+    "lastHeartbeatAt": "2026-12-25T08:05:00.000000000Z",
+    "createdAt": "2026-12-25T08:00:00.000000000Z",
+    "updatedAt": "2026-12-25T08:05:00.000000000Z"
+  },
+  "enrollmentToken": "enrollment-token-example-0123456789abcdef",
+  "enrollmentExpiresAt": "2026-12-25T08:15:00Z"
+}

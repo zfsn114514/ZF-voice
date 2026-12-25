@@ -1,0 +1,20 @@
+{
+  "title": "HostReadyzResponse",
+  "description": "FROZEN Go /readyz payload; only means Go management API is alive, never LiveKit readiness.",
+  "type": "object",
+  "required": [
+    "ok",
+    "ready"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "ready": {
+      "const": true
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/ready.json"
+}

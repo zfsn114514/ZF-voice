@@ -1,0 +1,233 @@
+{
+  "title": "Server",
+  "description": "Public server directory record. Host tokens, secrets, and private host metrics are never included.",
+  "type": "object",
+  "required": [
+    "serverId",
+    "ownerId",
+    "name",
+    "status",
+    "discoveryVisible",
+    "livekitUrl",
+    "iceServers",
+    "limits",
+    "createdAt",
+    "updatedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "ownerId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "region": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 32
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "online",
+        "offline"
+      ]
+    },
+    "discoveryVisible": {
+      "type": "boolean"
+    },
+    "livekitUrl": {
+      "type": "string",
+      "pattern": "^wss://[^\\s]+$"
+    },
+    "iceServers": {
+      "type": "array",
+      "items": {
+        "$ref": "./common.json#/$defs/iceServer"
+      }
+    },
+    "onlineUserCount": {
+      "$ref": "./common.json#/$defs/nonNegativeInt"
+    },
+    "limits": {
+      "type": "object",
+      "required": [
+        "maxConcurrentUsers",
+        "maxChannels",
+        "maxLivestreams"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "maxConcurrentUsers": {
+          "$ref": "./common.json#/$defs/positiveInt"
+        },
+        "maxChannels": {
+          "$ref": "./common.json#/$defs/positiveInt"
+        },
+        "maxLivestreams": {
+          "$ref": "./common.json#/$defs/nonNegativeInt"
+        },
+        "maxUploadBytesPerUser": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/positiveInt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxDownloadBytesPerUser": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/positiveInt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "lastHeartbeatAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "updatedAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$defs": {
+    "ServerSummary": {
+      "type": "object",
+      "required": [
+        "serverId",
+        "name",
+        "status",
+        "livekitUrl",
+        "onlineUserCount"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "serverId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "online",
+            "offline"
+          ]
+        },
+        "livekitUrl": {
+          "type": "string",
+          "pattern": "^wss://[^\\s]+$"
+        },
+        "onlineUserCount": {
+          "$ref": "./common.json#/$defs/nonNegativeInt"
+        },
+        "lastHeartbeatAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/rfc3339Utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ServerEnrollmentResult": {
+      "type": "object",
+      "required": [
+        "server",
+        "enrollmentToken",
+        "enrollmentExpiresAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "server": {
+          "$ref": "./server.json"
+        },
+        "enrollmentToken": {
+          "$ref": "./common.json#/$defs/opaqueToken"
+        },
+        "enrollmentExpiresAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    },
+    "ServerHostEnrollmentResult": {
+      "type": "object",
+      "required": [
+        "serverId",
+        "hostToken",
+        "hostTokenExpiresAt",
+        "livekitUrl",
+        "iceServers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "serverId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "hostToken": {
+          "$ref": "./common.json#/$defs/opaqueToken"
+        },
+        "hostTokenExpiresAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        "livekitUrl": {
+          "type": "string",
+          "pattern": "^wss://[^\\s]+$"
+        },
+        "iceServers": {
+          "type": "array",
+          "items": {
+            "$ref": "./common.json#/$defs/iceServer"
+          }
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/server.json"
+}

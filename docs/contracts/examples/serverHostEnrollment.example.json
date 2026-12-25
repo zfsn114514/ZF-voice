@@ -1,0 +1,13 @@
+{
+  "serverId": "019a0000-0000-7000-8000-000000000003",
+  "hostToken": "host-token-example-0123456789abcdef",
+  "hostTokenExpiresAt": "2026-12-25T09:00:00Z",
+  "livekitUrl": "wss://voice.example.com",
+  "iceServers": [
+    {
+      "urls": [
+        "stun:stun.example.com:3478"
+      ]
+    }
+  ]
+}

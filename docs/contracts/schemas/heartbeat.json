@@ -1,0 +1,52 @@
+{
+  "title": "ServerHeartbeat",
+  "description": "Host-to-control-plane heartbeat request and response. Extended resource metrics remain an unverified future extension.",
+  "type": "object",
+  "required": [
+    "livekitHealthy",
+    "serverTime"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "livekitHealthy": {
+      "type": "boolean"
+    },
+    "serverTime": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "onlineUsers": {
+      "$ref": "./common.json#/$defs/nonNegativeInt"
+    },
+    "activeRooms": {
+      "$ref": "./common.json#/$defs/nonNegativeInt"
+    }
+  },
+  "$defs": {
+    "HeartbeatResult": {
+      "type": "object",
+      "required": [
+        "serverId",
+        "status",
+        "nextHeartbeatSeconds",
+        "serverTime"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "serverId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "status": {
+          "const": "online"
+        },
+        "nextHeartbeatSeconds": {
+          "$ref": "./common.json#/$defs/positiveInt"
+        },
+        "serverTime": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/heartbeat.json"
+}

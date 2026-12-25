@@ -1,0 +1,69 @@
+{
+  "title": "LiveKitTokenResult",
+  "description": "Short-lived LiveKit JWT bound to server, channel, user, session and capability set (max TTL 900s).",
+  "type": "object",
+  "required": [
+    "token",
+    "url",
+    "roomName",
+    "serverId",
+    "channelId",
+    "userId",
+    "canPublish",
+    "canSubscribe",
+    "canPublishData",
+    "expiresAt",
+    "issuedAt",
+    "iceServers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "token": {
+      "$ref": "./common.json#/$defs/opaqueToken"
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^wss://[^\\s]+$"
+    },
+    "roomName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "channelId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "userId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "canPublish": {
+      "type": "boolean"
+    },
+    "canSubscribe": {
+      "type": "boolean"
+    },
+    "canPublishData": {
+      "type": "boolean"
+    },
+    "canUpdateOwnMetadata": {
+      "type": "boolean"
+    },
+    "expiresAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "issuedAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "iceServers": {
+      "type": "array",
+      "items": {
+        "$ref": "./common.json#/$defs/iceServer"
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/livekitToken.json"
+}

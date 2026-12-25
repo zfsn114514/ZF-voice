@@ -1,0 +1,77 @@
+"/v1/channels/{channelId}/livekit-token":
+  "post":
+    "operationId": "issueLiveKitToken"
+    "summary": "Issue short-lived scoped LiveKit token"
+    "tags": "LiveKit"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+      - "precondition_failed"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "channelId"
+        "in": "path"
+        "required": true
+        "schema":
+          "$ref": "../schemas/common.json#/$defs/uuid7"
+    "requestBody":
+      "required": false
+      "description": "Optional TTL hint; server enforces max 900s and derives capabilities from server state"
+      "content":
+        "application/json":
+          "schema":
+            "type": "object"
+            "additionalProperties": false
+            "properties":
+              "requestedTtlSeconds":
+                "type": "integer"
+                "minimum": 60
+                "maximum": 900
+    "responses":
+      "200":
+        "description": "Short-lived token bound to serverId, channelId, userId, sessionId and capability set"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/livekitToken.json"
+            "x-example-ref": "../examples/livekitToken.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"

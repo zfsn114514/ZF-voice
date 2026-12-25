@@ -1,0 +1,34 @@
+{
+  "title": "IpcError",
+  "description": "Flat error object inside local management IPC frames (ADR-0001); code set is a subset of the canonical error codes.",
+  "type": "object",
+  "required": [
+    "code",
+    "message"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "bad_request",
+        "unsupported_version",
+        "unauthorized",
+        "forbidden",
+        "expired",
+        "replay_rejected",
+        "request_timeout",
+        "rate_limited",
+        "unknown_action",
+        "handler_error"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/ipcError.json"
+}

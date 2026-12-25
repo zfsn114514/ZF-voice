@@ -1,0 +1,21 @@
+{
+  "token": "livekit-jwt-example-0123456789abcdef",
+  "url": "wss://voice.example.com",
+  "roomName": "srv-019a0000-0000-7000-8000-000000000003-chn-019a0000-0000-7000-8000-000000000004",
+  "serverId": "019a0000-0000-7000-8000-000000000003",
+  "channelId": "019a0000-0000-7000-8000-000000000004",
+  "userId": "019a0000-0000-7000-8000-000000000001",
+  "canPublish": true,
+  "canSubscribe": true,
+  "canPublishData": true,
+  "canUpdateOwnMetadata": true,
+  "expiresAt": "2026-12-25T08:10:00Z",
+  "issuedAt": "2026-12-25T08:05:00.000000000Z",
+  "iceServers": [
+    {
+      "urls": [
+        "stun:stun.example.com:3478"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "contractVersion": "1.0.0",
+  "protocolVersion": 1,
+  "versionPrefix": "/v1",
+  "jsonFieldNaming": "camelCase",
+  "timeFormat": "RFC3339 UTC (Z suffix, fractional seconds optional)",
+  "idFormat": "UUIDv7 (RFC 9562 lowercase hyphenated string)",
+  "pagination": {
+    "cursorParam": "cursor",
+    "limitParam": "limit",
+    "defaultLimit": 20,
+    "maxLimit": 100,
+    "nextCursorField": "nextCursor",
+    "hasMoreField": "hasMore"
+  },
+  "headers": {
+    "authorization": "Authorization",
+    "requestId": "X-Request-Id",
+    "idempotencyKey": "Idempotency-Key",
+    "protocolVersion": "X-Protocol-Version",
+    "protocolVersionMin": "X-Protocol-Version-Min",
+    "protocolVersionMax": "X-Protocol-Version-Max",
+    "rateLimitLimit": "X-RateLimit-Limit",
+    "rateLimitRemaining": "X-RateLimit-Remaining",
+    "rateLimitReset": "X-RateLimit-Reset",
+    "retryAfter": "Retry-After",
+    "chunkSha256": "X-Chunk-Sha256"
+  },
+  "limits": {
+    "maxAttachmentBytes": 5000000000,
+    "defaultChunkBytes": 8388608,
+    "minChunkBytes": 1048576,
+    "maxChunkBytes": 16777216,
+    "maxMessageChars": 500,
+    "livekitTokenTtlSeconds": 600,
+    "livekitTokenMaxTtlSeconds": 900,
+    "idempotencyTtlSeconds": 86400,
+    "heartbeatIntervalSeconds": 30
+  },
+  "hostLocal": {
+    "httpBind": "127.0.0.1:17890",
+    "httpReadOnlyPaths": [
+      "/healthz",
+      "/readyz"
+    ],
+    "ipcEndpoint": "\\\\.\\pipe\\ZFVoiceHost.Mgmt.v1",
+    "ipcProtocolVersion": 1,
+    "ipcMaxFrameBytes": 65536,
+    "statusSchemaVersion": 1
+  },
+  "dataMapping": {
+    "apiJson": "camelCase",
+    "d1Columns": "snake_case",
+    "rule": "B-02 maps snake_case DB columns to camelCase JSON fields; frozen ADR-0001/0002 IPC snapshots and host HTTP health payloads retain their existing snake_case json tags as explicit exceptions"
+  }
+}

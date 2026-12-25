@@ -1,0 +1,319 @@
+"/v1/auth/oauth/{provider}/start":
+  "post":
+    "operationId": "oauthStart"
+    "summary": "Begin OAuth/OIDC authorization with PKCE"
+    "tags": "OAuth"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "public"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unsupported_version"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "provider"
+        "in": "path"
+        "required": true
+        "schema":
+          "type": "string"
+          "enum":
+            - "google"
+            - "github"
+            - "steam"
+    "requestBody":
+      "required": true
+      "description": "OAuth start payload: redirectUri"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/OAuthStartRequest"
+          "x-example-ref": "../examples/reqOAuthStart.example.json"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/oauth.json#/$defs/OAuthStartResult"
+            "x-example-ref": "../examples/oauthStart.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/oauth/{provider}/callback":
+  "post":
+    "operationId": "oauthCallback"
+    "summary": "Exchange OAuth code; overlap requires explicit account linking"
+    "tags": "OAuth"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "public"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unsupported_version"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+      - "conflict"
+      - "request_timeout"
+      - "gateway_timeout"
+    "security": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+      -
+        "name": "provider"
+        "in": "path"
+        "required": true
+        "schema":
+          "type": "string"
+          "enum":
+            - "google"
+            - "github"
+            - "steam"
+    "requestBody":
+      "required": true
+      "description": "Callback payload: code, state, codeVerifier"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/OAuthCallbackRequest"
+          "x-example-ref": "../examples/reqOAuthCallback.example.json"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/oauth.json#/$defs/OAuthCallbackResult"
+            "x-example-ref": "../examples/oauthCallback.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/oauth/identities":
+  "get":
+    "operationId": "listOAuthIdentities"
+    "summary": "List linked OAuth identities"
+    "tags": "OAuth"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/Cursor"
+      -
+        "$ref": "../common.yaml#/components/parameters/Limit"
+    "x-paginated": true
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/page.json"
+            "x-example-ref": "../examples/page.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/oauth/link":
+  "post":
+    "operationId": "confirmOAuthLink"
+    "summary": "Confirm linking an overlapping OAuth identity"
+    "tags": "OAuth"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "required"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "conflict"
+      - "rate_limited"
+      - "idempotency_conflict"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "$ref": "../common.yaml#/components/parameters/IdempotencyKey"
+    "requestBody":
+      "required": true
+      "description": "Link confirmation payload: linkToken"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "../schemas/requests.json#/$defs/OAuthLinkRequest"
+          "x-example-ref": "../examples/reqOAuthLink.example.json"
+    "responses":
+      "200":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/user.json"
+            "x-example-ref": "../examples/user.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
+"/v1/auth/oauth/{provider}":
+  "delete":
+    "operationId": "unlinkOAuth"
+    "summary": "Unlink an OAuth identity"
+    "tags": "OAuth"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+      -
+        "name": "provider"
+        "in": "path"
+        "required": true
+        "schema":
+          "type": "string"
+          "enum":
+            - "google"
+            - "github"
+            - "steam"
+    "responses":
+      "204":
+        "description": "Success"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"

@@ -1,0 +1,28 @@
+{
+  "title": "HostHealthzResponse",
+  "description": "FROZEN Go server/internal/httpapi/server.go /healthz payload (loopback read-only).",
+  "type": "object",
+  "required": [
+    "ok",
+    "service",
+    "version",
+    "timestamp"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "service": {
+      "const": "zfvoice-host"
+    },
+    "version": {
+      "type": "string"
+    },
+    "timestamp": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/health.json"
+}

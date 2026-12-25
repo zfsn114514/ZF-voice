@@ -1,0 +1,7 @@
+{
+  "name": "general",
+  "topic": "Voice and chat",
+  "visibility": "public",
+  "whitelistEnabled": false,
+  "maxMembers": 50
+}

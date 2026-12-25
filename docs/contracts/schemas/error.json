@@ -1,0 +1,64 @@
+{
+  "title": "ErrorResponse",
+  "description": "Uniform HTTP error envelope. requestId is the camelCase JSON name of the request_id correlation field.",
+  "type": "object",
+  "required": [
+    "error"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message",
+        "requestId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "bad_request",
+            "validation_error",
+            "unsupported_version",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "method_not_allowed",
+            "conflict",
+            "idempotency_conflict",
+            "precondition_failed",
+            "payload_too_large",
+            "quota_exceeded",
+            "unsupported_media_type",
+            "range_not_satisfiable",
+            "expired",
+            "replay_rejected",
+            "request_timeout",
+            "rate_limited",
+            "unknown_action",
+            "handler_error",
+            "internal_error",
+            "service_unavailable",
+            "gateway_timeout"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Human-readable, redacted message"
+        },
+        "details": {
+          "description": "Optional structured redacted details; never contains secrets or file contents"
+        },
+        "requestId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/error.json"
+}

@@ -1,0 +1,23 @@
+{
+  "title": "HostTokenRotationResult",
+  "type": "object",
+  "required": [
+    "serverId",
+    "hostToken",
+    "hostTokenExpiresAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "hostToken": {
+      "$ref": "./common.json#/$defs/opaqueToken"
+    },
+    "hostTokenExpiresAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/hostTokenRotation.json"
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "example": "examples/error.example.json",
+    "schema": "schemas/error.json"
+  },
+  {
+    "example": "examples/ipcError.example.json",
+    "schema": "schemas/ipcError.json"
+  },
+  {
+    "example": "examples/user.example.json",
+    "schema": "schemas/user.json"
+  },
+  {
+    "example": "examples/session.example.json",
+    "schema": "schemas/session.json"
+  },
+  {
+    "example": "examples/auth.example.json",
+    "schema": "schemas/auth.json"
+  },
+  {
+    "example": "examples/oauth.example.json",
+    "schema": "schemas/oauth.json"
+  },
+  {
+    "example": "examples/oauthStart.example.json",
+    "schema": "schemas/oauth.json#/$defs/OAuthStartResult"
+  },
+  {
+    "example": "examples/oauthCallback.example.json",
+    "schema": "schemas/oauth.json#/$defs/OAuthCallbackResult"
+  },
+  {
+    "example": "examples/server.example.json",
+    "schema": "schemas/server.json"
+  },
+  {
+    "example": "examples/serverSummary.example.json",
+    "schema": "schemas/server.json#/$defs/ServerSummary"
+  },
+  {
+    "example": "examples/serverEnrollment.example.json",
+    "schema": "schemas/server.json#/$defs/ServerEnrollmentResult"
+  },
+  {
+    "example": "examples/serverHostEnrollment.example.json",
+    "schema": "schemas/server.json#/$defs/ServerHostEnrollmentResult"
+  },
+  {
+    "example": "examples/heartbeat.example.json",
+    "schema": "schemas/heartbeat.json"
+  },
+  {
+    "example": "examples/heartbeatResult.example.json",
+    "schema": "schemas/heartbeat.json#/$defs/HeartbeatResult"
+  },
+  {
+    "example": "examples/channel.example.json",
+    "schema": "schemas/channel.json"
+  },
+  {
+    "example": "examples/member.example.json",
+    "schema": "schemas/channel.json#/$defs/Member"
+  },
+  {
+    "example": "examples/channelJoin.example.json",
+    "schema": "schemas/channel.json#/$defs/ChannelJoinResult"
+  },
+  {
+    "example": "examples/whitelist.example.json",
+    "schema": "schemas/channel.json#/$defs/Whitelist"
+  },
+  {
+    "example": "examples/livekitToken.example.json",
+    "schema": "schemas/livekitToken.json"
+  },
+  {
+    "example": "examples/message.example.json",
+    "schema": "schemas/message.json"
+  },
+  {
+    "example": "examples/attachment.example.json",
+    "schema": "schemas/attachment.json"
+  },
+  {
+    "example": "examples/uploadAuthorization.example.json",
+    "schema": "schemas/attachment.json#/$defs/UploadAuthorization"
+  },
+  {
+    "example": "examples/uploadSession.example.json",
+    "schema": "schemas/uploadSession.json"
+  },
+  {
+    "example": "examples/uploadChunkResult.example.json",
+    "schema": "schemas/uploadSession.json#/$defs/UploadChunkResult"
+  },
+  {
+    "example": "examples/uploadCompleteResult.example.json",
+    "schema": "schemas/uploadSession.json#/$defs/UploadCompleteResult"
+  },
+  {
+    "example": "examples/livestream.example.json",
+    "schema": "schemas/livestream.json"
+  },
+  {
+    "example": "examples/livestreamRequest.example.json",
+    "schema": "schemas/livestream.json#/$defs/LivestreamRequest"
+  },
+  {
+    "example": "examples/livestreamHeartbeatResult.example.json",
+    "schema": "schemas/livestream.json#/$defs/LivestreamHeartbeatResult"
+  },
+  {
+    "example": "examples/profile.example.json",
+    "schema": "schemas/profile.json"
+  },
+  {
+    "example": "examples/page.example.json",
+    "schema": "schemas/page.json"
+  },
+  {
+    "example": "examples/hostStatus.example.json",
+    "schema": "schemas/hostStatus.json"
+  },
+  {
+    "example": "examples/livekitStatus.example.json",
+    "schema": "schemas/livekitStatus.json"
+  },
+  {
+    "example": "examples/health.example.json",
+    "schema": "schemas/health.json"
+  },
+  {
+    "example": "examples/ready.example.json",
+    "schema": "schemas/ready.json"
+  },
+  {
+    "example": "examples/hostTokenRotation.example.json",
+    "schema": "schemas/hostTokenRotation.json"
+  },
+  {
+    "example": "examples/moderation.example.json",
+    "schema": "schemas/moderation.json"
+  },
+  {
+    "example": "examples/hostHttpNotFound.example.json",
+    "schema": "schemas/hostHttpNotFound.json"
+  },
+  {
+    "example": "examples/livestreamDecision.example.json",
+    "schema": "schemas/livestream.json#/$defs/LivestreamDecisionResult"
+  },
+  {
+    "example": "examples/livestreamReport.example.json",
+    "schema": "schemas/livestream.json#/$defs/LivestreamReport"
+  },
+  {
+    "example": "examples/reqRegister.example.json",
+    "schema": "schemas/requests.json#/$defs/RegisterRequest"
+  },
+  {
+    "example": "examples/reqLogin.example.json",
+    "schema": "schemas/requests.json#/$defs/LoginRequest"
+  },
+  {
+    "example": "examples/reqChangePassword.example.json",
+    "schema": "schemas/requests.json#/$defs/ChangePasswordRequest"
+  },
+  {
+    "example": "examples/reqOAuthStart.example.json",
+    "schema": "schemas/requests.json#/$defs/OAuthStartRequest"
+  },
+  {
+    "example": "examples/reqOAuthCallback.example.json",
+    "schema": "schemas/requests.json#/$defs/OAuthCallbackRequest"
+  },
+  {
+    "example": "examples/reqOAuthLink.example.json",
+    "schema": "schemas/requests.json#/$defs/OAuthLinkRequest"
+  },
+  {
+    "example": "examples/reqCreateServer.example.json",
+    "schema": "schemas/requests.json#/$defs/CreateServerRequest"
+  },
+  {
+    "example": "examples/reqHostEnroll.example.json",
+    "schema": "schemas/requests.json#/$defs/HostEnrollRequest"
+  },
+  {
+    "example": "examples/reqUpdateServer.example.json",
+    "schema": "schemas/requests.json#/$defs/UpdateServerRequest"
+  },
+  {
+    "example": "examples/reqSetMemberRole.example.json",
+    "schema": "schemas/requests.json#/$defs/SetMemberRoleRequest"
+  },
+  {
+    "example": "examples/reqModeration.example.json",
+    "schema": "schemas/requests.json#/$defs/ModerationRequest"
+  },
+  {
+    "example": "examples/reqChannelWrite.example.json",
+    "schema": "schemas/requests.json#/$defs/ChannelWriteRequest"
+  },
+  {
+    "example": "examples/reqJoinChannel.example.json",
+    "schema": "schemas/requests.json#/$defs/JoinChannelRequest"
+  },
+  {
+    "example": "examples/reqPostMessage.example.json",
+    "schema": "schemas/requests.json#/$defs/PostMessageRequest"
+  },
+  {
+    "example": "examples/reqUploadAuthorization.example.json",
+    "schema": "schemas/requests.json#/$defs/UploadAuthorizationRequest"
+  },
+  {
+    "example": "examples/reqCreateUploadSession.example.json",
+    "schema": "schemas/requests.json#/$defs/CreateUploadSessionRequest"
+  },
+  {
+    "example": "examples/reqCompleteUpload.example.json",
+    "schema": "schemas/requests.json#/$defs/CompleteUploadRequest"
+  },
+  {
+    "example": "examples/reqCreateLivestreamRequest.example.json",
+    "schema": "schemas/requests.json#/$defs/CreateLivestreamRequestRequest"
+  },
+  {
+    "example": "examples/reqLivestreamDecision.example.json",
+    "schema": "schemas/requests.json#/$defs/LivestreamDecisionRequest"
+  },
+  {
+    "example": "examples/reqReportLivestream.example.json",
+    "schema": "schemas/requests.json#/$defs/ReportLivestreamRequest"
+  },
+  {
+    "example": "examples/reqUpdateProfile.example.json",
+    "schema": "schemas/requests.json#/$defs/UpdateProfileRequest"
+  }
+]

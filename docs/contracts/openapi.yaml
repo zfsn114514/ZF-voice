@@ -1,0 +1,199 @@
+"openapi": "3.1.0"
+"info":
+  "title": "ZFVoice Cross-Platform API Contract"
+  "version": "1.0.0"
+  "summary": "Frozen v1 contract shared by Windows/Android/Web clients, Cloudflare Worker control plane, and Go host HTTP boundary."
+  "description": "All control-plane endpoints are contract-frozen but NOT implemented as of HEAD 87de145. Only /healthz and /readyz and protected local IPC host.status/livekit.status are implemented (A-01/A-02)."
+"x-conventions-ref": "./conventions.json"
+"x-error-codes-ref": "./error-codes.json"
+"x-protocol-version": 1
+"servers":
+  -
+    "url": "https://api.zfvoice.example/v1"
+    "description": "Control plane placeholder base URL (deployment-specific)"
+"security": []
+"tags":
+  -
+    "name": "Account"
+  -
+    "name": "OAuth"
+  -
+    "name": "Servers"
+  -
+    "name": "Channels"
+  -
+    "name": "LiveKit"
+  -
+    "name": "Chat"
+  -
+    "name": "Uploads"
+  -
+    "name": "Livestreams"
+  -
+    "name": "Profile"
+  -
+    "name": "HostLocal"
+"paths":
+  "/v1/auth/register":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1register"
+  "/v1/auth/login":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1login"
+  "/v1/auth/logout":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1logout"
+  "/v1/auth/me":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1me"
+  "/v1/auth/sessions/refresh":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1sessions~1refresh"
+  "/v1/auth/sessions":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1sessions"
+  "/v1/auth/sessions/{sessionId}":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1sessions~1{sessionId}"
+  "/v1/auth/password":
+    "$ref": "./paths/account.yaml#/~1v1~1auth~1password"
+  "/v1/account":
+    "$ref": "./paths/account.yaml#/~1v1~1account"
+  "/v1/auth/oauth/{provider}/start":
+    "$ref": "./paths/oauth.yaml#/~1v1~1auth~1oauth~1{provider}~1start"
+  "/v1/auth/oauth/{provider}/callback":
+    "$ref": "./paths/oauth.yaml#/~1v1~1auth~1oauth~1{provider}~1callback"
+  "/v1/auth/oauth/identities":
+    "$ref": "./paths/oauth.yaml#/~1v1~1auth~1oauth~1identities"
+  "/v1/auth/oauth/link":
+    "$ref": "./paths/oauth.yaml#/~1v1~1auth~1oauth~1link"
+  "/v1/auth/oauth/{provider}":
+    "$ref": "./paths/oauth.yaml#/~1v1~1auth~1oauth~1{provider}"
+  "/v1/servers":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers"
+  "/v1/servers/register":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1register"
+  "/v1/servers/{serverId}":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}"
+  "/v1/servers/{serverId}/heartbeat":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1heartbeat"
+  "/v1/servers/{serverId}/rotate-host-token":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1rotate-host-token"
+  "/v1/servers/{serverId}/members":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1members"
+  "/v1/servers/{serverId}/members/{userId}":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1members~1{userId}"
+  "/v1/servers/{serverId}/bans":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1bans"
+  "/v1/servers/{serverId}/bans/{userId}":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1bans~1{userId}"
+  "/v1/servers/{serverId}/mutes":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1mutes"
+  "/v1/servers/{serverId}/mutes/{userId}":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}~1mutes~1{userId}"
+  "/v1/servers/{serverId}/channels":
+    "$ref": "./paths/channels.yaml#/~1v1~1servers~1{serverId}~1channels"
+  "/v1/channels/{channelId}":
+    "$ref": "./paths/channels.yaml#/~1v1~1channels~1{channelId}"
+  "/v1/channels/{channelId}/join":
+    "$ref": "./paths/channels.yaml#/~1v1~1channels~1{channelId}~1join"
+  "/v1/channels/{channelId}/members":
+    "$ref": "./paths/channels.yaml#/~1v1~1channels~1{channelId}~1members"
+  "/v1/channels/{channelId}/whitelist":
+    "$ref": "./paths/channels.yaml#/~1v1~1channels~1{channelId}~1whitelist"
+  "/v1/channels/{channelId}/livekit-token":
+    "$ref": "./paths/livekit.yaml#/~1v1~1channels~1{channelId}~1livekit-token"
+  "/v1/channels/{channelId}/messages":
+    "$ref": "./paths/chat.yaml#/~1v1~1channels~1{channelId}~1messages"
+  "/v1/channels/{channelId}/messages/{messageId}":
+    "$ref": "./paths/chat.yaml#/~1v1~1channels~1{channelId}~1messages~1{messageId}"
+  "/v1/channels/{channelId}/attachments/upload-authorization":
+    "$ref": "./paths/uploads.yaml#/~1v1~1channels~1{channelId}~1attachments~1upload-authorization"
+  "/v1/attachments/{attachmentId}":
+    "$ref": "./paths/uploads.yaml#/~1v1~1attachments~1{attachmentId}"
+  "/v1/host/uploads":
+    "$ref": "./paths/uploads.yaml#/~1v1~1host~1uploads"
+  "/v1/host/uploads/{uploadSessionId}":
+    "$ref": "./paths/uploads.yaml#/~1v1~1host~1uploads~1{uploadSessionId}"
+  "/v1/host/uploads/{uploadSessionId}/chunks/{chunkIndex}":
+    "$ref": "./paths/uploads.yaml#/~1v1~1host~1uploads~1{uploadSessionId}~1chunks~1{chunkIndex}"
+  "/v1/host/uploads/{uploadSessionId}/complete":
+    "$ref": "./paths/uploads.yaml#/~1v1~1host~1uploads~1{uploadSessionId}~1complete"
+  "/v1/host/attachments/{attachmentId}":
+    "$ref": "./paths/uploads.yaml#/~1v1~1host~1attachments~1{attachmentId}"
+  "/v1/livestreams":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1livestreams"
+  "/v1/livestreams/{livestreamId}":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1livestreams~1{livestreamId}"
+  "/v1/servers/{serverId}/livestream-requests":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1servers~1{serverId}~1livestream-requests"
+  "/v1/servers/{serverId}/livestream-requests/{requestId}/decision":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1servers~1{serverId}~1livestream-requests~1{requestId}~1decision"
+  "/v1/livestreams/{livestreamId}/heartbeat":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1livestreams~1{livestreamId}~1heartbeat"
+  "/v1/livestreams/{livestreamId}/end":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1livestreams~1{livestreamId}~1end"
+  "/v1/livestreams/{livestreamId}/viewer-token":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1livestreams~1{livestreamId}~1viewer-token"
+  "/v1/livestreams/{livestreamId}/reports":
+    "$ref": "./paths/livestreams.yaml#/~1v1~1livestreams~1{livestreamId}~1reports"
+  "/v1/users/me/profile":
+    "$ref": "./paths/profile.yaml#/~1v1~1users~1me~1profile"
+  "/v1/users/{userId}/profile":
+    "$ref": "./paths/profile.yaml#/~1v1~1users~1{userId}~1profile"
+  "/healthz":
+    "$ref": "./paths/host.yaml#/~1healthz"
+  "/readyz":
+    "$ref": "./paths/host.yaml#/~1readyz"
+"components":
+  "schemas":
+    "attachment":
+      "$ref": "./schemas/attachment.json"
+    "auth":
+      "$ref": "./schemas/auth.json"
+    "channel":
+      "$ref": "./schemas/channel.json"
+    "common":
+      "$ref": "./schemas/common.json"
+    "error":
+      "$ref": "./schemas/error.json"
+    "health":
+      "$ref": "./schemas/health.json"
+    "heartbeat":
+      "$ref": "./schemas/heartbeat.json"
+    "hostHttpNotFound":
+      "$ref": "./schemas/hostHttpNotFound.json"
+    "hostStatus":
+      "$ref": "./schemas/hostStatus.json"
+    "hostTokenRotation":
+      "$ref": "./schemas/hostTokenRotation.json"
+    "ipcError":
+      "$ref": "./schemas/ipcError.json"
+    "livekitStatus":
+      "$ref": "./schemas/livekitStatus.json"
+    "livekitToken":
+      "$ref": "./schemas/livekitToken.json"
+    "livestream":
+      "$ref": "./schemas/livestream.json"
+    "message":
+      "$ref": "./schemas/message.json"
+    "moderation":
+      "$ref": "./schemas/moderation.json"
+    "oauth":
+      "$ref": "./schemas/oauth.json"
+    "page":
+      "$ref": "./schemas/page.json"
+    "profile":
+      "$ref": "./schemas/profile.json"
+    "ready":
+      "$ref": "./schemas/ready.json"
+    "server":
+      "$ref": "./schemas/server.json"
+    "session":
+      "$ref": "./schemas/session.json"
+    "uploadSession":
+      "$ref": "./schemas/uploadSession.json"
+    "user":
+      "$ref": "./schemas/user.json"
+  "securitySchemes":
+    "SessionBearer":
+      "$ref": "./common.yaml#/components/securitySchemes/SessionBearer"
+    "HostBearer":
+      "$ref": "./common.yaml#/components/securitySchemes/HostBearer"
+    "EnrollmentBearer":
+      "$ref": "./common.yaml#/components/securitySchemes/EnrollmentBearer"
+    "UploadBearer":
+      "$ref": "./common.yaml#/components/securitySchemes/UploadBearer"

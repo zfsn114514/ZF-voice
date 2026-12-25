@@ -1,0 +1,20 @@
+{
+  "title": "HostHttpLegacyNotFound",
+  "description": "FROZEN legacy 404/405 payload of server/internal/httpapi/server.go; only /healthz and /readyz exist over HTTP.",
+  "type": "object",
+  "required": [
+    "ok",
+    "error"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ok": {
+      "const": false
+    },
+    "error": {
+      "const": "not_found"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/hostHttpNotFound.json"
+}

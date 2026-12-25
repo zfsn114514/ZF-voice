@@ -1,0 +1,7 @@
+{
+  "name": "zfvoice-contracts",
+  "private": true,
+  "type": "module",
+  "main": "./contract.test.mjs",
+  "description": "Machine-readable ZFVoice v1 API contracts. main points to the test file so `node --test docs/contracts` works on Windows Node 22 as well as POSIX."
+}

@@ -1,0 +1,107 @@
+{
+  "title": "Attachment",
+  "description": "Client-visible attachment metadata; internal storageKey is never exposed.",
+  "type": "object",
+  "required": [
+    "attachmentId",
+    "serverId",
+    "channelId",
+    "uploaderId",
+    "filename",
+    "mimeType",
+    "sizeBytes",
+    "sha256Hex",
+    "createdAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "attachmentId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "channelId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "uploaderId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "filename": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "mimeType": {
+      "$ref": "./common.json#/$defs/mimeType"
+    },
+    "sizeBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000000000
+    },
+    "sha256Hex": {
+      "$ref": "./common.json#/$defs/sha256Hex"
+    },
+    "downloadUrl": {
+      "$ref": "./common.json#/$defs/httpUrl"
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "deletedAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "UploadAuthorization": {
+      "type": "object",
+      "required": [
+        "uploadToken",
+        "uploadUrl",
+        "serverId",
+        "channelId",
+        "userId",
+        "maxBytes",
+        "chunkSize",
+        "expiresAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "uploadToken": {
+          "$ref": "./common.json#/$defs/opaqueToken"
+        },
+        "uploadUrl": {
+          "$ref": "./common.json#/$defs/httpUrl"
+        },
+        "serverId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "channelId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "userId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "maxBytes": {
+          "const": 5000000000
+        },
+        "chunkSize": {
+          "const": 8388608
+        },
+        "expiresAt": {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/attachment.json"
+}

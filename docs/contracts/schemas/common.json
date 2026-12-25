@@ -1,0 +1,104 @@
+{
+  "title": "ZFVoiceCommonDefinitions",
+  "description": "Shared reusable JSON Schema definitions; all HTTP control-plane fields are camelCase.",
+  "$defs": {
+    "uuid7": {
+      "type": "string",
+      "format": "uuid7",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "RFC 9562 UUIDv7 lowercase canonical string"
+    },
+    "rfc3339Utc": {
+      "type": "string",
+      "format": "rfc3339-utc",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "description": "RFC3339 UTC timestamp ending with Z (fractional seconds optional)"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase hex SHA-256 digest"
+    },
+    "opaqueToken": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 4096,
+      "description": "Opaque bearer token, never a UUIDv7"
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 2048,
+      "description": "Opaque base64url cursor; clients must not parse it"
+    },
+    "serverRole": {
+      "type": "string",
+      "enum": [
+        "owner",
+        "admin",
+        "member",
+        "guest"
+      ]
+    },
+    "channelVisibility": {
+      "type": "string",
+      "enum": [
+        "public",
+        "private"
+      ]
+    },
+    "oauthProvider": {
+      "type": "string",
+      "enum": [
+        "google",
+        "github",
+        "steam"
+      ]
+    },
+    "mimeType": {
+      "type": "string",
+      "pattern": "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$"
+    },
+    "httpUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://[^\\s]+$"
+    },
+    "iceServer": {
+      "type": "object",
+      "required": [
+        "urls"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "urls": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^stuns?:"
+          }
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "credential": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "description": "v1 only advertises STUN; TURN is explicitly excluded"
+    },
+    "nonNegativeInt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "positiveInt": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/common.json"
+}

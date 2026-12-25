@@ -1,0 +1,57 @@
+{
+  "title": "ModerationRecord",
+  "type": "object",
+  "required": [
+    "recordId",
+    "serverId",
+    "userId",
+    "action",
+    "createdBy",
+    "createdAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "recordId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "userId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "ban",
+        "mute",
+        "kick"
+      ]
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 280
+    },
+    "expiresAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "createdBy": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/moderation.json"
+}

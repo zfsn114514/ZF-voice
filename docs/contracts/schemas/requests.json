@@ -1,0 +1,549 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/requests.json",
+  "title": "ZFVoiceRequestPayloads",
+  "description": "Client-to-server request payload schemas; all fields camelCase and strictly validated.",
+  "$defs": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": [
+        "username",
+        "displayName",
+        "password"
+      ],
+      "properties": {
+        "username": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{3,32}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "password": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 256
+        },
+        "invitationCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        }
+      },
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": [
+        "username",
+        "password"
+      ],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChangePasswordRequest": {
+      "type": "object",
+      "required": [
+        "currentPassword",
+        "newPassword"
+      ],
+      "properties": {
+        "currentPassword": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "newPassword": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 256
+        }
+      },
+      "additionalProperties": false
+    },
+    "OAuthStartRequest": {
+      "type": "object",
+      "required": [
+        "redirectUri"
+      ],
+      "properties": {
+        "redirectUri": {
+          "$ref": "./common.json#/$defs/httpUrl"
+        }
+      },
+      "additionalProperties": false
+    },
+    "OAuthCallbackRequest": {
+      "type": "object",
+      "required": [
+        "code",
+        "state"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "state": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 256
+        },
+        "codeVerifier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 43,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false
+    },
+    "OAuthLinkRequest": {
+      "type": "object",
+      "required": [
+        "linkToken"
+      ],
+      "properties": {
+        "linkToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false
+    },
+    "CreateServerRequest": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32
+        }
+      },
+      "additionalProperties": false
+    },
+    "HostEnrollRequest": {
+      "type": "object",
+      "required": [
+        "livekitUrl"
+      ],
+      "properties": {
+        "livekitUrl": {
+          "type": "string",
+          "pattern": "^wss://[^\\s]+$"
+        },
+        "publicHost": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 253
+        }
+      },
+      "additionalProperties": false
+    },
+    "UpdateServerRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32
+        },
+        "discoveryVisible": {
+          "type": "boolean"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxConcurrentUsers": {
+              "$ref": "./common.json#/$defs/positiveInt"
+            },
+            "maxChannels": {
+              "$ref": "./common.json#/$defs/positiveInt"
+            },
+            "maxLivestreams": {
+              "$ref": "./common.json#/$defs/nonNegativeInt"
+            },
+            "maxUploadBytesPerUser": {
+              "oneOf": [
+                {
+                  "$ref": "./common.json#/$defs/positiveInt"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxDownloadBytesPerUser": {
+              "oneOf": [
+                {
+                  "$ref": "./common.json#/$defs/positiveInt"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SetMemberRoleRequest": {
+      "type": "object",
+      "required": [
+        "role"
+      ],
+      "properties": {
+        "role": {
+          "$ref": "./common.json#/$defs/serverRole"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ModerationRequest": {
+      "type": "object",
+      "required": [
+        "userId"
+      ],
+      "properties": {
+        "userId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 280
+        },
+        "expiresAt": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/rfc3339Utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChannelWriteRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "visibility": {
+          "$ref": "./common.json#/$defs/channelVisibility"
+        },
+        "password": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "whitelistEnabled": {
+          "type": "boolean"
+        },
+        "maxMembers": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/positiveInt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "JoinChannelRequest": {
+      "type": "object",
+      "properties": {
+        "channelPassword": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false
+    },
+    "PostMessageRequest": {
+      "type": "object",
+      "required": [
+        "content"
+      ],
+      "properties": {
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "attachmentIds": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "$ref": "./common.json#/$defs/uuid7"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "UploadAuthorizationRequest": {
+      "type": "object",
+      "required": [
+        "filename",
+        "mimeType",
+        "sizeBytes",
+        "sha256Hex"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "$ref": "./common.json#/$defs/mimeType"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000000000
+        },
+        "sha256Hex": {
+          "$ref": "./common.json#/$defs/sha256Hex"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CreateUploadSessionRequest": {
+      "type": "object",
+      "required": [
+        "filename",
+        "mimeType",
+        "totalBytes",
+        "sha256Hex"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "$ref": "./common.json#/$defs/mimeType"
+        },
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000000000
+        },
+        "sha256Hex": {
+          "$ref": "./common.json#/$defs/sha256Hex"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompleteUploadRequest": {
+      "type": "object",
+      "required": [
+        "totalBytes",
+        "sha256Hex",
+        "filename",
+        "mimeType"
+      ],
+      "properties": {
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000000000
+        },
+        "sha256Hex": {
+          "$ref": "./common.json#/$defs/sha256Hex"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "$ref": "./common.json#/$defs/mimeType"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CreateLivestreamRequestRequest": {
+      "type": "object",
+      "required": [
+        "channelId",
+        "title"
+      ],
+      "properties": {
+        "channelId": {
+          "$ref": "./common.json#/$defs/uuid7"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "coverUrl": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/httpUrl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "LivestreamDecisionRequest": {
+      "type": "object",
+      "required": [
+        "approved"
+      ],
+      "properties": {
+        "approved": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "coverUrl": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/httpUrl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 280
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReportLivestreamRequest": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        }
+      },
+      "additionalProperties": false
+    },
+    "UpdateProfileRequest": {
+      "type": "object",
+      "required": [
+        "expectedVersion"
+      ],
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "avatarUrl": {
+          "oneOf": [
+            {
+              "$ref": "./common.json#/$defs/httpUrl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "statusMessage": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

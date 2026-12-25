@@ -1,0 +1,48 @@
+{
+  "title": "UserProfile",
+  "type": "object",
+  "required": [
+    "userId",
+    "displayName",
+    "version",
+    "updatedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "userId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "avatarUrl": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/httpUrl"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "bio": {
+      "type": "string",
+      "maxLength": 280
+    },
+    "statusMessage": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "updatedAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/profile.json"
+}

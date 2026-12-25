@@ -1,0 +1,69 @@
+{
+  "title": "ChatMessage",
+  "type": "object",
+  "required": [
+    "messageId",
+    "channelId",
+    "serverId",
+    "senderId",
+    "content",
+    "attachmentIds",
+    "createdAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "messageId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "channelId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "serverId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "senderId": {
+      "$ref": "./common.json#/$defs/uuid7"
+    },
+    "senderDisplayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "content": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "attachmentIds": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {
+        "$ref": "./common.json#/$defs/uuid7"
+      }
+    },
+    "createdAt": {
+      "$ref": "./common.json#/$defs/rfc3339Utc"
+    },
+    "editedAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deletedAt": {
+      "oneOf": [
+        {
+          "$ref": "./common.json#/$defs/rfc3339Utc"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contract.zfvoice.local/schemas/message.json"
+}

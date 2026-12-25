@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "description": "Canonical error code set shared by all ZFVoice v1 HTTP APIs and the local management IPC subsystem.",
+  "codes": [
+    {
+      "code": "bad_request",
+      "httpStatus": 400,
+      "ipc": true,
+      "description": "Malformed request, header, or frame"
+    },
+    {
+      "code": "validation_error",
+      "httpStatus": 400,
+      "ipc": false,
+      "description": "Schema or domain validation failed"
+    },
+    {
+      "code": "unsupported_version",
+      "httpStatus": 426,
+      "ipc": true,
+      "description": "Requested protocol version outside supported range"
+    },
+    {
+      "code": "unauthorized",
+      "httpStatus": 401,
+      "ipc": true,
+      "description": "Missing, invalid, or revoked credential"
+    },
+    {
+      "code": "forbidden",
+      "httpStatus": 403,
+      "ipc": true,
+      "description": "Authenticated but lacking server-scoped permission"
+    },
+    {
+      "code": "not_found",
+      "httpStatus": 404,
+      "ipc": false,
+      "description": "Resource does not exist or is not visible to caller"
+    },
+    {
+      "code": "method_not_allowed",
+      "httpStatus": 405,
+      "ipc": false,
+      "description": "HTTP method not allowed on path"
+    },
+    {
+      "code": "conflict",
+      "httpStatus": 409,
+      "ipc": false,
+      "description": "State conflict such as duplicate identity or one-server-per-owner"
+    },
+    {
+      "code": "idempotency_conflict",
+      "httpStatus": 409,
+      "ipc": false,
+      "description": "Same Idempotency-Key reused with different payload or principal"
+    },
+    {
+      "code": "precondition_failed",
+      "httpStatus": 412,
+      "ipc": false,
+      "description": "If-Match / expectedVersion mismatch"
+    },
+    {
+      "code": "payload_too_large",
+      "httpStatus": 413,
+      "ipc": false,
+      "description": "Request body or chunk exceeds advertised limit"
+    },
+    {
+      "code": "quota_exceeded",
+      "httpStatus": 413,
+      "ipc": false,
+      "description": "Server storage or user quota exhausted"
+    },
+    {
+      "code": "unsupported_media_type",
+      "httpStatus": 415,
+      "ipc": false,
+      "description": "Content-Type or attachment MIME not allowed"
+    },
+    {
+      "code": "range_not_satisfiable",
+      "httpStatus": 416,
+      "ipc": false,
+      "description": "Requested byte range cannot be satisfied"
+    },
+    {
+      "code": "expired",
+      "httpStatus": 401,
+      "ipc": true,
+      "description": "Session, token, or upload authorization expired"
+    },
+    {
+      "code": "replay_rejected",
+      "httpStatus": 409,
+      "ipc": true,
+      "description": "Duplicate IPC request id or sequence"
+    },
+    {
+      "code": "request_timeout",
+      "httpStatus": 408,
+      "ipc": true,
+      "description": "Server-side action timed out"
+    },
+    {
+      "code": "rate_limited",
+      "httpStatus": 429,
+      "ipc": true,
+      "description": "Rate limit exceeded; Retry-After present"
+    },
+    {
+      "code": "unknown_action",
+      "httpStatus": 400,
+      "ipc": true,
+      "description": "Unknown IPC action name"
+    },
+    {
+      "code": "handler_error",
+      "httpStatus": 500,
+      "ipc": true,
+      "description": "IPC handler failure with redacted message"
+    },
+    {
+      "code": "internal_error",
+      "httpStatus": 500,
+      "ipc": false,
+      "description": "Unexpected server error with redacted message"
+    },
+    {
+      "code": "service_unavailable",
+      "httpStatus": 503,
+      "ipc": false,
+      "description": "Dependency temporarily unavailable"
+    },
+    {
+      "code": "gateway_timeout",
+      "httpStatus": 504,
+      "ipc": false,
+      "description": "Upstream or host did not respond in time"
+    }
+  ]
+}
