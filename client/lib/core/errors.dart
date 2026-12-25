@@ -5,15 +5,17 @@
 String redactSensitive(String input) {
   var output = input.replaceAllMapped(
     RegExp(
-      r'(?i)\b(authorization|bearer|token|secret|password|passwd|api[_-]?key|'
-      r'session|cookie|dpapi|credential|private[_-]?key)\b'
-      r'(\s*[:=]\s*)("[^"]*"|\'[^\']*\'|[^\s,;&}\]]+)',
+      r'\bbearer\s+[A-Za-z0-9._~+/=-]+',
+      caseSensitive: false,
     ),
-    (match) => '${match.group(1)}${match.group(2)}[REDACTED]',
+    (_) => 'Bearer [REDACTED]',
   );
   output = output.replaceAllMapped(
-    RegExp(r'(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+'),
-    (_) => 'Bearer [REDACTED]',
+    RegExp(
+      r'''\b(authorization|bearer|token|secret|password|passwd|api[_-]?key|session|cookie|dpapi|credential|private[_-]?key)\b(\s*[:=]\s*)(\[REDACTED\]|"[^"]*"|'[^']*'|[^\s,;&}\]]+)''',
+      caseSensitive: false,
+    ),
+    (match) => '${match.group(1)}${match.group(2)}[REDACTED]',
   );
   return output;
 }
@@ -57,20 +59,29 @@ class AppError implements Exception {
   String toString() => '$code: $safeMessage';
 }
 
-/// 脱敏后的 API / IPC 调用失败模型。
-///
-/// 当前仅用于描述失败语义，不代表远端控制平面 API 客户端已实现
-/// （远端 API 契约等待 B-01 冻结）。
+/// 脱敏后的 API 调用失败模型。
 class ApiFailure extends AppError {
   const ApiFailure({
     required super.code,
     required super.message,
     this.statusCode,
+    this.details = const <String, Object?>{},
+    this.requestId,
+    this.retryAfterSeconds,
     super.cause,
   });
 
   /// HTTP 状态码（仅适用于 HTTP 传输；本机 IPC 为 null）。
   final int? statusCode;
+
+  /// 契约错误信封中的脱敏 `details`（`docs/API_CONTRACT.md §1.6`）；无则空。
+  final Map<String, Object?> details;
+
+  /// 服务端请求关联 ID（来自错误信封或 `X-Request-Id` 响应头）。
+  final String? requestId;
+
+  /// 429 响应 `Retry-After` 秒数（非 429 或缺失时为 null）。
+  final int? retryAfterSeconds;
 
   /// 通用 HTTP 状态码到脱敏错误码的映射，不假定任何 B-01 专属错误格式。
   static ApiFailure fromHttpStatus(

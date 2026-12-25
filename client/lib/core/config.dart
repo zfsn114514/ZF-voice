@@ -24,8 +24,8 @@ abstract final class AppConfig {
   /// 仅供后续受保护 IPC 实现使用；当前客户端尚未连接该管道。
   static const String defaultWindowsPipeName = r'\\.\pipe\ZFVoiceHost.Mgmt.v1';
 
-  /// 远端控制平面 API 基址：故意保持未设置。
-  /// B-01 跨平台 API 契约冻结后再定义配置来源、错误格式与客户端接入点。
-  /// 本轮禁止猜测端点、请求格式或鉴权方式，也不得实现远端 API 客户端。
+  /// 远端控制平面 API 基址：默认不内置，运行时由调用方注入。
+  /// v1 契约客户端见 `features/control_plane/`（`ControlPlaneClient(baseUrl: ...)`），
+  /// 只接受 HTTPS 或本机回环 HTTP；不得在源码中硬编码生产端点或凭据。
   static const String? controlPlaneBaseUrl = null;
 }

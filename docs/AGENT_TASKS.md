@@ -180,7 +180,8 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 当前进展（引擎层已完成）：`server/internal/filetransfer` 实现可注入根目录/时钟/权限配额回调/MIME 校验器的核心引擎，支持 0..5,000,000,000 字节、分块 1..16 MiB（默认 8 MiB）、块索引 0..596、重复块幂等/冲突、乱序块、重开续传、32 KiB 固定缓冲流式落盘与全文件 SHA-256、原子提交/回滚、配额预留与释放、过期清理、权威文件名/MIME 白名单。设计见 [ADR-0006](architecture/decisions/0006-host-file-transfer.md)。
   - 本地验证：`gofmt -l internal/filetransfer` 为空；`go vet ./internal/filetransfer` 通过；`go test -count=1 ./internal/filetransfer` 通过（约 5 s）；全量 `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` 12 包通过。
   - 已实现（HTTP 数据面）：`server/internal/hostdata` 提供 5 个契约端点（创建上传会话、查询会话、写入分块、完成、中止），`server/internal/host` 在配置 `ZFVOICE_DATA_LISTEN_ADDR` 时启动独立 HTTPS（TLS 1.2+）`/v1/host/*` 监听；校验 Worker HMAC-SHA256 upload token（typ/serverId/exp/iat/maxBytes/chunkSize，常量时间比较，serverId 不匹配返回 403，缺密钥 503 fail closed）、23 错误码统一信封、`X-Protocol-Version`/`X-Request-Id`/`Cache-Control: no-store`、405 `Allow`、JSON 未知字段拒绝、创建/完成幂等缓存与分块流式写入；健康监听仍仅回环且不暴露任何数据面路由。
-  - 剩余：上传/下载带宽限制、二进制文件签名校验、真实 5 GB 与真实网络断点续传端到端验收、Worker 上传授权与客户端上传器联调、客户端下载授权凭据（契约未定义可由主机独立验证的 download token，当前下载/删除依赖注入的 `hostdata.AttachmentPolicy`，默认 fail closed 403）、跨重启创建幂等的持久化、启动时全盘临时文件/孤儿对象对账（运行期已每 10 分钟清理过期上传会话临时分块并释放配额）。
+  - 已实现（Flutter 接入层）：`client/lib/features/control_plane/host_data_client.dart` 与 `attachment_transfer.dart` 提供 7 个数据面端点的契约客户端与分块上传器（本地 SHA-256、8 MiB 默认分块、进度回调、续传跳过已收块、网络/408/429/5xx 有限重试、会话状态与分块数上限本地校验），单元测试覆盖上传/续传/重试/错误映射；尚未接入 UI，也未使用真实 TLS 数据面联调。
+  - 剩余：上传/下载带宽限制、二进制文件签名校验、真实 5 GB 与真实网络断点续传端到端验收、Worker 上传授权与客户端上传器真实联调、客户端下载授权凭据（契约未定义可由主机独立验证的 download token，当前下载/删除依赖注入的 `hostdata.AttachmentPolicy`，默认 fail closed 403）、跨重启创建幂等的持久化、启动时全盘临时文件/孤儿对象对账（运行期已每 10 分钟清理过期上传会话临时分块并释放配额）。
   - 历史备注（旧版 8 MiB 上限被本任务 5 GB 取代）：见 `MIGRATION_AUDIT.md §10.2/§12`。
 
 - [~] **E-03 附件下载、预览与删除**
@@ -188,7 +189,7 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 要求：下载每次重新验证服务器、频道和成员可见性；文件名/MIME 处理安全。
   - 验收：Range、多段请求策略、断点下载、越权访问、孤儿元数据/文件清理、配额释放均有测试。
   - 当前进展：引擎层 `OpenDownload`（每次重新鉴权、单段 Range、ETag/Content-Disposition 头、`range_not_satisfiable`）、`DeleteAttachment`（鉴权、删除对象与元数据标记、配额释放）、`CleanupExpired` 已实现并有单元测试；HTTP 数据面 `GET/HEAD/DELETE /v1/host/attachments/{id}` 已接入（单段 Range 200/206、416 带 `Content-Range: bytes */size`、HEAD 405、默认 fail closed 403 的策略注入点）。
-  - 剩余：客户端下载授权凭据与主机侧策略接入（契约未定义可本地验签的 download token）、多段 Range 明确策略（当前拒绝）、孤儿对象/元数据对账清理、预览与配额统计 API 联调、真实 5 GB 下载与断点续传验收。
+  - 剩余：客户端下载授权凭据与主机侧策略接入（契约未定义可本地验签的 download token；Flutter `HostDataClient.downloadAttachment` 已支持单段 `Range` 流式下载、`Content-Range`/`ETag` 解析与 416/403 错误信封映射，但凭据仍需调用方注入）、多段 Range 明确策略（当前拒绝）、孤儿对象/元数据对账清理、预览与配额统计 API 联调、真实 5 GB 下载与断点续传验收。
 
 ### 阶段 F：屏幕共享与直播
 
@@ -210,9 +211,9 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 
 - [~] **G-01 Flutter 工程与平台构建**
   - 目标：建立可持续构建的 Windows/Android 工程，配置 CI、依赖锁定、路由、状态管理和 API 客户端。
-  - 当前已有：`pubspec.yaml`、`analysis_options.yaml`、`.github/workflows/flutter.yml`（固定 Flutter 3.24.5，analyze/test）、脱敏错误/`Result`/日志核心工具、严格镜像 ADR-0002 的 33 字段五维状态模型与不变量、本地管理 IPC 抽象接口与请求模型、明确标注的占位页与 8 个测试文件。
-  - 验证：本机无 Flutter/Dart SDK，未运行 `flutter pub get/analyze/test` 及平台构建；仅通过 YAML 语法、Dart 模型键与 Go `json` tag 一致性、导入与无密钥静态校验。
-  - 剩余：在 Flutter SDK 环境生成平台工程并完成 analyze/test 与 Windows/Android 构建；真实 IPC 客户端与 UAC 提权交互、基于 B-01 的远端 API 客户端、业务界面与功能。
+  - 当前已有：`pubspec.yaml`、`analysis_options.yaml`、`.github/workflows/flutter.yml`（固定 Flutter 3.24.5，analyze/test）、脱敏错误/`Result`/日志核心工具、严格镜像 ADR-0002 的 33 字段五维状态模型与不变量、本地管理 IPC 抽象接口与请求模型、明确标注的占位页；`lib/features/control_plane/` 已实现 v1 契约接入层（全部 56 个控制平面端点、7 个主机数据面端点、错误信封与响应元信息、严格模型解析、内存会话存储、SHA-256、分块上传/续传、Range 流式下载），共 14 个测试文件 / 126 项测试。
+  - 验证：已在 Flutter 3.24.5 / Dart 3.5.4 运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（126 项全部通过）；Windows/Android 平台工程尚未生成，未运行平台构建。
+  - 剩余：生成 Windows/Android 平台工程并完成构建验证；真实 IPC 客户端与 UAC 提权交互、业务界面与状态管理、持久化会话存储、与真实控制平面/主机数据面联调；真实 5 GB 端到端验收。
   - 验收：干净环境可构建；基础 Widget、集成和平台 smoke tests 通过。
 
 - [ ] **G-02 主界面与核心交互**
@@ -280,7 +281,7 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 - 跨平台 API 契约 v1 已冻结于 `docs/API_CONTRACT.md` 与 `docs/contracts/`（B-01，ADR-0003），含 OpenAPI 3.1、25 个 JSON Schema 与契约一致性测试；Host 数据面 7 个 `/v1/host/*` 端点由 Go 主机实现，控制平面 56 个端点由 Worker 实现。
 - D1 数据模型与版本化迁移已设计并通过本地 SQLite 迁移测试（B-02，ADR-0004，详见 `docs/DATA_MODEL.md`；迁移 0001–0005，含 0005 OAuth 表）。
 - Cloudflare Worker 控制平面（B-03/B-04/C-01/E-01/F-02）已实现 56 个控制平面端点（含 5 个 OAuth 端点、旧哈希登录透明升级）并通过 169 项 Node 测试（内存 D1 适配器真实执行迁移）；旧 `voice_*` 一次性账户迁移脚本 `control-plane/tools/legacy-account-migration.mjs` 已实现；`scheduled` 定时维护已实现过期消息（90 天保留）清理、过期会话/幂等/OAuth 状态清理与直播掉线置 `offline`。未在真实 Workers/D1/Cron 部署验证；访客凭据签发在契约与 schema 中无定义，属已记录缺口；Steam OpenID 完整验签与 Google ID token 本地验签仍未完成。
-- Flutter 已建立工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口（G-01）；本机无 Flutter SDK，平台工程生成与构建未验证，账户、服务器发现、频道、媒体、聊天、附件和屏幕共享均未完成。
+- Flutter 已建立工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口，并在 `features/control_plane/` 补齐 v1 契约接入层（控制平面 56 个端点、主机数据面 7 个端点、分块上传/续传与 Range 下载）；已在 Flutter 3.24.5 通过 `flutter analyze` 与 126 项 `flutter test`（G-01 部分完成）。Windows/Android 平台工程生成与构建仍未验证；业务 UI、状态管理、真实服务联调、媒体与屏幕共享均未完成。
 - 5 GB 文件传输核心引擎（`server/internal/filetransfer`，分块上传/续传/流式校验/原子提交/单段 Range 下载/配额/过期清理）与主机 HTTPS 数据面已实现并通过 Go 单元测试，但仍缺带宽限制、下载授权凭据与真实 5 GB 端到端验收；聊天持久化策略的 Worker 消息端点已实现，Web 统一媒体迁移与正式安装更新流程仍未完成。
 - 最近 CI 是否通过，必须以 GitHub Actions 当前运行结果为准；历史成功不能代替最新提交验证。
 

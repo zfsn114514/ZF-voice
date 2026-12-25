@@ -20,7 +20,7 @@ void main() {
     expect(AppConfig.publicReachabilityCacheTtl, const Duration(seconds: 15));
   });
 
-  test('control plane base URL is intentionally unset before B-01', () {
+  test('control plane base URL has no hardcoded default; runtime injects it', () {
     expect(AppConfig.controlPlaneBaseUrl, isNull);
   });
 }

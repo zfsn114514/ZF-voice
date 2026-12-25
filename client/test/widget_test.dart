@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zfvoice_client/app.dart';
@@ -20,9 +22,10 @@ void main() {
 
     final NavigatorState navigator =
         tester.state<NavigatorState>(find.byType(Navigator));
-    await navigator.pushNamed<void>(
+    // pushNamed 返回的 Future 在路由被弹出后才完成，测试中无需等待。
+    unawaited(navigator.pushNamed<void>(
       '${ZFVoiceRoutes.placeholder}/host-status',
-    );
+    ));
     await tester.pumpAndSettle();
 
     expect(find.text('占位页面'), findsOneWidget);

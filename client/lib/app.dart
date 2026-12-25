@@ -7,8 +7,9 @@ import 'package:zfvoice_client/ui/placeholder_pages.dart';
 /// 状态：仅工程骨架。账户、服务器发现、频道、语音、聊天、附件、
 /// 屏幕共享与本机管理状态面板均为占位，不代表已实现功能。
 ///
-/// 远端控制平面 API 客户端接入点（等待 B-01 契约冻结后新增
-/// features/control_plane/ 下的 API 客户端与鉴权模型；本轮不猜测端点与格式）。
+/// 远端控制平面 v1 契约接入层已实现于 features/control_plane/（控制平面 56 个端点、
+/// 主机数据面 7 个端点、分块上传与断点续传），但尚未接入界面：
+/// 账户、服务器、频道、聊天、附件、直播等页面仍为占位。
 abstract final class AppTheme {
   static const Color seedColor = Color(0xFF8B78FF);
 
