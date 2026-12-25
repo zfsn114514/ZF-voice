@@ -56,7 +56,7 @@ go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 - 管理 HTTP API 仅监听本机回环地址，尚未实现管理 API 的身份验证和 IPC 授权协议。
 - LiveKit 安装器、进程管理器和 supervisor 目前是独立模块，尚未接入 Windows Service 启停流程。
 - 当前进程停止策略使用直接终止子进程；Windows Job Object、子进程树清理和优雅关闭尚未实现。
-- 进程存活状态尚不等于 LiveKit API/媒体服务就绪；LiveKit 专用健康探测尚未接入。
+- 已实现 LiveKit v1.14.1 `GET /` 就绪探测（HTTP 200 表示节点就绪，非 200 视为未就绪），supervisor 支持启动后等待健康检查；但尚未接入 Windows Service 入口。
 - supervisor 尚未接入服务入口，重启策略尚未在真实 Windows Service 环境验证。
 - 尚未实现 Windows 事件日志、DPAPI Secret 存储、安装包提权界面和升级回滚。
 - 服务管理命令需要管理员权限；目前没有图形化服务管理 UI。
