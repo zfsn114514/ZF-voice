@@ -3,6 +3,7 @@
 package secretstore
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -161,7 +162,7 @@ func atomicWrite(path string, data []byte) error {
 	}
 	tempPath := temp.Name()
 	defer os.Remove(tempPath)
-	if _, err := io.Copy(temp, bytesReader(data)); err != nil {
+	if _, err := io.Copy(temp, bytes.NewReader(data)); err != nil {
 		_ = temp.Close()
 		return fmt.Errorf("write protected secret: %w", err)
 	}
@@ -186,10 +187,6 @@ func atomicWrite(path string, data []byte) error {
 	return nil
 }
 
-type byteReader struct { data []byte; offset int }
-func bytesReader(data []byte) *byteReader { return &byteReader{data: data} }
-func (r *byteReader) Read(p []byte) (int, error) {
-	if r.offset >= len(r.data) { return 0, io.EOF }
 	n := copy(p, r.data[r.offset:])
 	r.offset += n
 	return n, nil
