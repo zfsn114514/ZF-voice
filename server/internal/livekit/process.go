@@ -235,3 +235,27 @@ func (w *rotatingLog) Close() error {
 }
 
 var _ io.WriteCloser = (*rotatingLog)(nil)
+
+
+// Wait blocks until the current process exits or ctx is cancelled.
+func (m *ProcessManager) Wait(ctx context.Context) error {
+	m.mu.Lock()
+	if m.cmd == nil || m.done == nil {
+		m.mu.Unlock()
+		return errors.New("LiveKit process has not been started")
+	}
+	done := m.done
+	m.mu.Unlock()
+
+	select {
+	case <-done:
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.exitError != "" {
+			return errors.New(m.exitError)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
