@@ -14,9 +14,9 @@
 - Windows Service 收到停止请求时，会取消服务上下文并等待 HTTP 服务优雅关闭。
 - LiveKit v1.14.1 Windows AMD64 官方发行资产已固定版本与 SHA-256；安装器会先校验整个 ZIP，再安全提取指定可执行文件。
 - LiveKit 子进程管理器已实现：启动、状态查询、停止、日志输出和单备份日志轮转；Windows 使用 Job Object 管理进程树，关闭 Job 时自动清理其子进程。
-- LiveKit supervisor 已实现有上限的指数退避重启策略，并支持在重启后等待健康探测通过。
+- LiveKit supervisor 已接入 Windows 主机服务：服务启动时检查固定版本，缺失时下载并校验官方发行包；读取或首次生成 DPAPI 保护的 API 凭据，写入受限目录中的配置文件，启动 LiveKit 并等待健康探测，异常退出后按上限执行指数退避重启。
 - LiveKit 配置生成器可生成随机 API key/secret，并渲染当前单节点、无 TURN 的端口配置；它只返回配置内容，不会擅自将密钥写入磁盘。
-- Windows DPAPI 加解密与密钥持久化已实现：密钥使用 LocalSystem 用户范围 DPAPI 保护，密文原子写入 ProgramData 下的专用目录；目录创建时显式设置仅 SYSTEM 与 Administrators 可访问的受保护 DACL，读取时会核验目录所有者和 ACL。
+- Windows DPAPI 加解密与密钥持久化已实现并接入服务启动：密钥使用 LocalSystem 用户范围 DPAPI 保护，密文原子写入 ProgramData 下的专用目录；目录创建时显式设置仅 SYSTEM 与 Administrators 可访问的受保护 DACL，读取时会核验目录所有者、DACL、ACE 类型、SID 和权限掩码。LiveKit YAML 与日志也保存在该受限目录内。
 
 ## 本地开发运行
 
@@ -56,19 +56,19 @@ go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 ## 当前安全边界与限制
 
 - 管理 HTTP API 仅监听本机回环地址，尚未实现管理 API 的身份验证和 IPC 授权协议。
-- LiveKit 安装器、进程管理器和 supervisor 目前是独立模块，尚未接入 Windows Service 启停流程。
+- LiveKit 安装、进程监管和健康探测已接入 Windows 主机服务生命周期；首次启动需要访问 GitHub 下载固定版本的 LiveKit。
 - Windows 已使用 Job Object 终止 LiveKit 进程树；尚未实现 LiveKit 应用层优雅关闭。若宿主环境不允许将子进程加入 Job Object，LiveKit 启动将失败，而不会降级为可能遗留进程的模式。
-- 已实现 LiveKit v1.14.1 `GET /` 就绪探测（HTTP 200 表示节点就绪，非 200 视为未就绪），supervisor 支持启动后等待健康检查；但尚未接入 Windows Service 入口。
+- LiveKit v1.14.1 `GET /` 就绪探测（HTTP 200 表示节点就绪，非 200 视为未就绪）已接入 supervisor；服务启动和真实网络环境仍需在目标 Windows 主机验收。
 - supervisor 尚未接入服务入口，重启策略尚未在真实 Windows Service 环境验证。
-- DPAPI 密钥存储模块已实现，但尚未接入 LiveKit 服务启动/配置生命周期；尚未实现 Windows 事件日志、安装包提权界面和升级回滚。
+- 尚未实现 Windows 事件日志、安装包提权界面和升级回滚。
 - 服务管理命令需要管理员权限；目前没有图形化服务管理 UI。
 - 不要将本机监听地址改为公网或局域网地址。
 
 ## 后续实现顺序
 
 1. 本机 IPC 身份验证、请求授权和防重放。
-2. LiveKit supervisor、进程树管理和服务就绪探测接入 Windows Service。
-3. 将已实现的 DPAPI 密钥持久化接入 LiveKit 配置与服务生命周期，并验证 Windows ACL。
+2. 为 LiveKit 启动状态增加服务 API 状态上报，并验证 Windows 服务恢复策略。
+3. 在真实 Windows 主机验证 DPAPI/ACL、LiveKit 首次下载、端口放行和公网连通性。
 4. Windows 服务恢复策略、事件日志、安装器和升级回滚。
 5. 服务器注册、心跳和服务器级权限策略。
 6. CPU、内存、磁盘、带宽指标、配额和服主仪表盘接口。
