@@ -40,6 +40,7 @@ type ProcessManager struct {
 	startedAt time.Time
 	exitError string
 	logFile   *rotatingLog
+	job       processJob
 }
 
 // NewProcessManager validates and prepares a process manager.
@@ -74,8 +75,13 @@ func (m *ProcessManager) Start() error {
 	if err := os.MkdirAll(filepath.Dir(m.cfg.LogPath), 0o700); err != nil {
 		return fmt.Errorf("create LiveKit log directory: %w", err)
 	}
+	job, err := newProcessJob()
+	if err != nil {
+		return fmt.Errorf("create LiveKit process job: %w", err)
+	}
 	logFile, err := newRotatingLog(m.cfg.LogPath, m.cfg.MaxLogSize)
 	if err != nil {
+		_ = job.Close()
 		return fmt.Errorf("open LiveKit log: %w", err)
 	}
 
@@ -86,7 +92,15 @@ func (m *ProcessManager) Start() error {
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
+		_ = job.Close()
 		return fmt.Errorf("start LiveKit process: %w", err)
+	}
+	if err := job.Assign(cmd); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = logFile.Close()
+		_ = job.Close()
+		return fmt.Errorf("assign LiveKit process to job: %w", err)
 	}
 
 	done := make(chan struct{})
@@ -95,6 +109,7 @@ func (m *ProcessManager) Start() error {
 	m.startedAt = time.Now().UTC()
 	m.exitError = ""
 	m.logFile = logFile
+	m.job = job
 
 	go func() {
 		err := cmd.Wait()
@@ -103,16 +118,14 @@ func (m *ProcessManager) Start() error {
 			m.exitError = err.Error()
 		}
 		_ = logFile.Close()
+		_ = job.Close()
 		close(done)
 		m.mu.Unlock()
 	}()
 	return nil
 }
 
-// Stop terminates the child process and waits for it to exit. On Windows,
-// graceful console signals are not reliable for a service-owned child, so the
-// first implementation uses Process.Kill; a Job Object shutdown strategy will
-// replace this before production service integration.
+// Stop terminates the LiveKit process tree and waits for it to exit.
 func (m *ProcessManager) Stop(timeout time.Duration) error {
 	m.mu.Lock()
 	if m.cmd == nil {
@@ -130,7 +143,13 @@ func (m *ProcessManager) Stop(timeout time.Duration) error {
 		m.mu.Unlock()
 		return errors.New("LiveKit process has no operating-system process handle")
 	}
-	err := cmd.Process.Kill()
+	job := m.job
+	var err error
+	if job != nil {
+		err = job.Terminate()
+	} else {
+		err = cmd.Process.Kill()
+	}
 	m.mu.Unlock()
 
 	if err != nil && !errors.Is(err, os.ErrProcessDone) {
