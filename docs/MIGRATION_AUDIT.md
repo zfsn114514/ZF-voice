@@ -271,3 +271,24 @@ Sources: `src/voice-realtime.js`, `src/voice-room.js`, and `src/voice-core.js`.
 - [ ] Replace arbitrary server-side host probing with an SSRF-resistant health-check design.
 - [ ] Add concurrency-safe room capacity enforcement so simultaneous joins cannot exceed the configured maximum.
 - [ ] Add tests for token/channel mismatch, private-channel password bypass, revoked permissions, forged publication metadata, mute bypass, and server-scoped moderation.
+
+
+## 17. Legacy database schema — verified
+
+Source: `schema/0003_voice.sql`.
+
+- [x] `voice_users` stores a single global `role` (`user` or `admin`) and global account status. There is no server-membership or server-scoped role table in this migration.
+- [x] `channels` stores `owner_id`, visibility, password hash, allowed-user JSON, join-role JSON, backend, optional `server_id`, and a per-channel maximum-user value. These fields do not provide a complete server ownership/administration model.
+- [x] `self_hosted_servers` stores a host, port, TLS flag, screen host, a Worker secret-name reference, status, creator, and creation time. It does not store a server-scoped role/membership policy, server heartbeat history, resource limits, or server lifecycle state sufficient for the new Windows host manager.
+- [x] `voice_sfu_sessions` records session ID, user ID, channel ID, kind, and creation time. It has no explicit expiry/revocation field in this migration.
+- [x] There is no durable chat-message table in this migration, consistent with the transient room-buffer behavior found in `voice-room.js`.
+- [x] There are no dedicated persistent moderation tables for bans, timeouts, or enforced mutes in this migration.
+- [x] There are no live-stream publication/directory tables or multi-view session tables in this migration.
+- [x] The inspected tables use application-managed relationships; the migration does not declare foreign-key constraints or cascading cleanup for the channel/server/session relationships.
+- [x] The schema comments and defaults are explicitly Cloudflare-first, with self-hosted LiveKit described as optional. These comments describe the legacy deployment and must not be copied as the new product architecture.
+- [ ] Design new migrations for server registry/ownership, server memberships and roles, channel membership policy, durable chat history and retention, moderation state, stream metadata/lifecycle, upload sessions and file metadata, host heartbeat/health, quotas, and audit events.
+- [ ] Decide and test foreign-key/cascade strategy, indexes, transaction boundaries, data migration, and deletion semantics for every new relationship.
+
+### Schema migration implications
+
+The new project must not treat the legacy `voice_users.role` as sufficient authorization. A user may own one server, administer another, and be an ordinary member elsewhere. Server and channel permissions must be represented explicitly and enforced by the Go service and control plane. Existing global-admin status may be mapped to a carefully defined platform-operator capability, but must not silently grant ownership of every community server.
