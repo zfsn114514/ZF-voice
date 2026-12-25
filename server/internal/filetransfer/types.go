@@ -137,8 +137,8 @@ type QuotaReleaseFunc func(ctx context.Context, release QuotaRelease)
 // MIMEValidator validates an attachment MIME type together with its sanitized
 // filename. Return nil to allow and any non-nil error to reject; every
 // rejection maps to unsupported_media_type. A nil validator in Config uses
-// DefaultMIMEValidator. Later binary signature validation can be layered by
-// injecting a validator or wrapping DefaultMIMEValidator.
+// DefaultMIMEValidator. Binary signature validation is enforced separately by
+// Config.Content (DefaultContentValidator).
 type MIMEValidator func(mimeType, filename string) error
 
 // Config configures an Engine. RootDir is required; every other field has a
@@ -164,6 +164,10 @@ type Config struct {
 	OnQuotaRelease QuotaReleaseFunc
 	// MIME validates MIME type and filename. nil uses DefaultMIMEValidator.
 	MIME MIMEValidator
+	// Content validates the leading content bytes against the declared MIME
+	// type (binary file signature verification). It is checked when chunk 0 is
+	// written and again at completion. nil uses DefaultContentValidator.
+	Content ContentValidator
 }
 
 // CreateRequest creates a resumable upload session. TotalBytes and SHA256Hex

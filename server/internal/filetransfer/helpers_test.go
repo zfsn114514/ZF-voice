@@ -74,8 +74,33 @@ func newTestEngine(t *testing.T, root string, clock *fakeClock, mutate func(cfg 
 	return e
 }
 
+// testPDFPrefix makes deterministic pattern payloads carry a valid PDF file
+// signature at offset 0, so default binary signature enforcement accepts the
+// application/pdf fixtures used across these tests.
+const testPDFPrefix = "%PDF-1.4\n"
+
+// patternBytesWithPDFSignature returns deterministic chunk content with a
+// valid PDF signature at offset 0, matching the default binary signature
+// enforcement for application/pdf sessions.
+func patternBytesWithPDFSignature(chunkIndex int, size int64) []byte {
+	b := make([]byte, size)
+	for i := range b {
+		b[i] = byte((uint64(chunkIndex)*131 + uint64(i)*17 + 29) % 251)
+	}
+	copy(b, testPDFPrefix)
+	return b
+}
+
+func sha256HexOfBytes(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
 // patternByte produces deterministic content for (chunkIndex, offset).
 func patternByte(chunkIndex int, offset int64) byte {
+	if chunkIndex == 0 && offset < int64(len(testPDFPrefix)) {
+		return testPDFPrefix[offset]
+	}
 	return byte((uint64(chunkIndex)*131 + uint64(offset)*17 + 29) % 251)
 }
 

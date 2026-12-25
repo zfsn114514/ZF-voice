@@ -14,10 +14,9 @@ var mimeTypePattern = regexp.MustCompile(`^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+
 // defaultMIMEAllowedExtensions is the default legacy attachment whitelist
 // recorded in docs/MIGRATION_AUDIT.md §10.2 and §12. It must not be narrowed:
 // JPEG, PNG, WebP, GIF, PDF, plain text, ZIP, legacy Word/Excel/PowerPoint,
-// OOXML DOCX/XLSX/PPTX, MP3 and MP4 remain accepted. Binary signature checks
-// are intentionally not part of this default validator; a later task can
-// inject a validator that adds signature verification without shrinking this
-// list.
+// OOXML DOCX/XLSX/PPTX, MP3 and MP4 remain accepted. Binary magic-byte
+// signature validation is enforced separately by DefaultContentValidator
+// (Config.Content) without shrinking this list.
 var defaultMIMEAllowedExtensions = map[string][]string{
 	"image/jpeg": {".jpg", ".jpeg"},
 	"image/png":  {".png"},

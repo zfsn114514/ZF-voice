@@ -154,8 +154,12 @@ func TestPermissionDeniedMapsToForbiddenAndBlocksMutation(t *testing.T) {
 	}
 	committed := completeOK(t, e, done.UploadSessionID, CompleteRequest{TotalBytes: int64Ptr(chunkSize), SHA256Hex: patternFileSHA256(chunkSize, chunkSize)})
 
-	// Prepare an active session with no chunks.
-	pending := createSessionOK(t, e, defaultCreateRequest())
+	// Prepare an active session with no chunks. text/plain allows the
+	// one-byte chunk used below without a binary signature.
+	pendingReq := defaultCreateRequest()
+	pendingReq.Filename = "pending.txt"
+	pendingReq.MimeType = "text/plain"
+	pending := createSessionOK(t, e, pendingReq)
 	sessionsBefore := len(e.sessions)
 	uploadsBefore, err := os.ReadDir(e.uploadsDir)
 	if err != nil {
@@ -502,6 +506,8 @@ func TestExpiryTransitionsAndCleanupScan(t *testing.T) {
 
 	// A completed session stays completed even after its expiry time.
 	reqD := defaultCreateRequest()
+	reqD.Filename = "empty.txt"
+	reqD.MimeType = "text/plain"
 	reqD.TotalBytes = int64Ptr(0)
 	reqD.TTL = time.Hour
 	sessionD := createSessionOK(t, e, reqD)

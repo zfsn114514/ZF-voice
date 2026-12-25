@@ -282,10 +282,16 @@ func (e *testEnv) assertNoLeak(rec *httptest.ResponseRecorder, token string) {
 }
 
 // testChunkBytes returns deterministic chunk content matching the engine test
-// pattern.
+// pattern. Chunk 0 starts with a valid PDF signature so application/pdf
+// fixtures pass the default server-side binary signature check.
 func testChunkBytes(index int, size int64) []byte {
 	b := make([]byte, size)
+	const pdfPrefix = "%PDF-1.4\n"
 	for i := range b {
+		if index == 0 && i < len(pdfPrefix) {
+			b[i] = pdfPrefix[i]
+			continue
+		}
 		b[i] = byte((uint64(index)*131 + uint64(i)*17 + 29) % 251)
 	}
 	return b

@@ -141,6 +141,8 @@ func TestReopenRejectsCorruptState(t *testing.T) {
 	e2root := t.TempDir()
 	e2 := newTestEngine(t, e2root, clock, nil)
 	req := defaultCreateRequest()
+	req.Filename = "empty.txt"
+	req.MimeType = "text/plain"
 	s2 := createSessionOK(t, e2, req)
 	result := completeOK(t, e2, s2.UploadSessionID, CompleteRequest{TotalBytes: int64Ptr(0), SHA256Hex: emptyFileSHA256})
 	if err := os.WriteFile(e2.metadataPath(result.AttachmentID), []byte("garbage"), 0o600); err != nil {

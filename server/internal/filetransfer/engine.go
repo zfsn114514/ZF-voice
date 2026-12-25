@@ -4,9 +4,9 @@
 // verification, atomic commit, and authenticated single-Range downloads.
 //
 // The package contains storage and policy engines only. It does not open any
-// network listener; HTTP handlers are wired in a later task. Every operation
-// re-checks the injected permission callback (Authorize), and quota/ MIME
-// policy can be injected through Config as well.
+// network listener; HTTP handlers live in internal/hostdata. Every operation
+// re-checks the injected permission callback (Authorize), and quota, MIME and
+// binary content-signature policy can be injected through Config as well.
 package filetransfer
 
 import (
@@ -36,13 +36,14 @@ type Engine struct {
 	objectsDir  string
 	metadataDir string
 
-	chunkSize      int64
-	sessionTTL     time.Duration
-	clock          func() time.Time
-	authorize      AuthorizeFunc
-	quota          QuotaChecker
-	onQuotaRelease QuotaReleaseFunc
-	mimeValidator  MIMEValidator
+	chunkSize        int64
+	sessionTTL       time.Duration
+	clock            func() time.Time
+	authorize        AuthorizeFunc
+	quota            QuotaChecker
+	onQuotaRelease   QuotaReleaseFunc
+	mimeValidator    MIMEValidator
+	contentValidator ContentValidator
 
 	mu          sync.RWMutex
 	sessions    map[string]*sessionHandle
@@ -93,21 +94,26 @@ func NewEngine(cfg Config) (*Engine, error) {
 	if mimeValidator == nil {
 		mimeValidator = DefaultMIMEValidator
 	}
+	contentValidator := cfg.Content
+	if contentValidator == nil {
+		contentValidator = DefaultContentValidator
+	}
 
 	e := &Engine{
-		root:           root,
-		uploadsDir:     filepath.Join(root, "uploads"),
-		objectsDir:     filepath.Join(root, "objects"),
-		metadataDir:    filepath.Join(root, "metadata"),
-		chunkSize:      chunkSize,
-		sessionTTL:     ttl,
-		clock:          clock,
-		authorize:      cfg.Authorize,
-		quota:          cfg.Quota,
-		onQuotaRelease: cfg.OnQuotaRelease,
-		mimeValidator:  mimeValidator,
-		sessions:       make(map[string]*sessionHandle),
-		attachments:    make(map[string]*attachmentHandle),
+		root:             root,
+		uploadsDir:       filepath.Join(root, "uploads"),
+		objectsDir:       filepath.Join(root, "objects"),
+		metadataDir:      filepath.Join(root, "metadata"),
+		chunkSize:        chunkSize,
+		sessionTTL:       ttl,
+		clock:            clock,
+		authorize:        cfg.Authorize,
+		quota:            cfg.Quota,
+		onQuotaRelease:   cfg.OnQuotaRelease,
+		mimeValidator:    mimeValidator,
+		contentValidator: contentValidator,
+		sessions:         make(map[string]*sessionHandle),
+		attachments:      make(map[string]*attachmentHandle),
 	}
 	for _, dir := range []string{e.root, e.uploadsDir, e.objectsDir, e.metadataDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -738,6 +744,12 @@ func (e *Engine) WriteChunk(ctx context.Context, sessionID string, chunkIndex in
 	hasher := sha256.New()
 	buf := make([]byte, copyBufSize)
 	var written int64
+	// Capture the leading bytes of chunk 0 so the binary signature can be
+	// validated before the chunk is committed.
+	var probe []byte
+	if chunkIndex == MinChunkIndex && e.contentValidator != nil {
+		probe = make([]byte, 0, maxSignatureProbeBytes)
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			cleanupPart()
@@ -754,6 +766,13 @@ func (e *Engine) WriteChunk(ctx context.Context, sessionID string, chunkIndex in
 				return UploadChunkResult{}, newError(CodeInternalError, "write chunk temporary file", werr)
 			}
 			_, _ = hasher.Write(buf[:n])
+			if probe != nil && len(probe) < maxSignatureProbeBytes {
+				take := n
+				if need := maxSignatureProbeBytes - len(probe); take > need {
+					take = need
+				}
+				probe = append(probe, buf[:take]...)
+			}
 			written += int64(n)
 		}
 		if rerr == io.EOF {
@@ -787,6 +806,12 @@ func (e *Engine) WriteChunk(ctx context.Context, sessionID string, chunkIndex in
 	if computed != clientSHA256 {
 		_ = os.Remove(partPath)
 		return UploadChunkResult{}, newError(CodeConflict, "chunk sha256 does not match X-Chunk-Sha256", nil)
+	}
+	if probe != nil {
+		if err := e.validateContent(h.state.MimeType, probe); err != nil {
+			_ = os.Remove(partPath)
+			return UploadChunkResult{}, err
+		}
 	}
 
 	if h.state.TotalBytes == nil {
@@ -946,6 +971,9 @@ func (e *Engine) completeLocked(ctx context.Context, h *sessionHandle, req Compl
 		if rec.Size != want {
 			return UploadCompleteResult{}, newError(CodePreconditionFailed, "uploaded chunk sizes do not match the declared totalBytes", nil)
 		}
+	}
+	if err := e.validateCompletedContent(st.UploadSessionID, st.MimeType, total); err != nil {
+		return UploadCompleteResult{}, err
 	}
 
 	totalCopy := total

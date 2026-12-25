@@ -249,7 +249,7 @@ D1 默认强制外键（等价于每事务 `PRAGMA foreign_keys = ON`），且 P
 1. **Q1 消息保留期与导出：** 默认 90 天仅为设计假设；需 E-01 确认保留期限、是否提供导出、删除后是否可恢复。
 2. **Q2 审计保留期与脱敏：** 365 天、归档介质与 `details_json` 禁止字段清单待 C-03/运维确认。
 3. **Q3 上传会话/幂等键 TTL：** 24 小时为建议值，需结合 5 GB 弱网续传时长与 E-02 实验确定。
-4. **Q4 旧版 MIME 白名单：** `MIGRATION_AUDIT.md §10.2/§12` 列出 JPEG/PNG/WebP/GIF/PDF/text/plain/ZIP/旧版 Office/OOXML/MP3/MP4 与二进制签名校验；DB 只校验长度，白名单与签名校验需在 B-03/E-02 应用层落实，不得缩减格式。
+4. **Q4 旧版 MIME 白名单：** `MIGRATION_AUDIT.md §10.2/§12` 列出 JPEG/PNG/WebP/GIF/PDF/text/plain/ZIP/旧版 Office/OOXML/MP3/MP4 与二进制签名校验；DB 只校验长度，已在 E-02 应用层落实：`filetransfer.DefaultMIMEValidator` 保留完整白名单与扩展名匹配，`DefaultContentValidator` 在写入块 0 与完成时校验二进制魔数（`text/plain` 按 MIME 接受），不得缩减格式。
 5. **Q5 旧账户与身份迁移映射：** 旧 `voice_users`、`voice_identities`、`voice_sessions` 到新表的一次性迁移脚本、密码哈希重评估（PBKDF2 迭代约束）与冲突处理待 B-04 设计。
 6. **Q6 D1 与主机侧附件/消息元数据权威同步：** `ARCHITECTURE.md §7` 要求“在服务器权威聊天数据中保存附件元数据”，而 D1 也存 `attachment_metadata`；需确定写入顺序、对账和孤儿清理机制。
 7. **Q7 心跳 TTL 与 sweep 执行者：** 由哪个 Worker/计划任务周期执行过期 sweep，以及 `public_endpoint` 的 SSRF 安全校验与 ADR-0002 `registration`/`public_reachability` 状态对接（B-03/C-01）。

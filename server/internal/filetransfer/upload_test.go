@@ -330,8 +330,12 @@ func TestZeroByteUpload(t *testing.T) {
 	clock := newFakeClock()
 	e := newTestEngine(t, "", clock, nil)
 
-	// Known zero total: complete directly without chunks.
+	// Known zero total: complete directly without chunks. text/plain has no
+	// binary signature requirement; zero-byte binary types are rejected by
+	// signature validation.
 	req := defaultCreateRequest()
+	req.Filename = "empty.txt"
+	req.MimeType = "text/plain"
 	req.TotalBytes = int64Ptr(0)
 	session := createSessionOK(t, e, req)
 	if session.TotalBytes == nil || *session.TotalBytes != 0 {
@@ -352,6 +356,8 @@ func TestZeroByteUpload(t *testing.T) {
 
 	// Unknown total created as zero at completion.
 	req2 := defaultCreateRequest()
+	req2.Filename = "empty.txt"
+	req2.MimeType = "text/plain"
 	session2 := createSessionOK(t, e, req2)
 	result2 := completeOK(t, e, session2.UploadSessionID, CompleteRequest{TotalBytes: int64Ptr(0), SHA256Hex: emptyFileSHA256})
 	if result2.SizeBytes != 0 {
@@ -824,6 +830,8 @@ func TestCompleteResultJSONMatchesContractFields(t *testing.T) {
 	clock := newFakeClock()
 	e := newTestEngine(t, "", clock, nil)
 	req := defaultCreateRequest()
+	req.Filename = "empty.txt"
+	req.MimeType = "text/plain"
 	session := createSessionOK(t, e, req)
 	result := completeOK(t, e, session.UploadSessionID, CompleteRequest{TotalBytes: int64Ptr(0), SHA256Hex: emptyFileSHA256})
 	encoded, err := json.Marshal(result)

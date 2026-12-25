@@ -1,6 +1,7 @@
 package filetransfer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -164,23 +165,25 @@ func TestConcurrentSessionsAndDuplicates(t *testing.T) {
 	conflictReq := defaultCreateRequest()
 	conflictReq.TotalBytes = int64Ptr(chunkSize)
 	conflictID := createSessionOK(t, e, conflictReq).UploadSessionID
-	hashA := patternChunkSHA256(0, chunkSize)
-	hashB := patternChunkSHA256(5, chunkSize)
+	contentA := patternBytesWithPDFSignature(0, chunkSize)
+	contentB := patternBytesWithPDFSignature(5, chunkSize)
+	hashA := sha256HexOfBytes(contentA)
+	hashB := sha256HexOfBytes(contentB)
 	if hashA == hashB {
 		t.Fatal("test setup error: distinct patterns produced identical hashes")
 	}
 	results := make(chan error, 2)
 	wg = sync.WaitGroup{}
 	for _, spec := range []struct {
-		index int
-		hash  string
-	}{{0, hashA}, {5, hashB}} {
+		content []byte
+		hash    string
+	}{{contentA, hashA}, {contentB, hashB}} {
 		wg.Add(1)
-		go func(index int, hash string) {
+		go func(content []byte, hash string) {
 			defer wg.Done()
-			_, err := e.WriteChunk(ctx, conflictID, 0, hash, newPatternReader(index, chunkSize))
+			_, err := e.WriteChunk(ctx, conflictID, 0, hash, bytes.NewReader(content))
 			results <- err
-		}(spec.index, spec.hash)
+		}(spec.content, spec.hash)
 	}
 	wg.Wait()
 	close(results)

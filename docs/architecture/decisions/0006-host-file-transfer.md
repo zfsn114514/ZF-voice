@@ -57,7 +57,8 @@
 
 - `SanitizeFilename` 拒绝空/空白、首尾空白、结尾点、`.`/`..`、任意 `..` 序列、`/`、`\`、盘符与 `:`、Windows 禁用字符 `<>:"\|?*`、控制字符与 DEL、Windows 保留设备名（`CON/PRN/AUX/NUL/COM0-9/LPT0-9/CONIN$/CONOUT$`，含扩展名形式且不区分大小写）、非法 UTF-8 与超过 255 字符；不做局部改写。
 - 返回 `SafeFilename{DisplayName, StorageName}`：`DisplayName` 为原样显示名；`StorageName` 仅为 ASCII 回退名，用于 `Content-Disposition` 与日志。实际对象路径只由服务端生成的 UUIDv7 `attachmentId` 决定，从不使用用户文件名。
-- `DefaultMIMEValidator` 保留旧版白名单并校验规范小写 MIME 与扩展名一致：JPEG、PNG、WebP、GIF、PDF、`text/plain`（`.txt/.text/.log/.csv/.md`）、ZIP、旧版 Word/Excel/PowerPoint、DOCX/XLSX/PPTX、MP3、MP4。通过 `Config.MIME` 可注入后续二进制签名校验或更严格策略，默认不缩减格式。
+- `DefaultMIMEValidator` 保留旧版白名单并校验规范小写 MIME 与扩展名一致：JPEG、PNG、WebP、GIF、PDF、`text/plain`（`.txt/.text/.log/.csv/.md`）、ZIP、旧版 Word/Excel/PowerPoint、DOCX/XLSX/PPTX、MP3、MP4。通过 `Config.MIME` 可注入更严格策略，默认不缩减格式。
+- `DefaultContentValidator`（`Config.Content` 可替换）执行旧版二进制文件签名校验：JPEG `FF D8 FF`；PNG 8 字节魔数；WebP `RIFF....WEBP`；GIF `GIF87a`/`GIF89a`；PDF `%PDF-`；ZIP `PK 03 04`/`PK 05 06`/`PK 07 08`；OOXML 要求非空 ZIP 本地文件头 `PK 03 04`；旧版 Word/Excel/PowerPoint 要求 OLE 复合文档 `D0 CF 11 E0 A1 B1 1A E1`；MP3 `ID3` 或合法 MPEG 帧同步（保留版本/层位拒绝）；MP4 要求 `ftyp` 盒且盒大小合法；`text/plain` 仅按 MIME/扩展名接受。仅读取前 16 字节探测前缀，在写入块 0 时立即拒绝（`unsupported_media_type`/HTTP 415，不改变会话进度）并在完成时重新校验（含 0 字节二进制上传拒绝），因此旧会话或乱序写入也无法绕过。错误消息只包含 MIME 类型，不包含文件字节。
 
 ## 验证证据
 
@@ -66,12 +67,13 @@
   - `go vet ./internal/filetransfer` → 通过；
   - `go test -count=1 ./internal/filetransfer` → `ok`（约 5 s）；
   - `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` → 全部包 `ok`（该既有失败用例按任务说明跳过，未修改）。
-- 单元测试覆盖：0 字节（已知/未知总数）；恰好 `chunkSize` 与 `chunkSize+1`；5 GB 超限创建/完成、5 GB 恰好可创建、597 块边界、索引 596 接收/597 拒绝、16 MiB 分块下未知总数接近 5 GB 的写入封印（均不实际写入 5 GB）；重复块幂等与冲突；乱序块；未知总数由最后一块推断且完成必须显式提供总数；摘要不匹配重试；断点续传与重开 store（含完成态/中止态/过期态持久化与损坏状态拒绝）；模拟磁盘写失败（临时文件/重命名/会话持久化/暂存文件/附件元数据/会话提交后回滚）；权限撤销覆盖全部操作且不产生状态变更；配额预留/超限/完成复核/释放/未知总数完成缩减；并发同会话、多会话、重复块与同索引冲突；过期惰性转换与扫描清理；Range 各类单段边界与非法/多段/越界；文件名路径穿越/保留名/控制字符；MIME 白名单与扩展名不匹配拒绝。
+- 单元测试覆盖：0 字节（已知/未知总数）；恰好 `chunkSize` 与 `chunkSize+1`；5 GB 超限创建/完成、5 GB 恰好可创建、597 块边界、索引 596 接收/597 拒绝、16 MiB 分块下未知总数接近 5 GB 的写入封印（均不实际写入 5 GB）；重复块幂等与冲突；乱序块；未知总数由最后一块推断且完成必须显式提供总数；摘要不匹配重试；断点续传与重开 store（含完成态/中止态/过期态持久化与损坏状态拒绝）；模拟磁盘写失败（临时文件/重命名/会话持久化/暂存文件/附件元数据/会话提交后回滚）；权限撤销覆盖全部操作且不产生状态变更；配额预留/超限/完成复核/释放/未知总数完成缩减；并发同会话、多会话、重复块与同索引冲突；过期惰性转换与扫描清理；Range 各类单段边界与非法/多段/越界；文件名路径穿越/保留名/控制字符；MIME 白名单与扩展名不匹配拒绝；全部白名单二进制/文本类型的正反签名样例、MP3/MP4 边界、块 0 立即拒绝且不改变会话、乱序先写块 1、短文件与 0 字节二进制拒绝、重启后完成时复查旧会话、自定义 `ContentValidator` 注入；hostdata 测试覆盖 PUT 返回 415 统一错误信封且不泄露内容、会话不前进、随后合法块可完成，以及 0 字节二进制完成拒绝。
 - 流式内存证明：16 MiB 文件（16×1 MiB 分块）上传+提交、打开下载与流式读取期间 `runtime.ReadMemStats` 的 `HeapAlloc` 增量约数 KB（测试阈值 6 MiB，远小于 16 MiB 文件）；同时断言引擎向源 `io.Reader` 请求的最大缓冲区不超过 32 KiB 固定拷贝缓冲区。
 
 ## 已知限制与未完成项
 
 - **未接入对外网络监听/HTTP 路由**：未实现 `docs/contracts/paths/uploads.yaml` 的鉴权头解析、错误信封、限流头与 `Content-Range: bytes */size` 的 416 响应头；由后续接线任务完成并做集成测试。
 - **未实测真实 5 GB 传输**：上限、块数、写入封印与完成阶段均以边界逻辑与拒绝路径验证，未在真实磁盘/网络写入 5 GB；真实带宽与并发最优分块大小仍待验证（E-02 契约中标注为工程参数待验证）。
-- **未实现**上传/下载带宽限制与速率限制、二进制文件签名校验（仅注入点与默认 MIME/扩展名白名单）、多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账。
+- **未实现**上传/下载带宽限制与速率限制、多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账。
+- 二进制签名校验仅覆盖魔数/前缀，不解析 OOXML 包结构或 MP4 内部盒，不替代病毒扫描或更深层格式校验。
 - 本机无 gcc，未运行 `go test -race`；并发正确性由每会话互斥锁、原子重命名与并发测试验证。
