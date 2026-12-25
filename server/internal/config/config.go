@@ -5,7 +5,6 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"strings"
 )
 
 const defaultListenAddr = "127.0.0.1:17890"
@@ -38,9 +37,6 @@ func ValidateListenAddr(addr string) error {
 	port, err := strconv.Atoi(portText)
 	if err != nil || port < 1 || port > 65535 {
 		return fmt.Errorf("invalid TCP port in listen address %q", addr)
-	}
-	if strings.EqualFold(host, "localhost") {
-		return nil
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {
