@@ -26,8 +26,10 @@ type Options struct {
 	ServiceMode    string
 	StatusProvider hoststatus.SnapshotProvider
 	// AttachmentPolicy authorizes data-plane attachment download/delete when
-	// the optional HTTPS data plane is enabled. Nil keeps those routes
-	// fail-closed (403) without affecting upload endpoints.
+	// the optional HTTPS data plane is enabled. When nil host.Run installs the
+	// built-in DownloadTokenPolicy, which verifies Worker-issued download
+	// tokens (shared upload-token secret) for GET downloads and still denies
+	// DELETE with 403.
 	AttachmentPolicy hostdata.AttachmentPolicy
 	// DataPlaneServerID is the enrolled server UUIDv7 bound to upload tokens.
 	// When empty the data plane falls back to cfg.ControlPlaneServerID.
@@ -150,11 +152,26 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 				"inconsistentSessions", len(reconcileReport.InconsistentSessions),
 				"inconsistentAttachments", len(reconcileReport.InconsistentAttachments))
 		}
+		// Without an injected policy, install the built-in download token
+		// policy so Worker-issued download tokens (embedded in
+		// Attachment.downloadUrl) authorize GET downloads. DELETE still fails
+		// closed with 403 unless a custom policy is injected.
+		attachmentPolicy := o.AttachmentPolicy
+		if attachmentPolicy == nil {
+			downloadPolicy, policyErr := hostdata.NewDownloadTokenPolicy(hostdata.DownloadTokenPolicyConfig{
+				Secret:   cfg.UploadTokenSecret,
+				ServerID: serverID,
+			})
+			if policyErr != nil {
+				return fmt.Errorf("initialize host attachment download policy: %w", policyErr)
+			}
+			attachmentPolicy = downloadPolicy
+		}
 		handler, err := hostdata.NewHandler(hostdata.Config{
 			Engine:                           engine,
 			ServerID:                         serverID,
 			UploadTokenSecret:                cfg.UploadTokenSecret,
-			AttachmentPolicy:                 o.AttachmentPolicy,
+			AttachmentPolicy:                 attachmentPolicy,
 			UploadBytesPerSecond:             cfg.DataUploadBytesPerSecond,
 			DownloadBytesPerSecond:           cfg.DataDownloadBytesPerSecond,
 			UploadServerRequestsPerMinute:    cfg.DataUploadServerRequestsPerMinute,

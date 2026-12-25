@@ -27,15 +27,20 @@
 //
 // Known gaps / deployment requirements:
 //
-//   - Attachment download/delete authorization is delegated to
-//     Config.AttachmentPolicy because the frozen contract does not define a
-//     verifiable download-token format (session tokens are stored hashed in
-//     the Worker's D1 database and cannot be verified locally by the host).
-//     A nil AttachmentPolicy fails closed: GET/DELETE attachments return 403
-//     forbidden. Production wiring must inject a policy backed by the Worker
-//     (for example a host-verifiable download token or an authenticated
-//     channel-membership lookup); the policy also receives the raw
-//     Authorization header for "authenticated-or-download-token" handling.
+//   - Attachment authorization uses Config.AttachmentPolicy. The built-in
+//     DownloadTokenPolicy verifies the Worker-issued HMAC-SHA256
+//     "download_token" (embedded in Attachment.downloadUrl by
+//     control-plane/worker/src/routes/uploads.js) locally against the shared
+//     upload-token secret and authorizes a single GET download bound to the
+//     attachment, server, channel, uploader and requesting user. Host.Run
+//     installs it by default when no custom policy is supplied. The token
+//     arrives either as the download_token query parameter or as
+//     Authorization: Bearer <token>; supplying both is rejected with 400
+//     bad_request. Expired tokens return 401 expired, wrong-secret tokens 401
+//     unauthorized, and foreign-server/attachment or DELETE requests 403
+//     forbidden. Download tokens never authorize DELETE: deletion still needs
+//     an injected policy (uploader/admin session lookup) and otherwise fails
+//     closed with 403 forbidden. A nil policy also fails closed with 403.
 //   - Create/complete idempotency is an in-memory, bounded, TTL cache. It is
 //     lost on restart; after a restart a retried Idempotency-Key creates a new
 //     upload session (the engine itself still makes Complete idempotent for

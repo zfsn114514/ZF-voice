@@ -125,7 +125,43 @@ void main() {
 
       expect(ok, isFalse);
       expect(controller.error?.code, ContractErrorCodes.forbidden);
-      expect(controller.errorText, contains('下载授权凭据仍是已知缺口'));
+      expect(controller.errorText, contains('附件下载地址缺失或不符合主机数据面契约'));
+    });
+
+    test('下载地址携带 download_token 时优先作为下载凭据', () async {
+      final Map<String, Object?> attachment =
+          Map<String, Object?>.from(loadExampleJson('attachment'));
+      attachment['downloadUrl'] =
+          'https://voice.example.com/v1/host/attachments/$kAttachmentId'
+          '?download_token=host-issued-download-token';
+      String? authHeader;
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (ApiHttpRequest request) =>
+            jsonResponse(loadExampleJson('uploadSession')),
+        onOpen: (ApiHttpRequest request) {
+          authHeader = request.headers[ContractHeaders.authorization];
+          return streamResponse(
+            statusCode: 200,
+            headers: <String, String>{'content-type': 'text/plain'},
+            chunks: <List<int>>[
+              <int>[104, 105],
+            ],
+          );
+        },
+      );
+
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) => jsonResponse(attachment),
+        ),
+        transport: hostTransport,
+      );
+
+      final bool ok = await controller.preview(kAttachmentId);
+
+      expect(ok, isTrue);
+      expect(authHeader, 'Bearer host-issued-download-token');
+      expect(controller.error, isNull);
     });
 
     test('主机数据面下载地址按 Range 预览前 1 KB', () async {
@@ -134,11 +170,13 @@ void main() {
       attachment['downloadUrl'] =
           'https://voice.example.com/v1/host/attachments/$kAttachmentId';
       String? rangeHeader;
+      String? authHeader;
       final FakeTransport hostTransport = FakeTransport(
         onSend: (ApiHttpRequest request) =>
             jsonResponse(loadExampleJson('uploadSession')),
         onOpen: (ApiHttpRequest request) {
           rangeHeader = request.headers[ContractHeaders.range];
+          authHeader = request.headers[ContractHeaders.authorization];
           return streamResponse(
             statusCode: 206,
             headers: <String, String>{
@@ -163,6 +201,11 @@ void main() {
 
       expect(ok, isTrue);
       expect(rangeHeader, 'bytes=0-1023');
+      expect(
+        authHeader,
+        'Bearer $kExampleSessionToken',
+        reason: '地址未携带 download_token 时回退会话令牌',
+      );
       expect(controller.previewLength, 1024);
       expect(controller.previewPartial, isTrue);
       expect(controller.previewContentType, 'application/pdf');
@@ -195,6 +238,35 @@ void main() {
         ),
         isNull,
       );
+    });
+  });
+
+  group('extractDownloadToken', () {
+    test('提取 download_token 查询参数', () {
+      expect(
+        extractDownloadToken(
+          'https://voice.example.com/v1/host/attachments/$kAttachmentId'
+          '?download_token=abc.def',
+        ),
+        'abc.def',
+      );
+    });
+
+    test('缺失、为空或地址非法时返回 null', () {
+      expect(
+        extractDownloadToken(
+          'https://voice.example.com/v1/host/attachments/$kAttachmentId',
+        ),
+        isNull,
+      );
+      expect(
+        extractDownloadToken(
+          'https://voice.example.com/v1/host/attachments/$kAttachmentId'
+          '?download_token=',
+        ),
+        isNull,
+      );
+      expect(extractDownloadToken('not a uri %'), isNull);
     });
   });
 

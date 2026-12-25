@@ -501,6 +501,7 @@ test('get attachment returns contract metadata without storageKey', async () => 
 
   const response = await makeRequest(app, 'GET', `/v1/attachments/${attachmentId}`, {
     token: ownerSession.token,
+    env: ENV,
   });
   assert.equal(response.status, 200);
   const raw = await response.text();
@@ -519,7 +520,36 @@ test('get attachment returns contract metadata without storageKey', async () => 
   assert.equal(body.sha256Hex, SHA);
   assert.equal(body.createdAt, T0);
   assert.equal(body.deletedAt, null);
-  assert.equal(body.downloadUrl, `https://voice.example.com/v1/host/attachments/${attachmentId}`);
+
+  // downloadUrl carries a short-lived, host-verifiable download token bound to
+  // the attachment, server/channel, uploader and requesting user.
+  const downloadPrefix = `https://voice.example.com/v1/host/attachments/${attachmentId}?download_token=`;
+  assert.ok(body.downloadUrl.startsWith(downloadPrefix));
+  const downloadToken = body.downloadUrl.slice(downloadPrefix.length);
+  const downloadParts = downloadToken.split('.');
+  assert.equal(downloadParts.length, 2);
+  const [tokenPayloadPart, tokenSignaturePart] = downloadParts;
+  assert.equal(
+    tokenSignaturePart,
+    createHmac('sha256', SECRET).update(tokenPayloadPart).digest('base64url'),
+  );
+  const tokenPayload = JSON.parse(Buffer.from(tokenPayloadPart, 'base64url').toString('utf8'));
+  assert.equal(tokenPayload.typ, 'zfvoice-download-v1');
+  assert.equal(tokenPayload.attachmentId, attachmentId);
+  assert.equal(tokenPayload.serverId, serverId);
+  assert.equal(tokenPayload.channelId, channelId);
+  assert.equal(tokenPayload.uploaderId, ownerId);
+  assert.equal(tokenPayload.userId, ownerId);
+  assert.equal(tokenPayload.iat, Math.floor(new Date(T0).getTime() / 1000));
+  assert.equal(tokenPayload.exp, tokenPayload.iat + 300);
+  assert.match(
+    tokenPayload.jti,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.deepEqual(
+    Object.keys(tokenPayload).sort(),
+    ['attachmentId', 'channelId', 'exp', 'iat', 'jti', 'serverId', 'typ', 'uploaderId', 'userId'],
+  );
 });
 
 test('get attachment enforces membership, private channel access and existence', async () => {
@@ -533,7 +563,7 @@ test('get attachment enforces membership, private channel access and existence',
   const privateAttachmentId = await seedAttachment(db, serverId, privateChannelId, ownerId);
 
   const get = (id, token = ownerSession.token) =>
-    makeRequest(app, 'GET', `/v1/attachments/${id}`, { token });
+    makeRequest(app, 'GET', `/v1/attachments/${id}`, { token, env: ENV });
 
   // Server member who is not in the private channel is denied.
   const memberId = await seedAccount(db, { now: T0 });
@@ -583,6 +613,45 @@ test('get attachment enforces membership, private channel access and existence',
   const anon = await makeRequest(app, 'GET', `/v1/attachments/${publicAttachmentId}`);
   assert.equal(anon.status, 401);
   assert.equal((await readJson(anon)).error.code, 'unauthorized');
+});
+
+test('get attachment fails closed without signing secret and binds the token to the requesting user', async () => {
+  const db = createMemoryD1();
+  const clock = createClock(T0);
+  const { serverId, channelId, ownerId, ownerSession } = await seedWorld(db);
+  const app = makeApp(db, clock);
+  const attachmentId = await seedAttachment(db, serverId, channelId, ownerId);
+
+  for (const env of [{}, { UPLOAD_TOKEN_SECRET: '' }]) {
+    const noSecret = await makeRequest(app, 'GET', `/v1/attachments/${attachmentId}`, {
+      token: ownerSession.token,
+      env,
+    });
+    assert.equal(noSecret.status, 503);
+    assert.equal((await readJson(noSecret)).error.code, 'service_unavailable');
+  }
+
+  // A different authorized member receives a token whose userId is their own
+  // account while uploaderId remains the attachment owner.
+  const memberId = await seedAccount(db, { now: T0 });
+  const memberSession = await seedSession(db, memberId, { now: T0 });
+  await addServerMember(db, serverId, memberId, 'member');
+  const ok = await makeRequest(app, 'GET', `/v1/attachments/${attachmentId}`, {
+    token: memberSession.token,
+    env: ENV,
+  });
+  assert.equal(ok.status, 200);
+  const body = await readJson(ok);
+  const url = new URL(body.downloadUrl);
+  const token = url.searchParams.get('download_token');
+  assert.equal(url.search, `?download_token=${token}`);
+  const [payloadPart, signaturePart] = token.split('.');
+  assert.equal(signaturePart, createHmac('sha256', SECRET).update(payloadPart).digest('base64url'));
+  const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'));
+  assert.equal(payload.uploaderId, ownerId);
+  assert.equal(payload.userId, memberId);
+  assert.equal(payload.attachmentId, attachmentId);
+  assert.equal(payload.exp - payload.iat, 300);
 });
 
 // ---------------------------------------------------------------------------

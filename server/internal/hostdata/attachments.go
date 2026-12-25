@@ -15,15 +15,19 @@ import (
 // AttachmentPolicy authorizes host-side attachment downloads and deletes.
 //
 // The frozen contract declares GET /v1/host/attachments/{attachmentId} as
-// "authenticated-or-download-token" and DELETE as "uploader-or-admin", but it
-// does not define a download-token format the host can verify locally (Worker
-// sessions live hashed in D1). This interface is therefore injected by the
-// host wiring: production must validate either a Worker-issued download token
-// or an authenticated channel-membership lookup and return nil only when the
-// operation is allowed. The returned AccessRequest is attached to the context
-// passed to the engine so an optional filetransfer.AuthorizeFunc can inspect
-// it through AccessRequestFromContext. The raw Authorization header (empty
-// when absent or duplicated) is passed for the policy to authenticate.
+// "authenticated-or-download-token" and DELETE as "uploader-or-admin" without
+// fixing a token wire format. DownloadTokenPolicy is the built-in policy: it
+// verifies Worker-issued tokens (HMAC-SHA256 with the shared upload-token
+// secret, embedded in Attachment.downloadUrl as the download_token query
+// parameter) locally and authorizes downloads only. host.Run installs it by
+// default when no custom policy is injected. Production wiring may inject
+// another policy that validates a token or performs an authenticated
+// channel-membership lookup, returning nil only when the operation is allowed.
+// The returned AccessRequest is attached to the context passed to the engine so
+// an optional filetransfer.AuthorizeFunc can inspect it through
+// AccessRequestFromContext. The Authorization credential (from a single header
+// or the download_token query parameter; empty when absent or duplicated) is
+// passed for the policy to authenticate.
 //
 // Returning an error denies the operation. A *PolicyError selects an explicit
 // canonical error code; a *filetransfer.Error is mapped through its code; any
@@ -106,13 +110,33 @@ func policyHTTPError(err error) *httpError {
 
 // authorizeAttachment invokes the injected AttachmentPolicy. A nil policy is a
 // configuration gap and fails closed with 403 forbidden.
+//
+// Credentials reach the policy as an Authorization value: either a single
+// Authorization header or, when no Authorization header is present, a
+// Worker-issued download_token query parameter (the token embedded in
+// Attachment.downloadUrl). Supplying both mechanisms at once is rejected with
+// 400 bad_request so credential handling stays unambiguous.
 func (h *handler) authorizeAttachment(ctx context.Context, op filetransfer.Operation, attachmentID string, r *http.Request) (context.Context, *httpError) {
 	if h.policy == nil {
 		return ctx, forbiddenError()
 	}
+	headerValues := r.Header.Values("Authorization")
 	authorization := ""
-	if values := r.Header.Values("Authorization"); len(values) == 1 {
-		authorization = values[0]
+	if len(headerValues) == 1 {
+		authorization = headerValues[0]
+	}
+	if queryValues, present := r.URL.Query()["download_token"]; present {
+		if len(headerValues) > 0 {
+			return ctx, badRequest("Provide either an Authorization header or a download_token query parameter", "query.download_token")
+		}
+		if len(queryValues) != 1 || queryValues[0] == "" {
+			return ctx, badRequest("download_token must be a single non-empty value", "query.download_token")
+		}
+		token := queryValues[0]
+		if len(token) > maxDownloadTokenLength || strings.ContainsAny(token, " \t\r\n") {
+			return ctx, &httpError{Code: "unauthorized", Message: genericUnauthorizedMessage}
+		}
+		authorization = "Bearer " + token
 	}
 	access, err := h.policy.AuthorizeAttachment(ctx, op, attachmentID, authorization)
 	if err != nil {

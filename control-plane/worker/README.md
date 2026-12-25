@@ -37,7 +37,7 @@ src/
     channels.js         频道/加入/成员/白名单（9 端点）
     livekit.js          频道 LiveKit Token（1 端点）
     messages.js         聊天消息（3 端点）
-    uploads.js          上传授权/附件元数据（2 端点；不含 `/v1/host/*`）
+    uploads.js          上传授权/附件元数据（2 端点；附件元数据签发主机可验签的 download_token；不含 `/v1/host/*`）
     livestreams.js      直播目录/申请/审批/心跳/结束/viewer-token/举报（9 端点）
 test/
   helpers/memory-d1.js  真实执行 control-plane/migrations/*.sql 的内存 D1 适配器
@@ -69,7 +69,7 @@ node --test
 npm test
 ```
 
-需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。当前全量 182 项通过。
+需要 Node >= 22.5（`node:sqlite`）。`node:test` 自动发现 `test/**/*.test.js`。当前全量 183 项通过。
 
 ## 编写业务域路由的约定
 
@@ -89,7 +89,7 @@ npm test
 | 名称 | 用途 |
 |---|---|
 | `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit HS256 短期 Token 签名；缺失时相关端点返回 503 |
-| `UPLOAD_TOKEN_SECRET` | 上传授权 HMAC-SHA256 签名（与 Go 主机数据面共享）；缺失时 `upload-authorization` 返回 503 |
+| `UPLOAD_TOKEN_SECRET` | 上传授权与下载令牌共用的 HMAC-SHA256 签名密钥（与 Go 主机数据面共享）；缺失时 `upload-authorization` 与 `GET /v1/attachments/{attachmentId}` 均返回 503（fail closed） |
 | `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET` | Google OAuth |
 | `OAUTH_GITHUB_CLIENT_ID` / `OAUTH_GITHUB_CLIENT_SECRET` | GitHub OAuth |
 | `OAUTH_STEAM_API_KEY` | Steam Web API |
@@ -99,6 +99,10 @@ npm test
 | `PROTOCOL_VERSION` / `CORS_ALLOWED_ORIGINS` | 协议版本与浏览器 CORS 来源（见 `wrangler.toml`） |
 
 密钥通过 `wrangler secret put <NAME>` 配置，不得写入仓库或日志。
+
+### 附件下载令牌
+
+`GET /v1/attachments/{attachmentId}` 在每次读取元数据时重新校验调用者会话、服务器成员与频道访问（含私有频道），通过后在 `downloadUrl` 追加 `download_token` 查询参数：`base64url(JSON) + "." + base64url(HMAC-SHA256(UPLOAD_TOKEN_SECRET, payloadPart))`，`typ = zfvoice-download-v1`，字段 `attachmentId/serverId/channelId/uploaderId/userId/iat/exp/jti`，TTL 300 秒；`uploaderId` 是附件上传者，`userId` 是本次请求者。Go 主机数据面用同一密钥本地验签（无需回调 Worker），绑定附件与主机服务器，仅授权一次 GET 下载，不授权 DELETE。成员/封禁/可见性变更在下一次元数据请求时生效（已签发令牌最多再存活 300 秒）；撤销依赖短 TTL 与重新签发，密钥轮换会使所有未过期令牌同时失效。令牌位于 URL 查询参数，模组/部署侧应避免在访问日志或第三方 Referer 中记录完整 `downloadUrl`。
 
 ## 未验证 / 未实现
 

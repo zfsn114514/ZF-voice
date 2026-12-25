@@ -70,6 +70,28 @@ String? deriveHostUploadsUrl(String downloadUrl, String attachmentId) {
   ).toString();
 }
 
+/// 从附件下载地址中提取控制平面签发的短期下载令牌（`download_token` 查询参数）。
+///
+/// 令牌由 Worker 在返回 `Attachment.downloadUrl` 时嵌入，主机数据面以
+/// `Authorization: Bearer <token>` 校验；缺失或为空时返回 null，由调用方决定
+/// 是否回退到会话令牌。
+String? extractDownloadToken(String downloadUrl) {
+  final Uri? uri = Uri.tryParse(downloadUrl);
+  if (uri == null) {
+    return null;
+  }
+  final String? token;
+  try {
+    token = uri.queryParameters['download_token'];
+  } on FormatException {
+    return null;
+  }
+  if (token == null || token.isEmpty) {
+    return null;
+  }
+  return token;
+}
+
 class AttachmentController extends AsyncController {
   AttachmentController(super.session, {ApiTransport? transport})
       : _transport = transport;
@@ -217,7 +239,9 @@ class AttachmentController extends AsyncController {
 
   /// 用单 Range 预览附件前 [previewBytes] 字节。
   ///
-  /// 下载/删除凭据注入仍是已知缺口：服务端拒绝时如实显示错误，不伪造成功。
+  /// 凭据优先使用 `Attachment.downloadUrl` 中由 Worker 签发的
+  /// `download_token`（主机数据面本地验签）；地址未携带令牌时回退会话令牌。
+  /// 服务端拒绝时如实显示错误，不伪造成功。
   Future<bool> preview(String attachmentId) async {
     beginAction();
     final Result<Attachment> meta =
@@ -234,11 +258,13 @@ class AttachmentController extends AsyncController {
       applyActionFailure(
         const ApiFailure(
           code: ContractErrorCodes.forbidden,
-          message: '附件下载地址不符合主机数据面契约（下载授权凭据仍是已知缺口）',
+          message: '附件下载地址缺失或不符合主机数据面契约',
         ),
       );
       return false;
     }
+    final String? downloadToken =
+        downloadUrl == null ? null : extractDownloadToken(downloadUrl);
 
     HostDataClient? host;
     try {
@@ -246,7 +272,7 @@ class AttachmentController extends AsyncController {
         uploadUrl: hostUploadsUrl,
         // 仅使用下载端点；上传端点不会由此客户端调用。
         uploadToken: '',
-        attachmentToken: () => session.session?.sessionToken,
+        attachmentToken: () => downloadToken ?? session.session?.sessionToken,
         transport: _transport,
       );
     } on ArgumentError {

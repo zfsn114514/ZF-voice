@@ -1,16 +1,21 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -373,5 +378,246 @@ func TestRunDataPlaneDisabledByDefault(t *testing.T) {
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		// Run returns nil on clean context cancellation.
 		t.Fatalf("Run() error = %v", err)
+	}
+}
+
+// signHostTestToken mirrors the Worker token encoding for tests: base64url
+// JSON payload + "." + base64url(HMAC-SHA256(secret, payloadPart)).
+func signHostTestToken(t *testing.T, secret string, payload any) string {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal token payload: %v", err)
+	}
+	payloadPart := base64.RawURLEncoding.EncodeToString(raw)
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(payloadPart))
+	return payloadPart + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func TestRunInstallsDefaultDownloadTokenPolicy(t *testing.T) {
+	cfg := dataPlaneConfig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg, "test") }()
+
+	httpsClient := &http.Client{
+		Timeout: 3 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12},
+		},
+	}
+	baseURL := "https://" + cfg.DataListenAddr
+	uploadURL := baseURL + "/v1/host/uploads"
+
+	// Wait until the data plane accepts TLS connections.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := httpsClient.Get(uploadURL)
+		if err == nil {
+			_ = resp.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("data plane did not start: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	const (
+		channelID    = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9b05"
+		userID       = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9b06"
+		createIdem   = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9b01"
+		completeIdem = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9b02"
+		uploadJti    = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9b03"
+		downloadJti  = "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9b04"
+		content      = "hello world!"
+	)
+	contentBytes := []byte(content)
+	sum := sha256.Sum256(contentBytes)
+	contentHex := hex.EncodeToString(sum[:])
+	now := time.Now().UTC().Unix()
+
+	uploadToken := signHostTestToken(t, cfg.UploadTokenSecret, map[string]any{
+		"typ":       "zfvoice-upload-v1",
+		"serverId":  testServerID,
+		"channelId": channelID,
+		"userId":    userID,
+		"maxBytes":  int64(5000000000),
+		"chunkSize": int64(1048576),
+		"iat":       now,
+		"exp":       now + 900,
+		"jti":       uploadJti,
+	})
+	mustDo := func(method, url string, body []byte, headers map[string]string) (*http.Response, []byte) {
+		t.Helper()
+		var reader *bytes.Reader
+		if body == nil {
+			reader = bytes.NewReader(nil)
+		} else {
+			reader = bytes.NewReader(body)
+		}
+		req, err := http.NewRequest(method, url, reader)
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := httpsClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, url, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		respBody, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read %s %s response: %v", method, url, err)
+		}
+		return resp, respBody
+	}
+
+	metaBody := []byte(`{"filename":"hello.txt","mimeType":"text/plain","totalBytes":12,"sha256Hex":"` + contentHex + `"}`)
+	createResp, createBody := mustDo(http.MethodPost, uploadURL, metaBody, map[string]string{
+		"Authorization":   "Bearer " + uploadToken,
+		"Content-Type":    "application/json",
+		"Idempotency-Key": createIdem,
+	})
+	if createResp.StatusCode != http.StatusCreated {
+		cancel()
+		t.Fatalf("create upload status = %d; body=%s", createResp.StatusCode, createBody)
+	}
+	var session struct {
+		UploadSessionID string `json:"uploadSessionId"`
+	}
+	if err := json.Unmarshal(createBody, &session); err != nil || session.UploadSessionID == "" {
+		cancel()
+		t.Fatalf("decode create response: %v (%s)", err, createBody)
+	}
+
+	putResp, putBody := mustDo(http.MethodPut, uploadURL+"/"+session.UploadSessionID+"/chunks/0", contentBytes, map[string]string{
+		"Authorization":  "Bearer " + uploadToken,
+		"X-Chunk-Sha256": contentHex,
+	})
+	if putResp.StatusCode != http.StatusOK {
+		cancel()
+		t.Fatalf("put chunk status = %d; body=%s", putResp.StatusCode, putBody)
+	}
+
+	completeResp, completeBody := mustDo(http.MethodPost, uploadURL+"/"+session.UploadSessionID+"/complete", metaBody, map[string]string{
+		"Authorization":   "Bearer " + uploadToken,
+		"Content-Type":    "application/json",
+		"Idempotency-Key": completeIdem,
+	})
+	if completeResp.StatusCode != http.StatusOK {
+		cancel()
+		t.Fatalf("complete upload status = %d; body=%s", completeResp.StatusCode, completeBody)
+	}
+	var completed struct {
+		AttachmentID string `json:"attachmentId"`
+	}
+	if err := json.Unmarshal(completeBody, &completed); err != nil || completed.AttachmentID == "" {
+		cancel()
+		t.Fatalf("decode complete response: %v (%s)", err, completeBody)
+	}
+	attachmentURL := baseURL + "/v1/host/attachments/" + completed.AttachmentID
+
+	makeDownloadToken := func(mutate func(map[string]any)) string {
+		claims := map[string]any{
+			"typ":          "zfvoice-download-v1",
+			"attachmentId": completed.AttachmentID,
+			"serverId":     testServerID,
+			"channelId":    channelID,
+			"uploaderId":   userID,
+			"userId":       userID,
+			"iat":          now,
+			"exp":          now + 300,
+			"jti":          downloadJti,
+		}
+		if mutate != nil {
+			mutate(claims)
+		}
+		return signHostTestToken(t, cfg.UploadTokenSecret, claims)
+	}
+	validToken := makeDownloadToken(nil)
+
+	// The default policy authorizes a query-parameter download token.
+	getResp, getBody := mustDo(http.MethodGet, attachmentURL+"?download_token="+validToken, nil, map[string]string{
+		"Range": "bytes=0-4",
+	})
+	if getResp.StatusCode != http.StatusPartialContent {
+		cancel()
+		t.Fatalf("token download status = %d; body=%s", getResp.StatusCode, getBody)
+	}
+	if string(getBody) != "hello" {
+		cancel()
+		t.Fatalf("token download body = %q, want %q", getBody, "hello")
+	}
+	if got := getResp.Header.Get("Content-Range"); got != "bytes 0-4/12" {
+		cancel()
+		t.Fatalf("Content-Range = %q, want bytes 0-4/12", got)
+	}
+
+	// Same token in the Authorization header also works.
+	bearerResp, bearerBody := mustDo(http.MethodGet, attachmentURL, nil, map[string]string{
+		"Authorization": "Bearer " + validToken,
+	})
+	if bearerResp.StatusCode != http.StatusOK || string(bearerBody) != content {
+		cancel()
+		t.Fatalf("bearer download status = %d body = %q", bearerResp.StatusCode, bearerBody)
+	}
+
+	// Missing credentials, expired tokens and wrongly signed tokens fail closed.
+	noAuthResp, _ := mustDo(http.MethodGet, attachmentURL, nil, nil)
+	if noAuthResp.StatusCode != http.StatusUnauthorized {
+		cancel()
+		t.Fatalf("unauthenticated download status = %d, want 401", noAuthResp.StatusCode)
+	}
+	expiredToken := makeDownloadToken(func(c map[string]any) {
+		c["iat"] = now - 400
+		c["exp"] = now - 100
+	})
+	expiredResp, expiredBody := mustDo(http.MethodGet, attachmentURL+"?download_token="+expiredToken, nil, nil)
+	if expiredResp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(expiredBody), `"expired"`) {
+		cancel()
+		t.Fatalf("expired download status = %d; body=%s", expiredResp.StatusCode, expiredBody)
+	}
+	wrongSecretToken := signHostTestToken(t, strings.Repeat("s", 32), map[string]any{
+		"typ":          "zfvoice-download-v1",
+		"attachmentId": completed.AttachmentID,
+		"serverId":     testServerID,
+		"channelId":    channelID,
+		"uploaderId":   userID,
+		"userId":       userID,
+		"iat":          now,
+		"exp":          now + 300,
+		"jti":          downloadJti,
+	})
+	wrongSecretResp, _ := mustDo(http.MethodGet, attachmentURL+"?download_token="+wrongSecretToken, nil, nil)
+	if wrongSecretResp.StatusCode != http.StatusUnauthorized {
+		cancel()
+		t.Fatalf("wrong-secret download status = %d, want 401", wrongSecretResp.StatusCode)
+	}
+
+	// A download token never authorizes DELETE; the attachment remains.
+	deleteResp, deleteBody := mustDo(http.MethodDelete, attachmentURL+"?download_token="+validToken, nil, nil)
+	if deleteResp.StatusCode != http.StatusForbidden {
+		cancel()
+		t.Fatalf("token delete status = %d, want 403; body=%s", deleteResp.StatusCode, deleteBody)
+	}
+	stillThereResp, _ := mustDo(http.MethodGet, attachmentURL+"?download_token="+validToken, nil, nil)
+	if stillThereResp.StatusCode != http.StatusOK {
+		cancel()
+		t.Fatalf("attachment missing after rejected delete: status=%d", stillThereResp.StatusCode)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("host did not stop after context cancellation")
 	}
 }

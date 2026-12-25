@@ -28,6 +28,18 @@
 //   - `Attachment.downloadUrl` points at the host download endpoint
 //     `/v1/host/attachments/:attachmentId` on the same host origin; it is
 //     omitted (optional field) when the server has no host endpoint configured.
+//     When a host endpoint exists the URL carries a short-lived host-verifiable
+//     download token in the `download_token` query parameter:
+//         base64url(JSON payload) . base64url(HMAC-SHA256(secret, payloadPart))
+//     with `secret = env.UPLOAD_TOKEN_SECRET`. Payload fields: typ, attachmentId,
+//     serverId, channelId, uploaderId, userId, iat, exp, jti (TTL 300 seconds).
+//     The Go host data plane verifies it locally, binds it to the attachment
+//     and server, and authorizes a single download; it never grants delete.
+//     `userId` is the requesting account re-authorized by this route on every
+//     metadata read, so membership/ban/visibility changes take effect on the
+//     next metadata request (within the token TTL). When the signing secret is
+//     missing this route fails closed with 503 instead of returning an
+//     unusable URL.
 //   - Per-server upload quota: `servers.max_upload_bytes_per_user` compared
 //     against the sum of the user's non-deleted `attachment_metadata.size_bytes`
 //     on that server plus the requested `sizeBytes`; violations return
@@ -54,6 +66,8 @@ import { requireChannelAccess } from './messages.js';
 const UPLOAD_AUTHORIZATION_KEYS = ['filename', 'mimeType', 'sizeBytes', 'sha256Hex'];
 const UPLOAD_TOKEN_TYPE = 'zfvoice-upload-v1';
 const UPLOAD_AUTH_TTL_SECONDS = 900;
+const DOWNLOAD_TOKEN_TYPE = 'zfvoice-download-v1';
+const DOWNLOAD_TOKEN_TTL_SECONDS = 300;
 const MAX_BYTES = LIMITS.maxAttachmentBytes; // 5,000,000,000
 const CHUNK_SIZE = LIMITS.defaultChunkBytes; // 8,388,608 (8 MiB)
 const MIME_TYPE_RE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
@@ -106,6 +120,27 @@ async function issueUploadToken(secret, claims) {
     userId: claims.userId,
     maxBytes: MAX_BYTES,
     chunkSize: CHUNK_SIZE,
+    iat: claims.iat,
+    exp: claims.exp,
+    jti: claims.jti,
+  };
+  const payloadPart = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const signaturePart = await hmacSha256Base64Url(secret, payloadPart);
+  return `${payloadPart}.${signaturePart}`;
+}
+
+/**
+ * Issues a short-lived, attachment-bound download token verifiable by the
+ * owner Go host with the shared `UPLOAD_TOKEN_SECRET` (see file header).
+ */
+async function issueDownloadToken(secret, claims) {
+  const payload = {
+    typ: DOWNLOAD_TOKEN_TYPE,
+    attachmentId: claims.attachmentId,
+    serverId: claims.serverId,
+    channelId: claims.channelId,
+    uploaderId: claims.uploaderId,
+    userId: claims.userId,
     iat: claims.iat,
     exp: claims.exp,
     jti: claims.jti,
@@ -242,6 +277,11 @@ async function getAttachmentMetadata(ctx) {
   ctx.rateLimit('attachments.get', { limit: 300, windowSeconds: 60, key: session.accountId });
   const attachmentId = assertUuid7(ctx.params.attachmentId, 'path.attachmentId');
 
+  const secret = ctx.env?.UPLOAD_TOKEN_SECRET;
+  if (typeof secret !== 'string' || secret.length === 0) {
+    throw new ApiError('service_unavailable', 'Attachment download signing is not configured');
+  }
+
   // `storage_key` is deliberately never selected: internal storage keys must
   // never reach clients.
   const row = await first(
@@ -271,7 +311,21 @@ async function getAttachmentMetadata(ctx) {
     createdAt: row.created_at,
     deletedAt: row.deleted_at ?? null,
   };
-  if (downloadUrl !== null) attachment.downloadUrl = downloadUrl;
+  if (downloadUrl !== null) {
+    const now = ctx.now();
+    const iat = Math.floor(now.getTime() / 1000);
+    const downloadToken = await issueDownloadToken(secret, {
+      attachmentId: row.id,
+      serverId: row.server_id,
+      channelId: row.channel_id,
+      uploaderId: row.uploader_account_id,
+      userId: session.accountId,
+      iat,
+      exp: iat + DOWNLOAD_TOKEN_TTL_SECONDS,
+      jti: uuidv7(now.getTime()),
+    });
+    attachment.downloadUrl = `${downloadUrl}?download_token=${downloadToken}`;
+  }
   return ctx.json(attachment);
 }
 
