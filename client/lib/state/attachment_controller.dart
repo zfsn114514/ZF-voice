@@ -9,6 +9,8 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:path_provider/path_provider.dart';
+
 import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
@@ -72,6 +74,34 @@ String? deriveHostUploadsUrl(String downloadUrl, String attachmentId) {
   ).toString();
 }
 
+/// 清理服务端文件名中的路径分隔符与非法字符，避免写出目标目录。
+String safeAttachmentFilename(String filename) {
+  final String base = filename.replaceAll('\\', '/').split('/').last;
+  final String cleaned =
+      base.replaceAll(RegExp(r'[\x00-\x1F<>:"|?*]'), '_').trim();
+  if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+    return 'attachment';
+  }
+  return cleaned;
+}
+
+/// 同名文件已存在时追加 ` (1)`、` (2)`，不覆盖用户已有文件。
+File uniqueDownloadTarget(Directory directory, String filename) {
+  final String separator = Platform.pathSeparator;
+  final int dot = filename.lastIndexOf('.');
+  final String base = dot > 0 ? filename.substring(0, dot) : filename;
+  final String extension = dot > 0 ? filename.substring(dot) : '';
+  File candidate = File('${directory.path}$separator$filename');
+  int counter = 1;
+  while (candidate.existsSync()) {
+    candidate = File(
+      '${directory.path}$separator$base ($counter)$extension',
+    );
+    counter += 1;
+  }
+  return candidate;
+}
+
 /// 从附件下载地址中提取控制平面签发的短期下载令牌（`download_token` 查询参数）。
 ///
 /// 令牌由 Worker 在返回 `Attachment.downloadUrl` 时嵌入，主机数据面以
@@ -95,10 +125,33 @@ String? extractDownloadToken(String downloadUrl) {
 }
 
 class AttachmentController extends AsyncController {
-  AttachmentController(super.session, {ApiTransport? transport})
-      : _transport = transport;
+  AttachmentController(
+    super.session, {
+    ApiTransport? transport,
+    Future<Directory> Function()? downloadDirectoryProvider,
+  })  : _transport = transport,
+        _downloadDirectoryProvider =
+            downloadDirectoryProvider ?? _defaultDownloadDirectory;
 
   final ApiTransport? _transport;
+  final Future<Directory> Function() _downloadDirectoryProvider;
+
+  static Future<Directory> _defaultDownloadDirectory() async {
+    try {
+      final Directory? downloads = await getDownloadsDirectory();
+      if (downloads != null) {
+        return Directory(
+          '${downloads.path}${Platform.pathSeparator}ZFVoice',
+        );
+      }
+    } catch (_) {
+      // Android 等平台可能不支持系统下载目录，回退应用文档目录。
+    }
+    final Directory documents = await getApplicationDocumentsDirectory();
+    return Directory(
+      '${documents.path}${Platform.pathSeparator}ZFVoice Downloads',
+    );
+  }
 
   int _uploadedBytes = 0;
   int _totalBytes = 0;
@@ -117,6 +170,21 @@ class AttachmentController extends AsyncController {
 
   String? _lastFilename;
   String? get lastFilename => _lastFilename;
+
+  bool _downloading = false;
+  int _downloadedBytes = 0;
+  int _downloadTotalBytes = 0;
+  String? _lastDownloadPath;
+
+  bool get downloading => _downloading;
+  int get downloadedBytes => _downloadedBytes;
+  int get downloadTotalBytes => _downloadTotalBytes;
+  double get downloadProgress => _downloadTotalBytes <= 0
+      ? 0
+      : (_downloadedBytes / _downloadTotalBytes).clamp(0.0, 1.0);
+
+  /// 最近一次成功下载落盘的绝对路径。
+  String? get lastDownloadPath => _lastDownloadPath;
 
   /// 下载预览：仅读取前若干字节，避免整文件入内存。
   static const int previewBytes = 1024;
@@ -144,7 +212,8 @@ class AttachmentController extends AsyncController {
     final File file = File(filePath);
     if (!file.existsSync()) {
       applyActionFailure(
-        const ApiFailure(code: ContractErrorCodes.ioError, message: '文件不存在或无法访问'),
+        const ApiFailure(
+            code: ContractErrorCodes.ioError, message: '文件不存在或无法访问'),
       );
       return null;
     }
@@ -191,7 +260,8 @@ class AttachmentController extends AsyncController {
     );
     final UploadAuthorization? auth = authorization.valueOrNull;
     if (auth == null) {
-      applyActionFailure((authorization as ResultFailure<UploadAuthorization>).error);
+      applyActionFailure(
+          (authorization as ResultFailure<UploadAuthorization>).error);
       return null;
     }
 
@@ -259,8 +329,9 @@ class AttachmentController extends AsyncController {
       return false;
     }
     final String? downloadUrl = attachment.downloadUrl;
-    final String? hostUploadsUrl =
-        downloadUrl == null ? null : deriveHostUploadsUrl(downloadUrl, attachmentId);
+    final String? hostUploadsUrl = downloadUrl == null
+        ? null
+        : deriveHostUploadsUrl(downloadUrl, attachmentId);
     if (hostUploadsUrl == null) {
       applyActionFailure(
         const ApiFailure(
@@ -314,6 +385,166 @@ class AttachmentController extends AsyncController {
     }
   }
 
+  /// 下载附件并流式写入本地文件；支持从 `.part` 断点续传与 SHA-256 校验。
+  ///
+  /// 默认保存到系统下载目录下的 `ZFVoice` 子目录；平台不提供下载目录时
+  /// 回退应用文档目录。同名文件自动追加序号，不覆盖已有文件。
+  Future<String?> download(String attachmentId) async {
+    final Result<Attachment> meta =
+        await session.client.attachments.getAttachment(attachmentId);
+    final Attachment? attachment = meta.valueOrNull;
+    if (attachment == null) {
+      applyActionFailure((meta as ResultFailure<Attachment>).error);
+      return null;
+    }
+    final String? downloadUrl = attachment.downloadUrl;
+    final String? hostUploadsUrl = downloadUrl == null
+        ? null
+        : deriveHostUploadsUrl(downloadUrl, attachmentId);
+    if (hostUploadsUrl == null) {
+      applyActionFailure(
+        const ApiFailure(
+          code: ContractErrorCodes.forbidden,
+          message: '附件下载地址缺失或不符合主机数据面契约',
+        ),
+      );
+      return null;
+    }
+    final String? downloadToken =
+        downloadUrl == null ? null : extractDownloadToken(downloadUrl);
+
+    beginAction();
+    _downloading = true;
+    _downloadedBytes = 0;
+    _downloadTotalBytes = attachment.sizeBytes;
+    notifyListeners();
+
+    HostDataClient? host;
+    IOSink? sink;
+    DownloadResponse? response;
+    File? part;
+    try {
+      host = HostDataClient(
+        uploadUrl: hostUploadsUrl,
+        uploadToken: '',
+        attachmentToken: () => downloadToken ?? session.session?.sessionToken,
+        transport: _transport,
+      );
+      final Directory directory = await _downloadDirectoryProvider();
+      await directory.create(recursive: true);
+      File target = uniqueDownloadTarget(
+        directory,
+        safeAttachmentFilename(attachment.filename),
+      );
+      part = File('${target.path}.part');
+
+      int offset = await part.exists() ? await part.length() : 0;
+      if (offset > attachment.sizeBytes) {
+        await part.delete();
+        offset = 0;
+      }
+      _downloadedBytes = offset;
+      notifyListeners();
+
+      final Result<DownloadResponse> result = await host.downloadAttachment(
+        attachmentId,
+        range: offset > 0 ? HttpByteRange.fromOffset(offset) : null,
+      );
+      response = result.valueOrNull;
+      if (response == null) {
+        applyActionFailure(
+          (result as ResultFailure<DownloadResponse>).error,
+        );
+        return null;
+      }
+
+      final bool append = offset > 0 && response.isPartial;
+      if (!append) {
+        offset = 0;
+      }
+      _downloadedBytes = offset;
+      notifyListeners();
+
+      sink = part.openWrite(
+        mode: append ? FileMode.append : FileMode.write,
+      );
+      await for (final List<int> chunk in response.body) {
+        sink.add(chunk);
+        offset += chunk.length;
+        _downloadedBytes = offset;
+        notifyListeners();
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      final int actualSize = await part.length();
+      if (actualSize != attachment.sizeBytes) {
+        applyActionFailure(
+          ApiFailure(
+            code: ContractErrorCodes.ioError,
+            message: '下载不完整：期望 ${attachment.sizeBytes} 字节，实际 $actualSize 字节',
+          ),
+        );
+        return null;
+      }
+      final String actualHash = await sha256HexOfStream(part.openRead());
+      if (actualHash.toLowerCase() != attachment.sha256Hex.toLowerCase()) {
+        await part.delete();
+        applyActionFailure(
+          const ApiFailure(
+            code: ContractErrorCodes.ioError,
+            message: '附件 SHA-256 校验失败，已删除临时文件',
+          ),
+        );
+        return null;
+      }
+      if (await target.exists()) {
+        target = uniqueDownloadTarget(
+          directory,
+          target.path.split(Platform.pathSeparator).last,
+        );
+      }
+      await part.rename(target.path);
+      _lastDownloadPath = target.path;
+      _downloadedBytes = attachment.sizeBytes;
+      endAction();
+      return target.path;
+    } on FileSystemException {
+      applyActionFailure(
+        const ApiFailure(
+          code: ContractErrorCodes.ioError,
+          message: '写入下载文件失败，请检查磁盘空间与目录权限',
+        ),
+      );
+      return null;
+    } catch (_) {
+      applyActionFailure(
+        const ApiFailure(
+          code: ContractErrorCodes.ioError,
+          message: '下载失败，请检查网络后重试',
+        ),
+      );
+      return null;
+    } finally {
+      if (sink != null) {
+        try {
+          await sink.close();
+        } catch (_) {
+          // 关闭失败已由上面的错误路径覆盖。
+        }
+      }
+      try {
+        await response?.cancel();
+      } catch (_) {
+        // 正文已消费完毕时取消可能失败，不影响结果。
+      }
+      host?.close();
+      _downloading = false;
+      notifyListeners();
+    }
+  }
+
   /// 删除附件：控制平面元数据响应头 `X-Attachment-Delete-Token` 给出短期删除
   /// 令牌（仅上传者或服务器 `owner`/`admin`），再以 `Authorization: Bearer`
   /// 直连主机数据面 `DELETE /v1/host/attachments/{attachmentId}`。
@@ -330,8 +561,9 @@ class AttachmentController extends AsyncController {
       return false;
     }
     final String? downloadUrl = access.attachment.downloadUrl;
-    final String? hostUploadsUrl =
-        downloadUrl == null ? null : deriveHostUploadsUrl(downloadUrl, attachmentId);
+    final String? hostUploadsUrl = downloadUrl == null
+        ? null
+        : deriveHostUploadsUrl(downloadUrl, attachmentId);
     if (hostUploadsUrl == null) {
       applyActionFailure(
         const ApiFailure(
@@ -393,7 +625,8 @@ class AttachmentController extends AsyncController {
     }
   }
 
-  static Future<Uint8List> _readLimited(Stream<List<int>> stream, int limit) async {
+  static Future<Uint8List> _readLimited(
+      Stream<List<int>> stream, int limit) async {
     final BytesBuilder builder = BytesBuilder(copy: false);
     await for (final List<int> chunk in stream) {
       if (builder.length + chunk.length > limit) {

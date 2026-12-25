@@ -59,7 +59,8 @@ void main() {
       final FakeTransport hostTransport = FakeTransport(
         onSend: (ApiHttpRequest request) {
           hostPaths.add('${request.method} ${request.uri.path}');
-          if (request.method == 'POST' && request.uri.path == '/v1/host/uploads') {
+          if (request.method == 'POST' &&
+              request.uri.path == '/v1/host/uploads') {
             return jsonResponse(hostSessionBody(totalBytes));
           }
           if (request.method == 'PUT') {
@@ -95,7 +96,9 @@ void main() {
         hasLength(2),
         reason: '1 MiB 分块应拆成 2 个 PUT',
       );
-      expect(hostPaths.last, 'POST /v1/host/uploads/'
+      expect(
+          hostPaths.last,
+          'POST /v1/host/uploads/'
           '019a0000-0000-7000-8000-000000000007/complete');
     });
 
@@ -245,7 +248,9 @@ void main() {
             workerRequests.add(request);
             return jsonResponse(
               deletableAttachment(),
-              headers: const <String, String>{'x-attachment-delete-token': deleteToken},
+              headers: const <String, String>{
+                'x-attachment-delete-token': deleteToken
+              },
             );
           },
         ),
@@ -271,8 +276,10 @@ void main() {
       final ApiHttpRequest deleteRequest =
           hostRequests.lastWhere((ApiHttpRequest r) => r.method == 'DELETE');
       expect(deleteRequest.uri.path, '/v1/host/attachments/$kAttachmentId');
-      expect(deleteRequest.headers[ContractHeaders.authorization], 'Bearer $deleteToken');
-      expect(deleteRequest.uri.queryParameters.containsKey('download_token'), isFalse);
+      expect(deleteRequest.headers[ContractHeaders.authorization],
+          'Bearer $deleteToken');
+      expect(deleteRequest.uri.queryParameters.containsKey('download_token'),
+          isFalse);
     });
 
     test('无删除令牌响应头时返回 forbidden 且不访问主机', () async {
@@ -305,7 +312,9 @@ void main() {
         await loggedInController(
           onSend: (_) => jsonResponse(
             loadExampleJson('attachment'),
-            headers: const <String, String>{'x-attachment-delete-token': 'tok.sig'},
+            headers: const <String, String>{
+              'x-attachment-delete-token': 'tok.sig'
+            },
           ),
         ),
         transport: hostTransport,
@@ -323,7 +332,10 @@ void main() {
       final FakeTransport hostTransport = FakeTransport(
         onSend: (_) => jsonResponse(
           <String, Object?>{
-            'error': <String, Object?>{'code': 'not_found', 'message': 'Attachment not found'},
+            'error': <String, Object?>{
+              'code': 'not_found',
+              'message': 'Attachment not found'
+            },
           },
           statusCode: 404,
         ),
@@ -332,7 +344,9 @@ void main() {
         await loggedInController(
           onSend: (_) => jsonResponse(
             deletableAttachment(),
-            headers: const <String, String>{'x-attachment-delete-token': 'tok.sig'},
+            headers: const <String, String>{
+              'x-attachment-delete-token': 'tok.sig'
+            },
           ),
         ),
         transport: hostTransport,
@@ -345,6 +359,125 @@ void main() {
       expect(controller.error?.code, ContractErrorCodes.notFound);
       expect(controller.actionBusy, isFalse);
       expect(controller.lastDeletedAttachmentId, isNull);
+    });
+
+    test('完整下载写入文件并校验 SHA-256', () async {
+      final List<int> payload = List<int>.generate(12, (int i) => 65 + i);
+      final String hash =
+          await sha256HexOfStream(Stream<List<int>>.value(payload));
+      final Map<String, Object?> attachment = deletableAttachment()
+        ..['filename'] = 'notes.txt'
+        ..['sizeBytes'] = payload.length
+        ..['sha256Hex'] = hash;
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(loadExampleJson('uploadSession')),
+        onOpen: (_) => streamResponse(
+          statusCode: 200,
+          headers: <String, String>{'content-type': 'text/plain'},
+          chunks: <List<int>>[payload],
+        ),
+      );
+      final Directory downloads = Directory('${tempDir.path}/downloads');
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(attachment),
+        ),
+        transport: hostTransport,
+        downloadDirectoryProvider: () async => downloads,
+      );
+
+      final String? path = await controller.download(kAttachmentId);
+
+      expect(path, isNotNull);
+      expect(path!.split(Platform.pathSeparator).last, 'notes.txt');
+      expect(await File(path).readAsBytes(), payload);
+      expect(controller.lastDownloadPath, path);
+      expect(controller.downloadedBytes, payload.length);
+      expect(controller.downloadProgress, 1);
+      expect(controller.downloading, isFalse);
+      expect(controller.actionBusy, isFalse);
+    });
+
+    test('存在 .part 时按 Range 断点续传', () async {
+      final List<int> payload = List<int>.generate(12, (int i) => 65 + i);
+      final String hash =
+          await sha256HexOfStream(Stream<List<int>>.value(payload));
+      final Map<String, Object?> attachment = deletableAttachment()
+        ..['filename'] = 'notes.txt'
+        ..['sizeBytes'] = payload.length
+        ..['sha256Hex'] = hash;
+      final Directory downloads = Directory('${tempDir.path}/downloads')
+        ..createSync(recursive: true);
+      File('${downloads.path}${Platform.pathSeparator}notes.txt.part')
+          .writeAsBytesSync(payload.sublist(0, 6));
+      String? rangeHeader;
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(loadExampleJson('uploadSession')),
+        onOpen: (ApiHttpRequest request) {
+          rangeHeader = request.headers[ContractHeaders.range];
+          return streamResponse(
+            statusCode: 206,
+            headers: <String, String>{'content-type': 'text/plain'},
+            chunks: <List<int>>[payload.sublist(6)],
+          );
+        },
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(attachment),
+        ),
+        transport: hostTransport,
+        downloadDirectoryProvider: () async => downloads,
+      );
+
+      final String? path = await controller.download(kAttachmentId);
+
+      expect(rangeHeader, 'bytes=6-');
+      expect(path, isNotNull);
+      expect(await File(path!).readAsBytes(), payload);
+    });
+
+    test('SHA-256 不匹配时失败并删除临时文件', () async {
+      final List<int> payload = List<int>.filled(8, 66);
+      final Map<String, Object?> attachment = deletableAttachment()
+        ..['filename'] = 'broken.bin'
+        ..['sizeBytes'] = payload.length
+        ..['sha256Hex'] = List<String>.filled(64, 'a').join();
+      final Directory downloads = Directory('${tempDir.path}/downloads');
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(loadExampleJson('uploadSession')),
+        onOpen: (_) => streamResponse(
+          statusCode: 200,
+          headers: <String, String>{'content-type': 'application/octet-stream'},
+          chunks: <List<int>>[payload],
+        ),
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(attachment),
+        ),
+        transport: hostTransport,
+        downloadDirectoryProvider: () async => downloads,
+      );
+
+      final String? path = await controller.download(kAttachmentId);
+
+      expect(path, isNull);
+      expect(controller.errorText, contains('SHA-256'));
+      expect(
+        File('${downloads.path}${Platform.pathSeparator}broken.bin.part')
+            .existsSync(),
+        isFalse,
+      );
+    });
+  });
+
+  group('safeAttachmentFilename', () {
+    test('去除路径与非法字符，空名回退 attachment', () {
+      expect(safeAttachmentFilename('../../etc/passwd'), 'passwd');
+      expect(safeAttachmentFilename(r'C:\temp\a:b?.txt'), 'a_b_.txt');
+      expect(safeAttachmentFilename('   '), 'attachment');
+      expect(safeAttachmentFilename('..'), 'attachment');
     });
   });
 

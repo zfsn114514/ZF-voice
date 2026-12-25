@@ -17,7 +17,7 @@
   - `sha256.dart`：纯 Dart FIPS 180-4 SHA-256（支持流式与任意分片）。
 - `lib/state/`：`AppSessionController`（登录/注册/退出/登录失效）与统一 `AsyncController`（`loading/ready/empty/error/unauthorized/rateLimited`），以及服务器、频道、聊天、附件、直播、资料控制器。
 - `lib/ui/`：配置引导页、登录/注册页、响应式主界面（宽屏 `NavigationRail` + 内容区，窄屏 `NavigationBar`）、服务器发现/创建、服务器详情与频道、频道聊天与附件、直播广场、个人资料；`placeholder_pages.dart` 保留未知路由占位页。
-- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、控制器单元测试与 Widget 流程测试，共 232 项。
+- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、控制器单元测试与 Widget 流程测试，共 236 项。
 
 ## 运行方式
 
@@ -43,8 +43,8 @@ flutter run --dart-define=ZFVOICE_API_BASE_URL=https://<你的控制平面域名
 
 ## 仍为占位 / 未实现
 
-- 输入音量/VAD、屏幕共享；频道成员治理（封禁/禁言/角色）、频道白名单编辑、直播心跳/结束/观看；OAuth 登录与回调；未读提示与移动端聊天控制。
-- 附件完整下载界面未接入（当前下载仅支持 Range 前 1 KB 预览）；下载地址缺失或不符合主机数据面形状（`.../v1/host/attachments/{id}`）时界面显示明确错误，不伪造下载成功。删除流程已接入，但删除令牌位于响应头（`ResponseMeta` 之外的 `onHeaders` 回调传递，不写入日志），且仅上传者/管理员可见删除入口的行为由控制平面是否下发响应头决定；角色降级后已签发删除令牌最多 5 分钟内仍有效。
+- 输入音量/VAD、屏幕共享系统音频与移动端共享；频道成员治理（封禁/禁言/角色）、频道白名单编辑、直播心跳/结束/观看；OAuth 登录与回调；未读提示与移动端聊天控制。
+- 附件下载已支持流式落盘、`.part` 断点续传与 SHA-256 校验（保存到系统下载目录，回退应用文档目录）；下载地址缺失或不符合主机数据面形状（`.../v1/host/attachments/{id}`）时界面显示明确错误，不伪造下载成功。删除流程已接入，但删除令牌位于响应头（`ResponseMeta` 之外的 `onHeaders` 回调传递，不写入日志），且仅上传者/管理员可见删除入口的行为由控制平面是否下发响应头决定；角色降级后已签发删除令牌最多 5 分钟内仍有效。
 - 真实 Named Pipe IPC 客户端、UAC 提权交互、状态面板；持久化会话存储（当前为内存 `SessionStore`，已预留注入点）。
 - 与真实控制平面/主机数据面的联调；旧版控件逐项对照与截图/交互验收。
 
@@ -53,7 +53,7 @@ Android 仅作为客户端平台。Windows 除客户端外，还将提供独立�
 ## 环境要求与验证状态
 
 - Flutter SDK 3.24.5（Dart 3.5.4）。
-- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（232 项全部通过）。
+- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（236 项全部通过）。
 - **Android**：`flutter build apk --debug` 已真实构建成功（`build/app/outputs/flutter-apk/app-debug.apk`）。构建需要 `ANDROID_HOME` 指向可用 SDK 且使用 JDK 17–20（默认 JDK 25 与 Gradle 8.3 不兼容会失败）。APK 尚未在真机或模拟器安装运行。
 - **Windows**：`flutter build windows --debug` **未通过**。`flutter doctor -v` 报告 Visual Studio 生成工具 2022 安装不完整，缺少可用 C++ 工具链；未安装任何工具链，Windows 构建与平台 smoke 验证仍未完成。
 - 构建产物不提交仓库；CI 状态以 GitHub Actions 实际结果为准。

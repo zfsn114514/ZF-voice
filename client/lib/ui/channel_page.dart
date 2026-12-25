@@ -208,6 +208,16 @@ class _ChannelPageState extends State<ChannelPage> {
     );
   }
 
+  Future<void> _download() async {
+    final String? path = await _attachments.download(_attachmentId.text.trim());
+    if (!mounted || path == null) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('附件已下载到：$path')),
+    );
+  }
+
   Future<void> _delete() async {
     final String attachmentId = _attachmentId.text.trim();
     final bool ok = await _attachments.delete(attachmentId);
@@ -250,8 +260,8 @@ class _ChannelPageState extends State<ChannelPage> {
         ],
       ),
       body: ListenableBuilder(
-        listenable:
-            Listenable.merge(<Listenable>[_chat, _channels, _attachments, _voice]),
+        listenable: Listenable.merge(
+            <Listenable>[_chat, _channels, _attachments, _voice]),
         builder: (BuildContext context, _) {
           return Column(
             children: <Widget>[
@@ -273,8 +283,9 @@ class _ChannelPageState extends State<ChannelPage> {
                       const SizedBox(width: 12),
                       FilledButton(
                         key: const Key('join-channel-button'),
-                        onPressed:
-                            _channels.actionBusy ? null : () => unawaited(_join()),
+                        onPressed: _channels.actionBusy
+                            ? null
+                            : () => unawaited(_join()),
                         child: const Text('加入频道'),
                       ),
                     ],
@@ -287,19 +298,22 @@ class _ChannelPageState extends State<ChannelPage> {
                     alignment: Alignment.centerLeft,
                     child: FilledButton.tonal(
                       key: const Key('join-channel-button'),
-                      onPressed:
-                          _channels.actionBusy ? null : () => unawaited(_join()),
+                      onPressed: _channels.actionBusy
+                          ? null
+                          : () => unawaited(_join()),
                       child: const Text('加入频道'),
                     ),
                   ),
                 ),
               if (_channels.errorText != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Text(
                     _channels.errorText!,
                     key: const Key('join-error'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               const Divider(height: 16),
@@ -337,7 +351,8 @@ class _ChannelPageState extends State<ChannelPage> {
                       final ChatMessage message = _chat.messages[index];
                       return ListTile(
                         key: Key('message-${message.messageId}'),
-                        title: Text(message.senderDisplayName ?? message.senderId),
+                        title:
+                            Text(message.senderDisplayName ?? message.senderId),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
@@ -354,7 +369,8 @@ class _ChannelPageState extends State<ChannelPage> {
                           tooltip: '删除消息',
                           onPressed: _chat.actionBusy
                               ? null
-                              : () => unawaited(_chat.delete(message.messageId)),
+                              : () =>
+                                  unawaited(_chat.delete(message.messageId)),
                           icon: const Icon(Icons.delete_outline),
                         ),
                       );
@@ -368,7 +384,8 @@ class _ChannelPageState extends State<ChannelPage> {
                   child: Text(
                     _chat.errorText!,
                     key: const Key('chat-action-error'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               _AttachmentBar(
@@ -377,6 +394,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 attachmentId: _attachmentId,
                 onUpload: () => unawaited(_upload()),
                 onPreview: () => unawaited(_preview()),
+                onDownload: () => unawaited(_download()),
                 onDelete: () => unawaited(_delete()),
               ),
               SafeArea(
@@ -425,6 +443,7 @@ class _AttachmentBar extends StatelessWidget {
     required this.attachmentId,
     required this.onUpload,
     required this.onPreview,
+    required this.onDownload,
     required this.onDelete,
   });
 
@@ -433,6 +452,7 @@ class _AttachmentBar extends StatelessWidget {
   final TextEditingController attachmentId;
   final VoidCallback onUpload;
   final VoidCallback onPreview;
+  final VoidCallback onDownload;
   final VoidCallback onDelete;
 
   @override
@@ -461,13 +481,30 @@ class _AttachmentBar extends StatelessWidget {
               ),
             ],
           ),
-          if (attachments.actionBusy) ...<Widget>[
+          if (attachments.actionBusy && !attachments.downloading) ...<Widget>[
             const SizedBox(height: 8),
-            LinearProgressIndicator(value: attachments.totalBytes == 0 ? null : attachments.progress),
+            LinearProgressIndicator(
+              value: attachments.totalBytes == 0 ? null : attachments.progress,
+            ),
             const SizedBox(height: 4),
             Text(
               '已上传 ${attachments.uploadedBytes} / ${attachments.totalBytes} 字节'
               '（当前不支持中途取消）',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          if (attachments.downloading) ...<Widget>[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: attachments.downloadTotalBytes == 0
+                  ? null
+                  : attachments.downloadProgress,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '已下载 ${attachments.downloadedBytes} / '
+              '${attachments.downloadTotalBytes} 字节',
+              key: const Key('attachment-download-progress'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -484,7 +521,7 @@ class _AttachmentBar extends StatelessWidget {
                   key: const Key('attachment-id'),
                   controller: attachmentId,
                   decoration: const InputDecoration(
-                    labelText: '附件 ID（预览前 1 KB / 删除）',
+                    labelText: '附件 ID（预览 / 下载 / 删除）',
                   ),
                 ),
               ),
@@ -493,6 +530,13 @@ class _AttachmentBar extends StatelessWidget {
                 key: const Key('preview-attachment-button'),
                 onPressed: attachments.actionBusy ? null : onPreview,
                 child: const Text('预览下载'),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                key: const Key('download-attachment-button'),
+                tooltip: '下载到本地',
+                onPressed: attachments.actionBusy ? null : onDownload,
+                icon: const Icon(Icons.download),
               ),
               const SizedBox(width: 8),
               OutlinedButton(
