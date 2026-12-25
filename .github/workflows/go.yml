@@ -30,6 +30,8 @@ jobs:
           cache-dependency-path: server/go.mod
       - name: 整理依赖并生成校验记录
         run: go mod tidy
+      - name: 输出依赖校验记录
+        run: cat go.sum
       - name: 运行测试
         run: go test ./...
       - name: 静态检查
