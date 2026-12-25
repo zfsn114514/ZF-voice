@@ -134,7 +134,7 @@ func controlService(service *mgr.Service, action string) error {
 
 	switch action {
 	case "status":
-		fmt.Printf("ZFVoice 服务状态：%s\n", status.State)
+		fmt.Printf("ZFVoice 服务状态：%v\n", status.State)
 		return nil
 	case "start":
 		if status.State == svc.Running {
@@ -179,5 +179,5 @@ func waitForState(service *mgr.Service, target svc.State) error {
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	return fmt.Errorf("等待 Windows 服务进入状态 %s 超时", target)
+	return fmt.Errorf("等待 Windows 服务进入状态 %v 超时", target)
 }
