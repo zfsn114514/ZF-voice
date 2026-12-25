@@ -31,3 +31,14 @@ secrets/
 *.log
 tmp/
 temp/
+
+# Local host-service state and compiled Windows artifacts
+server/data/
+server/state/
+server/bin/
+*.db
+*.sqlite
+*.sqlite3
+*.exe
+*.dll
+*.pdb
