@@ -292,3 +292,55 @@ Source: `schema/0003_voice.sql`.
 ### Schema migration implications
 
 The new project must not treat the legacy `voice_users.role` as sufficient authorization. A user may own one server, administer another, and be an ordinary member elsewhere. Server and channel permissions must be represented explicitly and enforced by the Go service and control plane. Existing global-admin status may be mapped to a carefully defined platform-operator capability, but must not silently grant ownership of every community server.
+
+
+## 18. Frontend interaction and media transport — deeper audit
+
+Sources: `voice/index.html`, `voice/voice.js`, and `voice/transport.js`.
+
+### Client structure and room lifecycle
+
+- [x] The web client loads separate authentication, transport, and room UI modules: `voice/auth.js`, `voice/transport.js`, and `voice/voice.js`.
+- [x] The UI uses a transport abstraction with three legacy implementations: Cloudflare Realtime SFU, peer-to-peer Mesh fallback, and optional self-hosted LiveKit. The old production default is not the new project's architecture. The new application must use LiveKit as the single media layer and remove the Mesh/Cloudflare media fallback.
+- [x] The join flow requests a channel ticket, opens a room WebSocket, creates the selected media transport, publishes audio, and registers reconnection, member, chat, settings, moderation, and media-state handlers.
+- [x] The room WebSocket client includes ping/pong health checks, ticket refresh after expiry, wake/focus/network recovery, and retry/backoff behavior. These are important user-visible reliability behaviors to preserve and test.
+- [x] The UI has race protection for rapid channel switching, cancels stale join sequences, closes old sockets before media cleanup, and invalidates in-flight statistics callbacks.
+- [ ] Port and test the reconnect state machine on Windows and Android, including app suspension, network changes, token expiry, and repeated rapid channel switching.
+
+### Audio processing and device controls
+
+- [x] The client uses browser media APIs to enumerate input/output devices and request microphone capture with echo cancellation, noise suppression, automatic gain control, and channel-count/sample-rate constraints.
+- [x] A Web Audio processing graph provides a 90 Hz high-pass filter, input gain, a configurable RMS voice gate, and an audio-level meter. The VAD updates speaking state and provides a no-input indicator.
+- [x] Push-to-talk mode stores the configured keyboard code locally and toggles microphone transmission on keydown/keyup. The selected mode, threshold, shortcut, input/output device IDs, input volume, noise/echo/AGC settings, and join/leave sounds are stored in browser local storage.
+- [x] Per-member playback volume is local to the client, persists by member ID, and supports 0–300% using Web Audio gain where available.
+- [x] Device selection and processing are browser APIs/constraints, not proof of native Windows or Android device support. The Flutter clients need native device enumeration, routing, permissions, audio focus, Bluetooth, and lifecycle handling.
+- [ ] Validate audio quality and feature parity on Windows and Android, including Bluetooth headset transitions, device removal, permission revocation, audio focus, backgrounding, and PTT focus-loss behavior.
+
+### Screen sharing and viewing
+
+- [x] Screen capture uses `getDisplayMedia`, with selectable resolution, frame rate, bitrate, content hint (motion/detail), and optional captured system/tab audio. The client and transport clamp requested settings against channel limits.
+- [x] The client supports stopping a share when the capture track ends, remote screen-watch enable/disable, viewer quality requests, per-member screen audio/video volume, full-screen viewing, and browser Picture-in-Picture where supported.
+- [x] The legacy UI opens a separate popup window for a selected remote sharer. Its state stores only one `screenWin` and one `screenWinId`; opening another sharer's screen replaces the existing window. This is not the requested two-or-more simultaneous independent stream windows.
+- [x] The current HTML explicitly notes that iOS/iPadOS Safari cannot initiate screen sharing. Platform capability must be represented honestly in the new clients.
+- [ ] Implement and test the new multi-stream viewer: at least two simultaneous streams, independent audio controls, detachable/resizable Windows windows, Android in-app floating playback, and native PiP where supported.
+
+### Chat and attachment interaction
+
+- [x] The chat composer supports Enter-to-send, Shift+Enter for a newline, a 500-character message limit, unread counts, mobile chat controls, and scroll-to-new-message behavior.
+- [x] The attachment picker uploads one selected file at a time using a multipart POST to `/api/voice/files`. The client hard-codes the legacy 8 MiB maximum.
+- [x] The legacy upload uses ordinary `fetch` and does not expose upload progress, chunk retry, resumable upload, or client-side resume state.
+- [x] Images are displayed inline; other supported files are rendered as download links. The client does not implement a durable message-history browser or message search in the inspected room UI.
+- [ ] Replace the legacy uploader with the new 5,000,000,000-byte resumable transfer protocol and add progress, pause/resume, retry, integrity status, and clear failure states.
+- [ ] Decide whether the new chat composer supports multiple attachments per message; the legacy UI currently selects and sends one file at a time.
+
+### Appearance and responsive behavior
+
+- [x] The inspected legacy page provides light/dark theme switching, a responsive desktop/mobile layout, mobile channel/member drawers, a collapsible chat panel, and a browser theme-color update.
+- [x] The legacy theme control is a two-mode light/dark toggle. It does not implement the new project's planned theme library, custom backgrounds, GIF/video backgrounds, animation controls, or GPU settings.
+- [ ] Rebuild the theme system in the new application while preserving the old visual language and adding the explicitly requested customization capabilities.
+
+### Frontend parity decisions
+
+- [ ] Keep the web client interoperable with the same LiveKit server and token/permission model used by Windows and Android.
+- [ ] Keep feature availability capability-driven rather than assuming that browser-only APIs exist on every native platform.
+- [ ] Add acceptance tests for the legacy UI behaviors listed above and separate platform-specific tests for Flutter clients.
