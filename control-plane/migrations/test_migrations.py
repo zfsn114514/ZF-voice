@@ -955,10 +955,10 @@ class TestAlignmentVersioningAndRebuild(MigrationTestBase):
         self.assertEqual(row[1], "0003_api_contract_alignment.sql")
         self.assertEqual(row[2], canonical_checksum(sql_0003))
         self.assertRegex(row[3], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 3)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], len(MIGRATION_FILES))
         # Repeated version-guarded application skips recorded versions.
         apply_all_migrations(self.conn)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], 3)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], len(MIGRATION_FILES))
         # Raw re-run of additive ALTER migration requires the version guard (same as 0002).
         with self.assertRaises(sqlite3.OperationalError):
             apply_migration(self.conn, MIGRATIONS_DIR / "0003_api_contract_alignment.sql", force=True)
