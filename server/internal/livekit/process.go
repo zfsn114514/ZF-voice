@@ -153,7 +153,12 @@ func (m *ProcessManager) Stop(timeout time.Duration) error {
 	m.mu.Unlock()
 
 	if err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return fmt.Errorf("terminate LiveKit process: %w", err)
+		select {
+		case <-done:
+			return nil
+		default:
+			return fmt.Errorf("terminate LiveKit process: %w", err)
+		}
 	}
 	if timeout <= 0 {
 		timeout = 10 * time.Second
