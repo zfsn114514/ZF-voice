@@ -11,6 +11,7 @@ import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/profile_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
+import 'package:zfvoice_client/ui/settings_page.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -161,6 +162,17 @@ class _ProfilePageState extends State<ProfilePage> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: <Widget>[
+              OutlinedButton.icon(
+                key: const Key('open-settings-button'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) => const SettingsPage(),
+                  ),
+                ),
+                icon: const Icon(Icons.settings_outlined),
+                label: const Text('打开设置'),
+              ),
+              const SizedBox(height: 12),
               if (profile != null) ...<Widget>[
                 Text('用户 ID：${profile.userId}'),
                 Text('资料版本：${profile.version}'),
@@ -203,7 +215,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   child: Text(
                     '检测到版本冲突（412），已刷新为最新版本。',
                     key: const Key('profile-conflict'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               if (widget.controller.errorText != null &&
@@ -213,7 +226,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   child: Text(
                     widget.controller.errorText!,
                     key: const Key('profile-action-error'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               FilledButton(
@@ -264,13 +278,15 @@ class _ProfilePageState extends State<ProfilePage> {
                   child: Text(
                     _passwordError!,
                     key: const Key('profile-password-error'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               const SizedBox(height: 12),
               FilledButton.tonal(
                 key: const Key('profile-change-password'),
-                onPressed: _passwordBusy ? null : () => unawaited(_changePassword()),
+                onPressed:
+                    _passwordBusy ? null : () => unawaited(_changePassword()),
                 child: Text(_passwordBusy ? '正在修改…' : '修改密码'),
               ),
             ],
