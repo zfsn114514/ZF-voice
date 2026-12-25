@@ -90,7 +90,7 @@ func TestSupervisorRequiresReadinessBeforeRunning(t *testing.T) {
 
 	manager, err := NewProcessManager(ProcessConfig{
 		Executable: "/bin/sh",
-		Args:       []string{"-c", "sleep 30"},
+		Args:       []string{"-c", "exec sleep 30"},
 		LogPath:    filepath.Join(t.TempDir(), "livekit.log"),
 	})
 	if err != nil {
