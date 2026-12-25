@@ -8,28 +8,28 @@ import (
 
 // RestartPolicy bounds automatic restarts to avoid an endless crash loop.
 type RestartPolicy struct {
-	MaxRestarts int
-	BaseDelay   time.Duration
-	MaxDelay    time.Duration
-	StableAfter     time.Duration
+	MaxRestarts    int
+	BaseDelay      time.Duration
+	MaxDelay       time.Duration
+	StableAfter    time.Duration
 	StartupTimeout time.Duration
-	Probe           *HealthProbe
+	Probe          *HealthProbe
 }
 
 // DefaultRestartPolicy allows five retries with capped exponential backoff.
 func DefaultRestartPolicy() RestartPolicy {
 	return RestartPolicy{
-		MaxRestarts: 5,
-		BaseDelay:   2 * time.Second,
-		MaxDelay:    1 * time.Minute,
-		StableAfter:     5 * time.Minute,
+		MaxRestarts:    5,
+		BaseDelay:      2 * time.Second,
+		MaxDelay:       1 * time.Minute,
+		StableAfter:    5 * time.Minute,
 		StartupTimeout: 60 * time.Second,
 	}
 }
 
-// Supervise starts LiveKit and restarts it after unexpected exits. Cancellation
-// stops the child process. This function is not yet wired into the Windows
-// Service entrypoint; service integration follows IPC and secret-store design.
+// Supervise starts LiveKit, optionally waits for its health endpoint, and
+// restarts it after unexpected exits. Cancellation stops the child process.
+// This is not yet wired into the Windows Service entrypoint.
 func Supervise(ctx context.Context, process *ProcessManager, policy RestartPolicy) error {
 	if process == nil {
 		return fmt.Errorf("LiveKit process manager is nil")
