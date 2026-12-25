@@ -98,6 +98,22 @@ func Manage(action string, _ string) error {
 		if err != nil {
 			return fmt.Errorf("安装 Windows 服务失败：%w", err)
 		}
+		recovery := []mgr.RecoveryAction{
+			{Type: mgr.ServiceRestart, Delay: 10 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+			{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
+			{Type: mgr.NoAction},
+		}
+		if err := service.SetRecoveryActions(recovery, 24*60*60); err != nil {
+			_ = service.Delete()
+			_ = service.Close()
+			return fmt.Errorf("配置 Windows 服务恢复策略失败：%w", err)
+		}
+		if err := service.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+			_ = service.Delete()
+			_ = service.Close()
+			return fmt.Errorf("配置非崩溃退出恢复策略失败：%w", err)
+		}
 		return service.Close()
 	case "uninstall":
 		service, err := manager.OpenService(serviceName)
