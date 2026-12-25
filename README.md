@@ -1,56 +1,60 @@
 # ZFVoice
 
-**A standalone cross-platform voice and community application derived from the existing ZFVoice implementation in [ZFSN](https://github.com/zfsn114514/ZFSN).**
+**一个从现有 ZFSN 项目中的 ZFVoice 实现演进而来的、独立发布的跨平台语音与社区应用。**
 
-This repository is the independent home of the new application: its source, documentation, version history, and releases. The original ZFSN website remains a separate project and is the functional baseline to preserve.
+本仓库是新应用的独立开发与发布仓库，包含其源代码、文档、版本历史和正式发行版本。原有的 ZFSN 网站仍作为独立项目保留，并作为需要继承和保留功能的基准。
 
-**Status:** requirements and architecture baseline. No production-ready release is available yet.
+**当前状态：** 需求与架构基线已建立，尚无可供正式使用的生产版本。
 
-## Goals
+## 项目目标
 
-- Native-feeling Windows and Android clients, interoperable with the existing web client.
-- Preserve the established ZFVoice feature set; migration must not silently remove capabilities.
-- Allow community owners to host and administer their own servers on Windows PCs.
-- Use one LiveKit-based media architecture across web, Windows, and Android.
-- Publish and version the application independently from ZFSN.
+- 提供原生体验良好的 Windows 和 Android 客户端，并与现有 Web 客户端互通。
+- 保留现有 ZFVoice 的功能，不得在迁移过程中擅自删减功能。
+- 支持社区服主在自己的 Windows 电脑上部署和管理服务器。
+- Web、Windows、Android 统一采用基于 LiveKit 的实时媒体架构。
+- 与 ZFSN 分离，独立开发、版本管理和发布。
 
-## Planned technology
+## 计划采用的技术
 
-| Area | Technology |
+| 模块 | 技术 |
 |---|---|
-| Windows and Android clients | Flutter |
-| Self-hosted server control service | Go |
-| Real-time media | LiveKit SFU |
-| Account, identity, discovery, control plane | Cloudflare Workers + D1 |
-| Web compatibility | Existing web client, migrated to the shared LiveKit media architecture |
+| Windows 和 Android 客户端 | Flutter |
+| 自托管服务器控制服务 | Go |
+| 实时音视频媒体 | LiveKit SFU |
+| 账户、身份认证、服务器发现与控制面 | Cloudflare Workers + D1 |
+| Web 端兼容 | 现有 Web 客户端，并迁移至统一的 LiveKit 媒体架构 |
 
-Cloudflare is a control-plane dependency, not a media relay. Clients should connect directly to the owner's server for real-time media whenever the network permits.
+Cloudflare 仅承担控制面职责，不作为实时媒体中继。网络条件允许时，客户端应直接连接服主的服务器进行实时媒体通信。
 
-## Networking constraints
+## 网络连接限制
 
-The current design uses UDP-first connectivity with ICE/STUN discovery and TCP fallback. **TURN is intentionally excluded from the current version.** Some symmetric NAT, CGNAT, and restrictive firewall environments may therefore be unable to connect. STUN and TCP fallback do not guarantee universal reachability.
+当前设计采用 UDP 优先的连接方式，通过 ICE/STUN 进行网络发现，并提供 TCP 回退方案。**当前版本明确不包含 TURN。**
 
-## Feature preservation
+因此，在部分对称型 NAT、运营商级 NAT（CGNAT）或限制严格的防火墙网络环境中，客户端可能无法建立连接。仅依靠 STUN 和 TCP 回退，无法保证所有网络环境都能正常连通。
 
-The migration baseline includes existing accounts and third-party sign-in, voice processing and device controls, push-to-talk, text chat, file transfer (target maximum 5 GB per attachment), channel and member permissions, screen sharing, and moderation/admin behavior. The new product also includes cross-server live discovery and multi-stream viewing.
+## 功能保留与迁移范围
 
-See [Development Specification](docs/DEVELOPMENT_SPEC.md) and [Migration Audit](docs/MIGRATION_AUDIT.md).
+迁移基线包括现有账户与第三方登录、语音处理和设备控制、按键通话（PTT）、文字聊天、文件传输（单个附件目标上限为 5 GB）、频道与成员权限、屏幕共享，以及管理和审核功能。
 
-## Initial repository layout
+新产品还将支持跨服务器直播发现与多路直播同时观看。
 
-This repository starts documentation-first. Source directories will be introduced with their implementation milestones rather than filled with placeholder code.
+详细内容请参阅：[开发规格说明](docs/DEVELOPMENT_SPEC.md) 和 [迁移审计记录](docs/MIGRATION_AUDIT.md)。
 
-- docs/DEVELOPMENT_SPEC.md — product requirements and acceptance criteria.
-- docs/ARCHITECTURE.md — system boundaries and communication paths.
-- docs/MIGRATION_AUDIT.md — source audit and feature migration tracking.
+## 初始仓库结构
 
-## Development principles
+本仓库采用文档先行的开发方式。随着各阶段功能进入实际开发，再建立对应的源代码目录，不使用没有实际功能的占位代码。
 
-1. Treat the existing ZFSN implementation as the behavior baseline; audit before replacing.
-2. Keep this repository independent. Do not use ZFSN as the release target.
-3. Preserve existing accounts and data through an explicit migration and identity-linking plan.
-4. Enforce server-scoped ownership and permissions.
-5. Be explicit about reachability limits in the no-TURN design.
-6. Never commit secrets, signing keys, or private server credentials.
+- `docs/DEVELOPMENT_SPEC.md` —— 产品需求与验收标准。
+- `docs/ARCHITECTURE.md` —— 系统边界与模块通信方式。
+- `docs/MIGRATION_AUDIT.md` —— 原项目代码审计与功能迁移追踪。
 
-Build instructions will be added when the Flutter and Go skeletons are introduced and validated.
+## 开发原则
+
+1. 将现有 ZFSN 中的 ZFVoice 实现作为行为基准，替换功能前必须先完成审计。
+2. 保持本仓库独立，不将 ZFSN 作为新软件的发布目标。
+3. 制定明确的迁移与身份关联方案，妥善保留现有账户和数据。
+4. 由服务端强制执行服务器级别的所有权与权限校验。
+5. 明确说明无 TURN 网络架构的连接限制，不作无法兑现的全网络可用承诺。
+6. 严禁将密钥、签名私钥或服务器私密凭据提交到仓库。
+
+Flutter 和 Go 项目骨架建立并通过验证后，将补充相应的构建与运行说明。
