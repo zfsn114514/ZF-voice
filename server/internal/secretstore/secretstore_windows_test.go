@@ -5,6 +5,8 @@ package secretstore
 import (
 	"bytes"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestDPAPIProtectRoundTrip(t *testing.T) {
@@ -31,5 +33,23 @@ func TestDPAPIRejectsEmptyInput(t *testing.T) {
 	}
 	if _, err := Unprotect(nil); err == nil {
 		t.Fatal("Unprotect() accepted empty input")
+	}
+}
+
+func TestPrivateDirectorySecurityDescriptor(t *testing.T) {
+	sd, err := windows.SecurityDescriptorFromString(privateDirectorySDDL)
+	if err != nil {
+		t.Fatalf("parse private directory SDDL: %v", err)
+	}
+	if err := validatePrivateSecurityDescriptor("test", sd); err != nil {
+		t.Fatalf("valid private directory descriptor rejected: %v", err)
+	}
+
+	untrusted, err := windows.SecurityDescriptorFromString("O:SYD:P(A;OICI;FA;;;WD)")
+	if err != nil {
+		t.Fatalf("parse untrusted SDDL: %v", err)
+	}
+	if err := validatePrivateSecurityDescriptor("test", untrusted); err == nil {
+		t.Fatal("descriptor granting Everyone access was accepted")
 	}
 }
