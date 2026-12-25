@@ -1,0 +1,14 @@
+{
+  "name": "zfvoice-control-plane-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ZFVoice Cloudflare Worker control plane (B-03). Zero runtime dependencies; tests use Node 22 built-in test runner and node:sqlite.",
+  "scripts": {
+    "test": "node --test",
+    "test:migrations": "python -m unittest discover -s ../migrations -v"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

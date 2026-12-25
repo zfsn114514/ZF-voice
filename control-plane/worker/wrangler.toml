@@ -1,0 +1,30 @@
+# ZFVoice control plane Worker (B-03) deployment template.
+#
+# This file is a TEMPLATE ONLY. Replace database_id / routes with real values at
+# deploy time; never commit real account IDs, API tokens or secrets. Wrangler is
+# not installed in the current development environment, so this template has not
+# been deployed or validated against Cloudflare.
+
+name = "zfvoice-control-plane"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zfvoice-control-plane"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "../migrations"
+
+[vars]
+PROTOCOL_VERSION = "1"
+# Comma-separated public origins allowed for browser (Web client) CORS. Empty
+# means no CORS headers are emitted; native Flutter clients do not need CORS.
+CORS_ALLOWED_ORIGINS = ""
+
+# Optional Cloudflare Rate Limiting binding. When absent, the worker falls back
+# to a per-isolate in-memory fixed-window limiter (best effort, not global).
+# [[unsafe.bindings]]
+# name = "RATE_LIMITER"
+# type = "ratelimit"
+# namespace_id = "REPLACE_WITH_RATE_LIMIT_NAMESPACE_ID"
+# simple = { limit = 120, period = 60 }
