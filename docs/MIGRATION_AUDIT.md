@@ -184,3 +184,37 @@ Sources: `src/voice-auth.js`, `src/media.js`, `tools/voice-files/server.mjs`, an
 - [ ] Implement resumable chunk sessions, bounded memory streaming, SHA-256 integrity verification, temporary-file cleanup, atomic finalization, and Range downloads.
 - [ ] Add per-server storage quotas and upload/download bandwidth enforcement.
 - [ ] Test large uploads with interruption/resume, disk-full conditions, corrupted chunks, expired tokens, permission changes, and unauthorized cross-channel access.
+
+
+## 13. First-pass web UI inventory (verified)
+
+Sources: `voice/index.html` and `voice/voice.js`. This is a markup/code inventory; behavior-level parity testing is still pending.
+
+- [x] The room UI contains channel navigation, member list, room status/quality, chat panel, unread indicators, and mobile chat controls.
+- [x] The chat attachment picker currently advertises images, PDF, plain text and common text extensions, ZIP, legacy and OOXML Office formats, MP3, and MP4.
+- [x] The share dialog exposes 480p through 4K resolution choices, frame-rate choices, bitrate, motion/detail content presets, and optional system/tab audio sharing. Effective values are capped by channel settings.
+- [x] The screen-share viewer has a main video stage, a separate volume control, quality/status display, full-screen control, and a Picture-in-Picture action where the browser supports it.
+- [x] Settings UI exposes input/output device selection, input volume, noise suppression, echo cancellation, automatic gain control, microphone activation threshold, voice-activation/PTT modes, configurable PTT shortcut, join/leave sounds, profile name/avatar, password change, and logout.
+- [x] Per-member volume supports 0–300%; moderation UI exposes mute and kick actions.
+- [x] The UI includes light/dark theme switching and a responsive mobile layout.
+- [ ] Trace each control through its complete event handler and transport implementation; markup alone does not prove functional support on Windows/Android.
+- [ ] Inventory all backend admin pages, server controls, live-stream lifecycle, and multi-window behavior. The current inspected page primarily exposes one screen-share stage and one Picture-in-Picture video element; this is not evidence of the requested multi-stream experience.
+
+## 14. Message persistence — verified
+
+Source: `src/voice-room.js`.
+
+- [x] Chat messages are appended to the in-memory `chatMessages` array in the Durable Object instance.
+- [x] The array is capped at 100 messages by removing the oldest item.
+- [x] The inspected chat handler broadcasts new messages to currently connected room members; no durable chat-message table/write is present in that handler.
+- [x] Therefore the legacy behavior must be treated as a transient recent-message buffer, not permanent chat history. The new project must explicitly define durable history, retention, export, and deletion behavior rather than silently claiming history compatibility.
+
+## 15. Permission model — verified risk
+
+Sources: `src/voice-room.js`, `src/voice-realtime.js`, and `schema/0003_voice.sql`.
+
+- [x] The legacy room's WebSocket `kick` and `mute` message handlers authorize based on the global `me.role === "admin"` check.
+- [x] The legacy schema has a global `voice_users.role` and channel-level `owner_id`; the inspected schema does not define the new server-scoped role model.
+- [x] The legacy schema comments and fields describe Cloudflare-hosted channels as the default and LiveKit as optional self-hosted SFU configuration.
+- [ ] Audit every HTTP route and Durable Object internal route for authorization before mapping it to the new server-owner/admin/member hierarchy.
+- [ ] Replace global-role authorization with server- and channel-scoped policy checks in the new service. Never rely on hidden UI controls as authorization.
