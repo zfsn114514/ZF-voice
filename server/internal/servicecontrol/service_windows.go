@@ -90,9 +90,9 @@ func Manage(action string, _ string) error {
 			return fmt.Errorf("解析程序路径失败：%w", err)
 		}
 		service, err := manager.CreateService(serviceName, executable, mgr.Config{
-			DisplayName:  "ZFVoice 主机服务",
-			Description:  "ZFVoice 自托管服务器控制与管理服务",
-			StartType:    mgr.StartAutomatic,
+			DisplayName: "ZFVoice 主机服务",
+			Description: "ZFVoice 自托管服务器控制与管理服务",
+			StartType:   mgr.StartAutomatic,
 		})
 		if err != nil {
 			return fmt.Errorf("安装 Windows 服务失败：%w", err)
