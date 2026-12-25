@@ -443,6 +443,24 @@ class AttachmentController extends AsyncController {
         await part.delete();
         offset = 0;
       }
+      if (offset > 0 && offset == attachment.sizeBytes) {
+        final String hash = await sha256HexOfStream(part.openRead());
+        if (hash.toLowerCase() == attachment.sha256Hex.toLowerCase()) {
+          if (await target.exists()) {
+            target = uniqueDownloadTarget(
+              directory,
+              target.path.split(Platform.pathSeparator).last,
+            );
+          }
+          await part.rename(target.path);
+          _lastDownloadPath = target.path;
+          _downloadedBytes = attachment.sizeBytes;
+          endAction();
+          return target.path;
+        }
+        await part.delete();
+        offset = 0;
+      }
       _downloadedBytes = offset;
       notifyListeners();
 
@@ -456,6 +474,19 @@ class AttachmentController extends AsyncController {
           (result as ResultFailure<DownloadResponse>).error,
         );
         return null;
+      }
+      if (offset > 0 && response.isPartial) {
+        final RegExpMatch? range = RegExp(r'^bytes (\d+)-(\d+)/(\d+|\*)$')
+            .firstMatch(response.contentRange ?? '');
+        if (range == null || int.parse(range.group(1)!) != offset) {
+          applyActionFailure(
+            const ApiFailure(
+              code: ContractErrorCodes.invalidResponse,
+              message: '主机返回的 Range 起点与续传位置不一致',
+            ),
+          );
+          return null;
+        }
       }
 
       final bool append = offset > 0 && response.isPartial;

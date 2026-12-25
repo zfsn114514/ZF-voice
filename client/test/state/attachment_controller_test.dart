@@ -417,7 +417,10 @@ void main() {
           rangeHeader = request.headers[ContractHeaders.range];
           return streamResponse(
             statusCode: 206,
-            headers: <String, String>{'content-type': 'text/plain'},
+            headers: <String, String>{
+              'content-type': 'text/plain',
+              'content-range': 'bytes 6-11/12',
+            },
             chunks: <List<int>>[payload.sublist(6)],
           );
         },
@@ -435,6 +438,81 @@ void main() {
       expect(rangeHeader, 'bytes=6-');
       expect(path, isNotNull);
       expect(await File(path!).readAsBytes(), payload);
+    });
+
+    test('完整 .part 已存在时校验后直接落盘，不再请求主机', () async {
+      final List<int> payload = List<int>.generate(10, (int i) => 70 + i);
+      final String hash =
+          await sha256HexOfStream(Stream<List<int>>.value(payload));
+      final Map<String, Object?> attachment = deletableAttachment()
+        ..['filename'] = 'done.txt'
+        ..['sizeBytes'] = payload.length
+        ..['sha256Hex'] = hash;
+      final Directory downloads = Directory('${tempDir.path}/downloads')
+        ..createSync(recursive: true);
+      File('${downloads.path}${Platform.pathSeparator}done.txt.part')
+          .writeAsBytesSync(payload);
+      int opens = 0;
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(loadExampleJson('uploadSession')),
+        onOpen: (_) {
+          opens += 1;
+          return streamResponse(statusCode: 200, chunks: <List<int>>[]);
+        },
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(attachment),
+        ),
+        transport: hostTransport,
+        downloadDirectoryProvider: () async => downloads,
+      );
+
+      final String? path = await controller.download(kAttachmentId);
+
+      expect(path, isNotNull);
+      expect(opens, 0);
+      expect(await File(path!).readAsBytes(), payload);
+      expect(
+        File('${downloads.path}${Platform.pathSeparator}done.txt.part')
+            .existsSync(),
+        isFalse,
+      );
+    });
+
+    test('主机返回的 Range 起点不一致时失败，避免拼接损坏文件', () async {
+      final List<int> payload = List<int>.generate(12, (int i) => 65 + i);
+      final String hash =
+          await sha256HexOfStream(Stream<List<int>>.value(payload));
+      final Map<String, Object?> attachment = deletableAttachment()
+        ..['filename'] = 'notes.txt'
+        ..['sizeBytes'] = payload.length
+        ..['sha256Hex'] = hash;
+      final Directory downloads = Directory('${tempDir.path}/downloads')
+        ..createSync(recursive: true);
+      File('${downloads.path}${Platform.pathSeparator}notes.txt.part')
+          .writeAsBytesSync(payload.sublist(0, 6));
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(loadExampleJson('uploadSession')),
+        onOpen: (_) => streamResponse(
+          statusCode: 206,
+          headers: <String, String>{'content-range': 'bytes 0-5/12'},
+          chunks: <List<int>>[payload.sublist(0, 6)],
+        ),
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(attachment),
+        ),
+        transport: hostTransport,
+        downloadDirectoryProvider: () async => downloads,
+      );
+
+      final String? path = await controller.download(kAttachmentId);
+
+      expect(path, isNull);
+      expect(controller.error?.code, ContractErrorCodes.invalidResponse);
+      expect(controller.errorText, contains('Range 起点'));
     });
 
     test('SHA-256 不匹配时失败并删除临时文件', () async {
