@@ -37,7 +37,7 @@
 - TURN 明确关闭，不生成 TURN 地址或凭证。
 - LiveKit API key/secret 必须由安装流程生成，禁止写入仓库、日志或前端资源。
 - 配置文件及密钥需要限制为服务账户和管理员可读；在 Windows 上完成 ACL 设计之前，不应把生产密钥写入普通用户可读目录。
-- 进程存活与端口监听可以作为基础运行状态；在确认 LiveKit Server 本身的稳定健康检查接口前，不要把其他组件的 `/healthz` 路径误用为 LiveKit 健康接口。
+- LiveKit v1.14.1 自带健康检查：对 API 端口发送 `GET /`，节点统计数据足够新鲜时返回 HTTP 200；数据超过约 4 秒未更新时返回 HTTP 406。不能把 TCP 端口可连接或 Go 主机服务的 `/healthz` 当作 LiveKit 就绪。
 
 ## 进程托管要求
 
@@ -47,8 +47,8 @@ Go Windows Service 是 supervisor，LiveKit Server 作为独立子进程运行�
 2. 安装到版本隔离目录，校验压缩包后安全提取。
 3. 使用受保护的配置文件和密钥。
 4. 启动时记录 PID、启动时间和版本；避免重复启动。
-5. 停止时优先请求正常退出，超时后才强制终止。
-6. 监控进程退出和监听端口，区分“进程活着”与“服务已就绪”。
+5. 生产目标是先正常退出、超时后强制终止；当前 Go 子进程管理器暂时使用直接终止，Windows Job Object 和优雅关闭尚未实现。
+6. 监控进程退出，并通过 LiveKit `GET /` 健康接口确认节点就绪，区分“进程活着”与“服务已就绪”。
 7. 崩溃后使用有上限的指数退避，避免快速重启风暴。
 8. 保留可诊断日志并进行大小轮转。
 9. 升级时保留旧版本；新版本启动失败时回滚到上一可用版本。
@@ -58,4 +58,5 @@ Go Windows Service 是 supervisor，LiveKit Server 作为独立子进程运行�
 - LiveKit 发行页：`https://github.com/livekit/livekit/releases`
 - LiveKit 自托管端口说明：`https://docs.livekit.io/transport/self-hosting/ports-firewall/`
 - LiveKit 官方配置样例：`https://github.com/livekit/livekit/blob/v1.14.1/config-sample.yaml`
+- LiveKit v1.14.1 健康检查实现：`https://github.com/livekit/livekit/blob/v1.14.1/pkg/service/server.go`
 - LiveKit 连接与传输回退说明：`https://docs.livekit.io/intro/basics/connect/`
