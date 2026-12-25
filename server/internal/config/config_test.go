@@ -1,9 +1,6 @@
 package config
 
-import (
-	"os"
-	"testing"
-)
+import "testing"
 
 func TestLoadDefaultsToLoopback(t *testing.T) {
 	t.Setenv("ZFVOICE_LISTEN_ADDR", "")
@@ -41,7 +38,7 @@ func TestValidateListenAddr(t *testing.T) {
 	}{
 		{"127.0.0.1:17890", false},
 		{"[::1]:17890", false},
-		{"localhost:17890", false},
+		{"localhost:17890", true},
 		{"0.0.0.0:17890", true},
 		{"192.168.1.10:17890", true},
 		{"127.0.0.1:0", true},
@@ -60,10 +57,7 @@ func TestValidateListenAddr(t *testing.T) {
 
 func TestEnvironmentOverrideIsRead(t *testing.T) {
 	const address = "127.0.0.1:17892"
-	if err := os.Setenv("ZFVOICE_LISTEN_ADDR", address); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Unsetenv("ZFVOICE_LISTEN_ADDR") })
+	t.Setenv("ZFVOICE_LISTEN_ADDR", address)
 
 	cfg, err := Load()
 	if err != nil {
