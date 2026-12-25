@@ -91,6 +91,7 @@ class VoiceRoomController extends ChangeNotifier {
   bool _screenSharing = false;
   bool _screenShareBusy = false;
   Object? _localScreenShareTrack;
+  VoiceScreenShareQuality _screenShareQuality = VoiceScreenShareQuality.p1080;
 
   final Map<String, Object> _remoteScreenShares = <String, Object>{};
 
@@ -105,6 +106,9 @@ class VoiceRoomController extends ChangeNotifier {
 
   /// 本机共享轨道（SDK 对象，仅交给预览控件）。
   Object? get localScreenShareTrack => _localScreenShareTrack;
+
+  /// 当前屏幕共享画质档位。
+  VoiceScreenShareQuality get screenShareQuality => _screenShareQuality;
 
   /// 远端成员共享轨道（identity → SDK 视频轨道）。
   Map<String, Object> get remoteScreenShares =>
@@ -616,6 +620,23 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
+  /// 切换屏幕共享画质；共享进行中拒绝修改，避免中途重启采集。
+  Future<bool> setScreenShareQuality(VoiceScreenShareQuality quality) async {
+    if (_screenSharing) {
+      _errorText = '停止共享后可调整画质';
+      _notify();
+      return false;
+    }
+    if (_screenShareQuality == quality) {
+      return true;
+    }
+    _screenShareQuality = quality;
+    _settingsTouched = true;
+    _notify();
+    await _persistSettings();
+    return true;
+  }
+
   /// 开始/停止本机屏幕共享；仅桌面端开放，失败保留原状态并展示错误。
   Future<bool> setScreenShareEnabled(bool enabled) async {
     if (_disposed || !_phase.isInRoom) {
@@ -633,7 +654,10 @@ class VoiceRoomController extends ChangeNotifier {
     _errorText = null;
     _notify();
     try {
-      await _gateway.setScreenShareEnabled(enabled);
+      await _gateway.setScreenShareEnabled(
+        enabled,
+        options: _screenShareQuality.options,
+      );
       _screenSharing = enabled;
       if (!enabled) {
         _localScreenShareTrack = null;
@@ -731,6 +755,7 @@ class VoiceRoomController extends ChangeNotifier {
         participantVolumes:
             Map<String, double>.unmodifiable(_participantVolumes),
         soundsEnabled: _soundsEnabled,
+        screenShareQuality: _screenShareQuality,
       ));
     } catch (_) {
       // 设置持久化失败不影响当前会话。
@@ -757,6 +782,7 @@ class VoiceRoomController extends ChangeNotifier {
         ..clear()
         ..addAll(settings.participantVolumes);
       _soundsEnabled = settings.soundsEnabled;
+      _screenShareQuality = settings.screenShareQuality;
       _notify();
     } catch (_) {
       // 读取失败按无设置处理。

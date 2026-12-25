@@ -467,6 +467,40 @@ class _ScreenShareSection extends StatelessWidget {
           )
         else ...<Widget>[
           const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Text('画质', style: theme.textTheme.bodySmall),
+              DropdownButton<VoiceScreenShareQuality>(
+                key: const Key('voice-screen-share-quality'),
+                value: voice.screenShareQuality,
+                isDense: true,
+                onChanged: voice.screenSharing
+                    ? null
+                    : (VoiceScreenShareQuality? quality) {
+                        if (quality != null) {
+                          unawaited(voice.setScreenShareQuality(quality));
+                        }
+                      },
+                items: <DropdownMenuItem<VoiceScreenShareQuality>>[
+                  for (final VoiceScreenShareQuality quality
+                      in VoiceScreenShareQuality.values)
+                    DropdownMenuItem<VoiceScreenShareQuality>(
+                      value: quality,
+                      child: Text(quality.label),
+                    ),
+                ],
+              ),
+              if (voice.screenSharing)
+                Text(
+                  '共享中已锁定',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+            ],
+          ),
           if (voice.localScreenShareTrack != null) ...<Widget>[
             VoiceScreenView(
               key: const Key('voice-screen-share-local'),

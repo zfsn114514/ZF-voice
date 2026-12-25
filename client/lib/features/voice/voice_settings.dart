@@ -23,6 +23,7 @@ class VoiceSettings {
     this.pttKeyLabel,
     this.participantVolumes = const <String, double>{},
     this.soundsEnabled = true,
+    this.screenShareQuality = VoiceScreenShareQuality.p1080,
   });
 
   final VoiceAudioProcessingOptions processing;
@@ -38,6 +39,9 @@ class VoiceSettings {
   /// 是否播放成员加入/离开提示音。
   final bool soundsEnabled;
 
+  /// 屏幕共享画质；共享开始后不可切换。
+  final VoiceScreenShareQuality screenShareQuality;
+
   VoiceSettings copyWith({
     VoiceAudioProcessingOptions? processing,
     String? inputDeviceId,
@@ -47,6 +51,7 @@ class VoiceSettings {
     String? pttKeyLabel,
     Map<String, double>? participantVolumes,
     bool? soundsEnabled,
+    VoiceScreenShareQuality? screenShareQuality,
     bool clearInputDevice = false,
     bool clearOutputDevice = false,
     bool clearPttKey = false,
@@ -62,6 +67,7 @@ class VoiceSettings {
       pttKeyLabel: clearPttKey ? null : (pttKeyLabel ?? this.pttKeyLabel),
       participantVolumes: participantVolumes ?? this.participantVolumes,
       soundsEnabled: soundsEnabled ?? this.soundsEnabled,
+      screenShareQuality: screenShareQuality ?? this.screenShareQuality,
     );
   }
 
@@ -81,6 +87,7 @@ class VoiceSettings {
       'pttKeyLabel': pttKeyLabel,
       'participantVolumes': participantVolumes,
       'soundsEnabled': soundsEnabled,
+      'screenShareQuality': screenShareQuality.name,
     };
   }
 
@@ -126,6 +133,8 @@ class VoiceSettings {
       pttKeyLabel: _readString(keyLabel),
       participantVolumes: Map<String, double>.unmodifiable(participantVolumes),
       soundsEnabled: json['soundsEnabled'] != false,
+      screenShareQuality:
+          VoiceScreenShareQuality.fromStorage(json['screenShareQuality']),
     );
   }
 

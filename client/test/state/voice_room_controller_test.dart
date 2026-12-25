@@ -657,6 +657,35 @@ void main() {
       expect(gateway.connects, hasLength(1));
     });
 
+    test('屏幕共享画质可持久化，共享时使用所选档位并锁定', () async {
+      final MemoryVoiceSettingsStore store = MemoryVoiceSettingsStore();
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller =
+          build(session, settingsStore: store);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(
+          await controller.setScreenShareQuality(
+            VoiceScreenShareQuality.p720,
+          ),
+          isTrue);
+      expect(store.settings!.screenShareQuality, VoiceScreenShareQuality.p720);
+
+      expect(await controller.setScreenShareEnabled(true), isTrue);
+      expect(gateway.screenShareOptions.single.width, 1280);
+      expect(gateway.screenShareOptions.single.height, 720);
+      expect(gateway.screenShareOptions.single.maxBitrate, 2500000);
+
+      expect(
+          await controller.setScreenShareQuality(
+            VoiceScreenShareQuality.p480,
+          ),
+          isFalse);
+      expect(controller.screenShareQuality, VoiceScreenShareQuality.p720);
+      expect(controller.errorText, contains('停止共享后'));
+    });
+
     test('开始与停止屏幕共享同步状态', () async {
       final AppSessionController session = await buildSession();
       final VoiceRoomController controller = build(session);

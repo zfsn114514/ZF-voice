@@ -74,6 +74,8 @@ class FakeVoiceGateway implements VoiceRoomGateway {
   final List<({List<int> payload, String? topic})> sentData =
       <({List<int> payload, String? topic})>[];
   final List<bool> screenShareRequests = <bool>[];
+  final List<VoiceScreenShareOptions> screenShareOptions =
+      <VoiceScreenShareOptions>[];
 
   bool outputSelectionSupported = true;
   bool devicesFail = false;
@@ -198,6 +200,7 @@ class FakeVoiceGateway implements VoiceRoomGateway {
     VoiceScreenShareOptions options = const VoiceScreenShareOptions(),
   }) async {
     screenShareRequests.add(enabled);
+    screenShareOptions.add(options);
     if (screenShareFails) {
       throw VoiceGatewayFailure(
         VoiceFailureKind.media,

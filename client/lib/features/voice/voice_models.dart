@@ -325,6 +325,46 @@ final class VoiceActiveSpeakersChangedEvent extends VoiceGatewayEvent {
   final Set<String> identities;
 }
 
+/// 屏幕共享画质档位；分辨率固定 16:9，帧率统一 15 fps。
+enum VoiceScreenShareQuality {
+  p480('480p', 854, 480, 1200000),
+  p720('720p', 1280, 720, 2500000),
+  p1080('1080p', 1920, 1080, 4000000),
+  p2160('4K', 3840, 2160, 12000000);
+
+  const VoiceScreenShareQuality(
+    this.label,
+    this.width,
+    this.height,
+    this.maxBitrate,
+  );
+
+  final String label;
+  final int width;
+  final int height;
+  final int maxBitrate;
+
+  /// 供设置文件读写的稳定标识；未知值回落到 1080p。
+  static VoiceScreenShareQuality fromStorage(Object? value) {
+    if (value is String) {
+      for (final VoiceScreenShareQuality quality
+          in VoiceScreenShareQuality.values) {
+        if (quality.name == value) {
+          return quality;
+        }
+      }
+    }
+    return VoiceScreenShareQuality.p1080;
+  }
+
+  VoiceScreenShareOptions get options => VoiceScreenShareOptions(
+        width: width,
+        height: height,
+        maxFrameRate: 15,
+        maxBitrate: maxBitrate,
+      );
+}
+
 /// 屏幕共享画面参数；当前只开放桌面端，移动端明确禁用。
 final class VoiceScreenShareOptions {
   const VoiceScreenShareOptions({

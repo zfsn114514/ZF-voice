@@ -28,6 +28,7 @@ void main() {
           'remote-2': 2,
         },
         soundsEnabled: false,
+        screenShareQuality: VoiceScreenShareQuality.p2160,
       );
 
       final VoiceSettings restored = VoiceSettings.fromJson(source.toJson());
@@ -43,6 +44,18 @@ void main() {
         'remote-2': 2,
       });
       expect(restored.soundsEnabled, isFalse);
+      expect(restored.screenShareQuality, VoiceScreenShareQuality.p2160);
+    });
+
+    test('屏幕共享画质映射分辨率与码率，未知值回落 1080p', () {
+      expect(VoiceScreenShareQuality.p480.options.width, 854);
+      expect(VoiceScreenShareQuality.p720.options.height, 720);
+      expect(VoiceScreenShareQuality.p1080.options.maxBitrate, 4000000);
+      expect(VoiceScreenShareQuality.p2160.options.width, 3840);
+      expect(
+        VoiceScreenShareQuality.fromStorage('unknown'),
+        VoiceScreenShareQuality.p1080,
+      );
     });
 
     test('缺失或非法字段回落到默认值', () {
@@ -69,6 +82,7 @@ void main() {
         'remote-2': 0,
         'remote-3': 2,
       });
+      expect(restored.screenShareQuality, VoiceScreenShareQuality.p1080);
     });
   });
 

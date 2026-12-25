@@ -211,12 +211,23 @@ void main() {
 
     final Finder button = find.byKey(const Key('voice-screen-share-button'));
     await tester.ensureVisible(button);
+    await tester.tap(find.byKey(const Key('voice-screen-share-quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('720p').last);
+    await tester.pumpAndSettle();
+    expect(controller.screenShareQuality, VoiceScreenShareQuality.p720);
+
     await tester.tap(button);
     await tester.pumpAndSettle();
 
     expect(gateway.screenShareRequests, <bool>[true]);
     expect(controller.screenSharing, isTrue);
     expect(find.text('停止共享'), findsOneWidget);
+    final DropdownButton<VoiceScreenShareQuality> locked =
+        tester.widget<DropdownButton<VoiceScreenShareQuality>>(
+      find.byKey(const Key('voice-screen-share-quality')),
+    );
+    expect(locked.onChanged, isNull);
 
     await tester.tap(button);
     await tester.pumpAndSettle();
