@@ -77,9 +77,9 @@ This document tracks legacy behavior that must be inspected and preserved. A fea
 - [x] Server/channel settings — legacy Worker admin routes inspected; server-scoped redesign still required.
 - [x] Audit events — legacy audit writer and read endpoint inspected; see Section 20.
 - [x] File service deployment and authentication — Worker secret and Tunnel route inspected; see Section 19.
-- [ ] Existing LiveKit scripts and configuration.
+- [x] Existing LiveKit scripts and configuration — launcher, YAML, Windows firewall, tunnel and process lifecycle inspected; see Section 22.
 - [x] Existing Worker/D1/KV bindings and core voice schema inspected; remaining deployment binding/script review is pending.
-- [ ] Existing deployment documentation versus actual deployed behavior.
+- [x] Existing deployment documentation versus actual deployed behavior — legacy guide and launcher reviewed; they describe an optional Cloudflare Tunnel + LiveKit mode, not the new target; see Section 22.
 
 ## 7. Required audit outputs
 
@@ -396,3 +396,33 @@ Source: `assets/js/admin-voice.js`.
 - [x] The displayed operational summary is based on loaded channel/user/invite/server records. It is not a live host dashboard with Windows process/service status, CPU, RAM, disk, bandwidth, per-user traffic, host heartbeat, or server recovery controls.
 - [x] The inspected panel has no cross-server live directory moderation, stream application approval queue, multi-stream viewer operations, or per-server role/member management.
 - [ ] Rebuild the new administration experience around the Windows host service and server-scoped permissions. Preserve the legacy management capabilities where applicable, but do not carry over the injected ZFSN admin-shell dependency.
+
+
+## 22. Legacy LiveKit host launcher and deployment configuration — verified
+
+Sources: `tools/livekit/voice-media-server.mjs`, `tools/livekit/livekit.example.yaml`, `tools/livekit/start.bat`, `tools/livekit/start.ps1`, and `tools/livekit/README.md`.
+
+### What the old launcher actually does
+
+- [x] The launcher downloads the latest Windows AMD64 LiveKit Server release and Cloudflare `cloudflared` executable on first setup, generates an API key/secret pair, writes `livekit.yaml`, and creates local state/secret files.
+- [x] The generated LiveKit configuration listens on port 7880, uses TCP 7881 as fallback, and defaults to a narrow UDP media range. The documented example's 50000–50001 range is an exclusive upper bound and therefore uses UDP 50000 only.
+- [x] The old launcher starts LiveKit and Cloudflare Tunnel as child processes in a foreground Node.js process. Closing the console or sending Ctrl+C stops both processes.
+- [x] The launcher uses a PID lock to avoid duplicate starts, polls the local HTTP endpoint for readiness, and has a manual `doctor` check. It does not install a Windows Service, configure automatic startup, supervise/restart crashed services, or provide a persistent management API.
+- [x] The old launcher can create a temporary or named Cloudflare Tunnel for the LiveKit signaling/WSS endpoint. The media path still depends on direct UDP/TCP reachability; the tunnel does not carry the UDP media path.
+- [x] Optional D1 synchronization writes the generated tunnel hostname back to the legacy `self_hosted_servers` record by invoking Wrangler from the old ZFSN project. This coupling must not exist in the new self-hosted server product.
+- [x] The launcher stores LiveKit API credentials in local plaintext files such as `server.json`, `livekit.yaml`, and `worker-secrets.txt` (these are gitignored). The new installer/service must use protected local secret storage and never expose secrets in logs or UI.
+- [x] The setup process selects the latest GitHub release and does not verify a pinned version, checksum, or publisher signature in the inspected code. The new installer needs a pinned/verified update and supply-chain policy.
+- [x] The firewall helper attempts to add inbound UDP and TCP rules for any profile. It is not a complete least-privilege firewall policy and does not provide a polished privilege-elevation or rollback workflow.
+- [x] The stop path kills the process listening on port 7880. This can terminate an unrelated process if the port is occupied; the new manager must stop only processes it owns and verify executable identity.
+- [x] The old configuration's `use_external_ip: true` and port forwarding guidance assume direct public reachability. CGNAT and strict NAT limitations remain real without TURN; the new product must communicate these limitations.
+
+### Reuse decision
+
+- [x] LiveKit itself remains the selected media server, but the legacy Node launcher is not suitable as the new Windows server manager.
+- [ ] Reimplement lifecycle management in Go: install/uninstall Windows Service, start/stop/restart, boot startup, health checks, crash recovery, controlled LiveKit child-process management, authenticated IPC, and clean upgrade/rollback.
+- [ ] Pin supported LiveKit versions and verify downloaded artifacts before installation; define update rollback and compatibility policy.
+- [ ] Replace Cloudflare Tunnel assumptions with the new direct-connect deployment contract. Do not route media through Cloudflare Workers or Tunnel. The current version still excludes TURN, so document direct-connect limitations.
+- [ ] Store API credentials using Windows-protected storage (for example DPAPI-backed service secrets), restrict file/registry ACLs, and redact sensitive values from diagnostics.
+- [ ] Design firewall rules narrowly for the selected LiveKit version and configured UDP/TCP ports; request elevation only when required and provide a clear rollback path.
+- [ ] Replace port-based process killing with service identity/PID ownership checks and graceful shutdown.
+- [ ] Build an owner-facing dashboard for service state, LiveKit health, online users, rooms, active streams, CPU, memory, disk, network throughput, and configured limits.
