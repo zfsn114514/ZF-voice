@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -196,6 +197,28 @@ func assertStandardHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	}
 	if got := rec.Header().Get("X-Request-Id"); !filetransfer.IsUUIDv7(got) {
 		t.Fatalf("X-Request-Id = %q, want UUIDv7", got)
+	}
+	// Contract §1.10: every data-plane response carries these headers as
+	// non-negative integers; Retry-After appears only on 429 responses and is
+	// at least one second.
+	for _, name := range []string{headerRateLimitLimit, headerRateLimitRemaining, headerRateLimitReset} {
+		raw := rec.Header().Get(name)
+		if raw == "" {
+			t.Fatalf("%s header missing on status %d", name, rec.Code)
+		}
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 {
+			t.Fatalf("%s = %q, want non-negative integer", name, raw)
+		}
+	}
+	retryAfter := rec.Header().Get(headerRetryAfter)
+	if rec.Code == http.StatusTooManyRequests {
+		seconds, err := strconv.Atoi(retryAfter)
+		if err != nil || seconds < 1 {
+			t.Fatalf("Retry-After = %q on 429, want integer >= 1", retryAfter)
+		}
+	} else if retryAfter != "" {
+		t.Fatalf("unexpected Retry-After %q on status %d", retryAfter, rec.Code)
 	}
 }
 

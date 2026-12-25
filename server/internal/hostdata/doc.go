@@ -2,9 +2,9 @@
 // plane described by docs/contracts/paths/uploads.yaml and API_CONTRACT.md
 // §2.6. It only implements http.Handler values; it never opens a listener.
 //
-// Routes (all responses carry X-Protocol-Version: 1, X-Request-Id and
-// Cache-Control: no-store; errors always use the canonical JSON error
-// envelope from docs/contracts/schemas/error.json):
+// Routes (all responses carry X-Protocol-Version: 1, X-Request-Id,
+// Cache-Control: no-store and X-RateLimit-Limit/Remaining/Reset; errors always
+// use the canonical JSON error envelope from docs/contracts/schemas/error.json):
 //
 //	POST   /v1/host/uploads                                  create upload session
 //	GET    /v1/host/uploads/{uploadSessionId}                query resumable session
@@ -43,9 +43,17 @@
 //   - Upload/download bandwidth limits are enforced in this handler through
 //     Config.UploadBytesPerSecond / Config.DownloadBytesPerSecond: one shared
 //     token bucket per direction paces chunk PUT bodies and attachment GET
-//     bodies with backpressure (zero disables shaping). Per-server/channel/
-//     user request-rate limiting, X-RateLimit-* headers and 429 rate_limited
-//     responses are still expected from surrounding host/service wiring.
+//     bodies with backpressure (zero disables shaping).
+//   - Request-rate limits are enforced per direction and per dimension
+//     (server, channel, user) through the six Config.*RequestsPerMinute
+//     fields in internal/ratelimit (fixed one-minute windows, bounded
+//     in-memory buckets). Every response carries X-RateLimit-Limit/Remaining/
+//     Reset; responses that never reach a bucket (auth failures, unsupported
+//     protocol version, unknown routes, 405) report the 0/0/0 sentinel and do
+//     not consume quota. An exceeded bucket returns 429 rate_limited with an
+//     integer Retry-After (>= 1) before the request body is read or any
+//     session/idempotency/engine state is touched. A zero dimension is
+//     disabled. Counters are process-local and reset on restart.
 //   - Multipart/byteranges and HEAD downloads are intentionally not supported
 //     (HEAD receives 405 with Allow), matching filetransfer and the contract.
 package hostdata

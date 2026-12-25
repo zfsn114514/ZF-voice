@@ -1,6 +1,6 @@
 # ADR-0006：服主主机侧 5 GB 分块上传与 Range 下载引擎
 
-- 状态：已提议（核心存储/策略引擎、主机 HTTPS 数据面与带宽整形已落地并有单元测试；数据面请求级频控、真实网络与真实 5 GB 传输验收仍待后续任务）
+- 状态：已提议（核心存储/策略引擎、主机 HTTPS 数据面、带宽整形与按维度请求级限流已落地并有单元测试；真实网络与真实 5 GB 传输验收仍待后续任务）
 - 关联任务：E-02（5 GB 分块上传与续传）、E-03（附件下载、Range 与删除）
 - 前置决策：[ADR-0001](0001-local-management-ipc.md)、[ADR-0002](0002-host-livekit-status-api.md)、[ADR-0003](0003-api-contract.md)、[ADR-0004](0004-d1-data-model.md)
 - 实现位置：`server/internal/filetransfer`（Go 1.23，仅标准库）
@@ -66,7 +66,16 @@
 - `hostdata.Config.UploadBytesPerSecond` / `DownloadBytesPerSecond` 分别创建独立的令牌桶，由该主机的所有并发分块 PUT 与所有并发附件 GET 共享；`ZFVOICE_DATA_UPLOAD_BPS` / `ZFVOICE_DATA_DOWNLOAD_BPS` 经 `config.Load` 解析（必须为非负十进制整数，非法值使启动失败；仅设置带宽而数据面未启用也视为配置错误）。
 - 分块 PUT 将请求体包在 `bandwidth.Reader` 中再交给引擎（32 KiB 粒度读取，等待到令牌后把字节交给引擎写盘）；下载在写出 `Content-Length`/状态行后将响应体包在 `bandwidth.Reader` 中流式复制到响应。两处都不缓存整块或整文件，等待期间持有一个 32 KiB 缓冲，超出带宽表现为背压/节流而非 429。客户端断开或请求取消时等待立即返回上下文错误：上传分块被丢弃且会话进度不变，下载停止写出。JSON 控制请求不经过带宽整形。
 - 确定性测试：`bandwidth` 包用假时钟/假休眠验证初始突发、跨桶容量拆分、令牌上限、取消、时钟回拨与并发不超额；`hostdata` 用假时钟 + 注入 `BandwidthWait` 验证 1 MiB/256 KiB 上传与 1.25 MiB 下载的精确等待次数与总时长、跨请求共享令牌桶、上传/下载桶独立、取消后会话不变与下载只输出已付费前缀。
-- 仍未实现：按服务器/频道/用户维度的请求级速率限制、`X-RateLimit-Limit/Remaining/Reset` 响应头与 429 `rate_limited` + `Retry-After`（契约 §1.10 的数据面部分）。
+- 请求级限流见 §9（与带宽整形相互独立，429 先于带宽等待判定）。
+
+### 9. 请求级速率限制（`internal/ratelimit` + `internal/hostdata`）
+
+- `ratelimit.Limiter` 为固定窗口内存计数桶：可注入时钟、窗口与上限，键空间有界（默认 10000，满时按插入顺序淘汰最旧桶），`Check(keys...)` 一次加锁原子地对所有维度计数并返回最紧桶的 `Allowed/Limit/Remaining/ResetUnix/RetryAfterSeconds`；被拒请求仍计入全部维度，避免切换维度绕过；窗口从 Unix 纪元对齐向下取整，跨窗口自动重置，时钟回拨视为新窗口，4096/10000 级并发下不超额（`server/internal/ratelimit/ratelimit_test.go`）。
+- 上传（创建/查询/写块/完成/中止）与下载/删除两个方向各有三个独立桶：服务器、频道、用户。上传维度取自 upload token 的 `serverId/channelId/userId`；下载维度取自 `AttachmentPolicy` 返回的 `AccessRequest`（`serverId` 为空时回退主机绑定 `serverID`，`channelId`/`uploaderId` 非空时分别启用对应维度）。
+- `hostdata.Config` 新增六个字段 `UploadServer/Channel/UserRequestsPerMinute` 与 `DownloadServer/Channel/UserRequestsPerMinute`；`ZFVOICE_DATA_{UPLOAD,DOWNLOAD}_{SERVER,CHANNEL,USER}_REQUESTS_PER_MINUTE` 经 `config.Load` 解析（非负整数，非法/负值启动失败，仅设限流而数据面未启用也视为配置错误）。数据面启用且变量未设置时应用分层默认值：上传 `6000/2400/1200`，下载 `3000/1200/600`；显式 `0` 关闭该维度。
+- 判定顺序：路由/方法（405）→ 路径 UUID 校验 → 鉴权（upload token / `AttachmentPolicy`）→ 限流（429）→ 幂等键/会话归属/读请求体/带宽整形/引擎。429 使用统一错误信封（`code: rate_limited`，消息 `Rate limit exceeded`）与 `Retry-After`（整数秒，向上取整且至少 1），不读取请求体、不写幂等缓存、不推进会话、不触发 `BandwidthWait`。
+- `X-RateLimit-Limit/Remaining/Reset`（Unix 秒）出现在**所有**响应上：未经过限流桶的响应（未认证/鉴权失败、协议版本不支持、未知路由、405、非法路径、未启用维度）返回 `0/0/0` 哨兵且不消耗额度；已认证请求上报生效桶中最紧的一组值（拒绝优先，再取更大 `RetryAfter`、更小 `Remaining/Limit`、更大 `Reset`）；非 429 响应不携带 `Retry-After`；直接调用 `writeHTTPError` 的测试/内部错误路径同样补齐哨兵头。
+- 未验证：计数为进程内内存状态，不跨重启/多实例共享，未做真实网络压测（并发与精确 `Retry-After` 由注入时钟的单元测试验证）。
 
 ## 验证证据
 
@@ -75,13 +84,21 @@
   - `go vet ./internal/filetransfer` → 通过；
   - `go test -count=1 ./internal/filetransfer` → `ok`（约 5 s）；
   - `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` → 全部包 `ok`（该既有失败用例按任务说明跳过，未修改）。
+- 请求级限流验证（同工作目录与 Go 版本，新增部分）：
+  - `gofmt -l internal/ratelimit internal/hostdata internal/config internal/host` → 空；
+  - `go vet ./...` → 通过；
+  - `go test -count=1 ./internal/ratelimit ./internal/hostdata ./internal/config ./internal/host` → 全部 `ok`（ratelimit 约 0.06 s、hostdata 约 3.6 s、config 约 0.6 s、host 约 1.0 s）；
+  - `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` → 全部 17 包 `ok`；
+  - 未运行 `go test -race`（本机无 gcc）。
+- 验证覆盖（限流新增）：固定窗口/对齐/时钟回拨/`Retry-After` 向上取整（注入时钟）、多键原子与最紧桶、键独立、桶上限淘汰、100/500 并发不超额；`hostdata` 覆盖五个上传端点与下载/删除端点 429、未读请求体/不改会话状态/不写幂等缓存、上传与下载独立、三维度独立与跨频道/用户隔离、下载维度取自策略并可回退主机 `serverID`、窗口重置恢复、鉴权失败与 405/非法路径/未启用维度返回 `0/0/0` 且不消耗额度、200/206/416/400/413 响应头、40 并发仅放行剩余额度、429 优先于带宽整形（不增加 `BandwidthWait`）、六个配置变量的默认值/显式 0/非法与非数据面拒绝。
 - 单元测试覆盖：0 字节（已知/未知总数）；恰好 `chunkSize` 与 `chunkSize+1`；5 GB 超限创建/完成、5 GB 恰好可创建、597 块边界、索引 596 接收/597 拒绝、16 MiB 分块下未知总数接近 5 GB 的写入封印（均不实际写入 5 GB）；重复块幂等与冲突；乱序块；未知总数由最后一块推断且完成必须显式提供总数；摘要不匹配重试；断点续传与重开 store（含完成态/中止态/过期态持久化与损坏状态拒绝）；模拟磁盘写失败（临时文件/重命名/会话持久化/暂存文件/附件元数据/会话提交后回滚）；权限撤销覆盖全部操作且不产生状态变更；配额预留/超限/完成复核/释放/未知总数完成缩减；并发同会话、多会话、重复块与同索引冲突；过期惰性转换与扫描清理；Range 各类单段边界与非法/多段/越界；文件名路径穿越/保留名/控制字符；MIME 白名单与扩展名不匹配拒绝；全部白名单二进制/文本类型的正反签名样例、MP3/MP4 边界、块 0 立即拒绝且不改变会话、乱序先写块 1、短文件与 0 字节二进制拒绝、重启后完成时复查旧会话、自定义 `ContentValidator` 注入；hostdata 测试覆盖 PUT 返回 415 统一错误信封且不泄露内容、会话不前进、随后合法块可完成，以及 0 字节二进制完成拒绝。
 - 流式内存证明：16 MiB 文件（16×1 MiB 分块）上传+提交、打开下载与流式读取期间 `runtime.ReadMemStats` 的 `HeapAlloc` 增量约数 KB（测试阈值 6 MiB，远小于 16 MiB 文件）；同时断言引擎向源 `io.Reader` 请求的最大缓冲区不超过 32 KiB 固定拷贝缓冲区。
 
 ## 已知限制与未完成项
 
-- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；数据面请求级速率限制、`X-RateLimit-*` 响应头与 429 `rate_limited` 仍未实现，带宽整形见 §8。
+- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；带宽整形见 §8，按维度请求级限流、`X-RateLimit-*` 响应头与 429 `rate_limited` + `Retry-After` 见 §9。
 - **未实测真实 5 GB 传输**：上限、块数、写入封印与完成阶段均以边界逻辑与拒绝路径验证，未在真实磁盘/网络写入 5 GB；真实带宽与并发最优分块大小仍待验证（E-02 契约中标注为工程参数待验证）。
-- **未实现**数据面请求级速率限制（`X-RateLimit-*` 头与 429）、多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账。
+- **未实现**多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账、跨重启/跨实例共享的请求限流计数。
+- 请求级限流与带宽整形均为进程内实现，未在真实网络环境做压力/吞吐验收。
 - 二进制签名校验仅覆盖魔数/前缀，不解析 OOXML 包结构或 MP4 内部盒，不替代病毒扫描或更深层格式校验。
 - 本机无 gcc，未运行 `go test -race`；并发正确性由每会话互斥锁、原子重命名与并发测试验证。

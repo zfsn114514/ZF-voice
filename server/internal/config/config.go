@@ -13,6 +13,20 @@ import (
 
 const defaultListenAddr = "127.0.0.1:17890"
 
+const (
+	// Default request-level rate limits (requests per minute) applied only when
+	// the HTTPS data plane is configured and the corresponding environment
+	// variable is unset. Each dimension has its own limiter; server limits are
+	// the largest because every request counts against the server bucket, then
+	// channel, then per-user. Explicit "0" disables that dimension.
+	defaultDataUploadServerRequestsPerMinute    = 6000
+	defaultDataUploadChannelRequestsPerMinute   = 2400
+	defaultDataUploadUserRequestsPerMinute      = 1200
+	defaultDataDownloadServerRequestsPerMinute  = 3000
+	defaultDataDownloadChannelRequestsPerMinute = 1200
+	defaultDataDownloadUserRequestsPerMinute    = 600
+)
+
 // Config contains host-service settings. Secrets (upload token secret, host
 // token) are provided through the process environment or the protected DPAPI
 // store; they are never written to logs or status output.
@@ -49,6 +63,26 @@ type Config struct {
 	// upload and attachment download bodies, not to JSON control requests.
 	DataUploadBytesPerSecond   int64
 	DataDownloadBytesPerSecond int64
+	// Request-level rate limits for the host data plane, one field per
+	// direction and dimension, in requests per minute:
+	//
+	//	ZFVOICE_DATA_UPLOAD_SERVER_REQUESTS_PER_MINUTE
+	//	ZFVOICE_DATA_UPLOAD_CHANNEL_REQUESTS_PER_MINUTE
+	//	ZFVOICE_DATA_UPLOAD_USER_REQUESTS_PER_MINUTE
+	//	ZFVOICE_DATA_DOWNLOAD_SERVER_REQUESTS_PER_MINUTE
+	//	ZFVOICE_DATA_DOWNLOAD_CHANNEL_REQUESTS_PER_MINUTE
+	//	ZFVOICE_DATA_DOWNLOAD_USER_REQUESTS_PER_MINUTE
+	//
+	// Each dimension uses an independent fixed one-minute bucket. When the
+	// data plane is configured and a variable is unset, Load applies its
+	// default; an explicit "0" disables that dimension; negative values are
+	// rejected. This is independent from byte-bandwidth shaping.
+	DataUploadServerRequestsPerMinute    int64
+	DataUploadChannelRequestsPerMinute   int64
+	DataUploadUserRequestsPerMinute      int64
+	DataDownloadServerRequestsPerMinute  int64
+	DataDownloadChannelRequestsPerMinute int64
+	DataDownloadUserRequestsPerMinute    int64
 
 	// --- Control-plane registration/heartbeat (C-01) ---
 	// ControlPlaneURL enables host registration and heartbeat when non-empty.
@@ -94,23 +128,77 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	uploadServerRPM, uploadServerRPMSet, err := envOptionalNonNegativeInt64("ZFVOICE_DATA_UPLOAD_SERVER_REQUESTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	uploadChannelRPM, uploadChannelRPMSet, err := envOptionalNonNegativeInt64("ZFVOICE_DATA_UPLOAD_CHANNEL_REQUESTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	uploadUserRPM, uploadUserRPMSet, err := envOptionalNonNegativeInt64("ZFVOICE_DATA_UPLOAD_USER_REQUESTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	downloadServerRPM, downloadServerRPMSet, err := envOptionalNonNegativeInt64("ZFVOICE_DATA_DOWNLOAD_SERVER_REQUESTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	downloadChannelRPM, downloadChannelRPMSet, err := envOptionalNonNegativeInt64("ZFVOICE_DATA_DOWNLOAD_CHANNEL_REQUESTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	downloadUserRPM, downloadUserRPMSet, err := envOptionalNonNegativeInt64("ZFVOICE_DATA_DOWNLOAD_USER_REQUESTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
-		ListenAddr:                 addr,
-		PipeName:                   pipeName,
-		PublicURL:                  strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_URL")),
-		DataListenAddr:             strings.TrimSpace(os.Getenv("ZFVOICE_DATA_LISTEN_ADDR")),
-		DataRootDir:                strings.TrimSpace(os.Getenv("ZFVOICE_DATA_ROOT")),
-		UploadTokenSecret:          os.Getenv("ZFVOICE_UPLOAD_TOKEN_SECRET"),
-		DataTLSCertFile:            strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_CERT")),
-		DataTLSKeyFile:             strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_KEY")),
-		DataUploadBytesPerSecond:   uploadBPS,
-		DataDownloadBytesPerSecond: downloadBPS,
-		ControlPlaneURL:            strings.TrimSpace(os.Getenv("ZFVOICE_CONTROL_PLANE_URL")),
-		EnrollmentToken:            strings.TrimSpace(os.Getenv("ZFVOICE_ENROLLMENT_TOKEN")),
-		ControlPlaneServerID:       strings.TrimSpace(os.Getenv("ZFVOICE_SERVER_ID")),
-		ControlPlaneHostToken:      strings.TrimSpace(os.Getenv("ZFVOICE_HOST_TOKEN")),
-		LiveKitPublicURL:           strings.TrimSpace(os.Getenv("ZFVOICE_LIVEKIT_URL")),
-		PublicHost:                 strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_HOST")),
+		ListenAddr:                           addr,
+		PipeName:                             pipeName,
+		PublicURL:                            strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_URL")),
+		DataListenAddr:                       strings.TrimSpace(os.Getenv("ZFVOICE_DATA_LISTEN_ADDR")),
+		DataRootDir:                          strings.TrimSpace(os.Getenv("ZFVOICE_DATA_ROOT")),
+		UploadTokenSecret:                    os.Getenv("ZFVOICE_UPLOAD_TOKEN_SECRET"),
+		DataTLSCertFile:                      strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_CERT")),
+		DataTLSKeyFile:                       strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_KEY")),
+		DataUploadBytesPerSecond:             uploadBPS,
+		DataDownloadBytesPerSecond:           downloadBPS,
+		DataUploadServerRequestsPerMinute:    uploadServerRPM,
+		DataUploadChannelRequestsPerMinute:   uploadChannelRPM,
+		DataUploadUserRequestsPerMinute:      uploadUserRPM,
+		DataDownloadServerRequestsPerMinute:  downloadServerRPM,
+		DataDownloadChannelRequestsPerMinute: downloadChannelRPM,
+		DataDownloadUserRequestsPerMinute:    downloadUserRPM,
+		ControlPlaneURL:                      strings.TrimSpace(os.Getenv("ZFVOICE_CONTROL_PLANE_URL")),
+		EnrollmentToken:                      strings.TrimSpace(os.Getenv("ZFVOICE_ENROLLMENT_TOKEN")),
+		ControlPlaneServerID:                 strings.TrimSpace(os.Getenv("ZFVOICE_SERVER_ID")),
+		ControlPlaneHostToken:                strings.TrimSpace(os.Getenv("ZFVOICE_HOST_TOKEN")),
+		LiveKitPublicURL:                     strings.TrimSpace(os.Getenv("ZFVOICE_LIVEKIT_URL")),
+		PublicHost:                           strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_HOST")),
+	}
+	// Defaults only apply when a data plane is actually configured so an
+	// unset optional section stays completely empty. An explicit 0 in the
+	// environment always disables request-level limiting.
+	dataPlaneConfigured := cfg.DataListenAddr != "" || cfg.DataRootDir != "" ||
+		cfg.UploadTokenSecret != "" || cfg.DataTLSCertFile != "" || cfg.DataTLSKeyFile != ""
+	if dataPlaneConfigured {
+		applyRateDefaults := []struct {
+			dst *int64
+			set bool
+			def int64
+		}{
+			{&cfg.DataUploadServerRequestsPerMinute, uploadServerRPMSet, defaultDataUploadServerRequestsPerMinute},
+			{&cfg.DataUploadChannelRequestsPerMinute, uploadChannelRPMSet, defaultDataUploadChannelRequestsPerMinute},
+			{&cfg.DataUploadUserRequestsPerMinute, uploadUserRPMSet, defaultDataUploadUserRequestsPerMinute},
+			{&cfg.DataDownloadServerRequestsPerMinute, downloadServerRPMSet, defaultDataDownloadServerRequestsPerMinute},
+			{&cfg.DataDownloadChannelRequestsPerMinute, downloadChannelRPMSet, defaultDataDownloadChannelRequestsPerMinute},
+			{&cfg.DataDownloadUserRequestsPerMinute, downloadUserRPMSet, defaultDataDownloadUserRequestsPerMinute},
+		}
+		for _, item := range applyRateDefaults {
+			if !item.set {
+				*item.dst = item.def
+			}
+		}
 	}
 	if err := cfg.ValidateOptionalSections(); err != nil {
 		return Config{}, err
@@ -122,15 +210,25 @@ func Load() (Config, error) {
 // variable. An empty value yields zero; malformed or negative values are
 // rejected instead of being silently coerced to zero.
 func envNonNegativeInt64(name string) (int64, error) {
+	value, _, err := envOptionalNonNegativeInt64(name)
+	return value, err
+}
+
+// envOptionalNonNegativeInt64 parses an optional non-negative integer
+// environment variable and reports whether it was set at all so callers can
+// distinguish "unset" (apply default) from an explicit "0" (disable). An empty
+// or whitespace-only value is treated as unset; malformed or negative values
+// are rejected.
+func envOptionalNonNegativeInt64(name string) (int64, bool, error) {
 	raw := strings.TrimSpace(os.Getenv(name))
 	if raw == "" {
-		return 0, nil
+		return 0, false, nil
 	}
 	value, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || value < 0 {
-		return 0, fmt.Errorf("%s must be a non-negative integer byte rate", name)
+		return 0, true, fmt.Errorf("%s must be a non-negative integer", name)
 	}
-	return value, nil
+	return value, true, nil
 }
 
 // ValidateOptionalSections validates the optional data-plane and control-plane
@@ -151,8 +249,14 @@ func (c Config) ValidateDataPlane() error {
 	if c.DataUploadBytesPerSecond < 0 || c.DataDownloadBytesPerSecond < 0 {
 		return fmt.Errorf("ZFVOICE_DATA_UPLOAD_BPS and ZFVOICE_DATA_DOWNLOAD_BPS must be non-negative byte rates")
 	}
+	if c.DataUploadServerRequestsPerMinute < 0 || c.DataUploadChannelRequestsPerMinute < 0 || c.DataUploadUserRequestsPerMinute < 0 ||
+		c.DataDownloadServerRequestsPerMinute < 0 || c.DataDownloadChannelRequestsPerMinute < 0 || c.DataDownloadUserRequestsPerMinute < 0 {
+		return fmt.Errorf("ZFVOICE_DATA_*_REQUESTS_PER_MINUTE must be non-negative request rates")
+	}
 	if c.DataListenAddr == "" && c.DataRootDir == "" && c.UploadTokenSecret == "" && c.DataTLSCertFile == "" && c.DataTLSKeyFile == "" &&
-		c.DataUploadBytesPerSecond == 0 && c.DataDownloadBytesPerSecond == 0 {
+		c.DataUploadBytesPerSecond == 0 && c.DataDownloadBytesPerSecond == 0 &&
+		c.DataUploadServerRequestsPerMinute == 0 && c.DataUploadChannelRequestsPerMinute == 0 && c.DataUploadUserRequestsPerMinute == 0 &&
+		c.DataDownloadServerRequestsPerMinute == 0 && c.DataDownloadChannelRequestsPerMinute == 0 && c.DataDownloadUserRequestsPerMinute == 0 {
 		return nil
 	}
 	if c.DataListenAddr == "" {

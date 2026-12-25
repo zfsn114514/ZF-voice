@@ -37,6 +37,9 @@ func (h *handler) handleCreateUploadSession(w http.ResponseWriter, r *http.Reque
 		writeHTTPError(w, reqID, herr)
 		return
 	}
+	if !h.enforceUploadRateLimit(w, reqID, claims) {
+		return
+	}
 	idemKey, herr := requireIdempotencyKey(r)
 	if herr != nil {
 		writeHTTPError(w, reqID, herr)
@@ -107,6 +110,9 @@ func (h *handler) handleGetUploadSession(w http.ResponseWriter, r *http.Request,
 		writeHTTPError(w, reqID, herr)
 		return
 	}
+	if !h.enforceUploadRateLimit(w, reqID, claims) {
+		return
+	}
 	if herr := validatePathUUID(sessionID, "path.uploadSessionId"); herr != nil {
 		writeHTTPError(w, reqID, herr)
 		return
@@ -123,6 +129,11 @@ func (h *handler) handleWriteChunk(w http.ResponseWriter, r *http.Request, reqID
 	claims, herr := h.authorizeUploadRequest(r)
 	if herr != nil {
 		writeHTTPError(w, reqID, herr)
+		return
+	}
+	// Reject over-quota requests before validating the body or touching the
+	// engine so a 429 never reads chunk bytes or changes session progress.
+	if !h.enforceUploadRateLimit(w, reqID, claims) {
 		return
 	}
 	if herr := validatePathUUID(sessionID, "path.uploadSessionId"); herr != nil {
@@ -198,6 +209,9 @@ func (h *handler) handleCompleteUpload(w http.ResponseWriter, r *http.Request, r
 		writeHTTPError(w, reqID, herr)
 		return
 	}
+	if !h.enforceUploadRateLimit(w, reqID, claims) {
+		return
+	}
 	idemKey, herr := requireIdempotencyKey(r)
 	if herr != nil {
 		writeHTTPError(w, reqID, herr)
@@ -271,6 +285,9 @@ func (h *handler) handleAbortUploadSession(w http.ResponseWriter, r *http.Reques
 	claims, herr := h.authorizeUploadRequest(r)
 	if herr != nil {
 		writeHTTPError(w, reqID, herr)
+		return
+	}
+	if !h.enforceUploadRateLimit(w, reqID, claims) {
 		return
 	}
 	if herr := validatePathUUID(sessionID, "path.uploadSessionId"); herr != nil {

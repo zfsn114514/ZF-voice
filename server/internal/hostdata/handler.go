@@ -117,6 +117,19 @@ type Config struct {
 	// waits for tokens. It exists for deterministic tests; nil uses a
 	// context-aware timer. It never affects requests that are not throttled.
 	BandwidthWait func(ctx context.Context, d time.Duration) error
+	// Request-level rate limits, in requests per minute, for the upload and
+	// download directions. Each direction has three independent fixed
+	// one-minute buckets: server, channel and user. Zero (the default) disables
+	// that dimension; negative values are rejected by NewHandler. This is
+	// independent from the byte-rate bandwidth shaping above: exceeding
+	// bandwidth waits (backpressure) while exceeding request rates returns 429
+	// rate_limited.
+	UploadServerRequestsPerMinute    int64
+	UploadChannelRequestsPerMinute   int64
+	UploadUserRequestsPerMinute      int64
+	DownloadServerRequestsPerMinute  int64
+	DownloadChannelRequestsPerMinute int64
+	DownloadUserRequestsPerMinute    int64
 }
 
 // NewHandler builds the host data-plane handler. It never opens a listener.
@@ -136,9 +149,23 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if cfg.UploadBytesPerSecond < 0 || cfg.DownloadBytesPerSecond < 0 {
 		return nil, errors.New("hostdata: bandwidth limits must not be negative")
 	}
+	if cfg.UploadServerRequestsPerMinute < 0 || cfg.UploadChannelRequestsPerMinute < 0 || cfg.UploadUserRequestsPerMinute < 0 ||
+		cfg.DownloadServerRequestsPerMinute < 0 || cfg.DownloadChannelRequestsPerMinute < 0 || cfg.DownloadUserRequestsPerMinute < 0 {
+		return nil, errors.New("hostdata: request rate limits must not be negative")
+	}
 	clock := cfg.Clock
 	if clock == nil {
 		clock = time.Now
+	}
+	uploadRateLimits, err := newDirectionRateLimits(clock,
+		cfg.UploadServerRequestsPerMinute, cfg.UploadChannelRequestsPerMinute, cfg.UploadUserRequestsPerMinute)
+	if err != nil {
+		return nil, fmt.Errorf("hostdata: upload rate limits: %w", err)
+	}
+	downloadRateLimits, err := newDirectionRateLimits(clock,
+		cfg.DownloadServerRequestsPerMinute, cfg.DownloadChannelRequestsPerMinute, cfg.DownloadUserRequestsPerMinute)
+	if err != nil {
+		return nil, fmt.Errorf("hostdata: download rate limits: %w", err)
 	}
 	uploadBandwidth, err := bandwidth.NewLimiter(bandwidth.Config{
 		BytesPerSecond: cfg.UploadBytesPerSecond,
@@ -177,32 +204,36 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		idem = newIdempotencyCache(idemTTL, maxIdem, clock)
 	}
 	return &handler{
-		engine:            cfg.Engine,
-		serverID:          cfg.ServerID,
-		secret:            cfg.UploadTokenSecret,
-		clock:             clock,
-		policy:            cfg.AttachmentPolicy,
-		idem:              idem,
-		maxRequestBytes:   maxRequest,
-		sessionTTL:        cfg.SessionTTL,
-		tokenClockSkew:    skew,
-		uploadBandwidth:   uploadBandwidth,
-		downloadBandwidth: downloadBandwidth,
+		engine:             cfg.Engine,
+		serverID:           cfg.ServerID,
+		secret:             cfg.UploadTokenSecret,
+		clock:              clock,
+		policy:             cfg.AttachmentPolicy,
+		idem:               idem,
+		maxRequestBytes:    maxRequest,
+		sessionTTL:         cfg.SessionTTL,
+		tokenClockSkew:     skew,
+		uploadBandwidth:    uploadBandwidth,
+		downloadBandwidth:  downloadBandwidth,
+		uploadRateLimits:   uploadRateLimits,
+		downloadRateLimits: downloadRateLimits,
 	}, nil
 }
 
 type handler struct {
-	engine            *filetransfer.Engine
-	serverID          string
-	secret            string
-	clock             func() time.Time
-	policy            AttachmentPolicy
-	idem              *IdempotencyCache
-	maxRequestBytes   int64
-	sessionTTL        time.Duration
-	tokenClockSkew    time.Duration
-	uploadBandwidth   *bandwidth.Limiter
-	downloadBandwidth *bandwidth.Limiter
+	engine             *filetransfer.Engine
+	serverID           string
+	secret             string
+	clock              func() time.Time
+	policy             AttachmentPolicy
+	idem               *IdempotencyCache
+	maxRequestBytes    int64
+	sessionTTL         time.Duration
+	tokenClockSkew     time.Duration
+	uploadBandwidth    *bandwidth.Limiter
+	downloadBandwidth  *bandwidth.Limiter
+	uploadRateLimits   directionRateLimits
+	downloadRateLimits directionRateLimits
 }
 
 func (h *handler) now() time.Time { return h.clock().UTC() }
@@ -217,6 +248,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hdr.Set("Cache-Control", "no-store")
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set("Referrer-Policy", "no-referrer")
+	// Every data-plane response carries X-RateLimit-* (contract §1.10).
+	// Routes that authenticate and pass the limiter overwrite these sentinel
+	// values with the effective bucket; responses that never reach a bucket
+	// keep 0/0/0 and never set Retry-After.
+	setUnratedHeaders(hdr)
 
 	if herr := checkProtocolVersion(r); herr != nil {
 		writeHTTPError(w, reqID, herr)
@@ -506,6 +542,12 @@ type errorBody struct {
 func writeHTTPError(w http.ResponseWriter, reqID string, herr *httpError) {
 	if herr == nil {
 		herr = internalError()
+	}
+	// Error output always carries the contract rate-limit headers, including
+	// when writeHTTPError is invoked directly by tests or before a bucket is
+	// evaluated. Handlers that already set a real decision keep it.
+	if w.Header().Get(headerRateLimitLimit) == "" {
+		setUnratedHeaders(w.Header())
 	}
 	status, known := errorStatuses[herr.Code]
 	if !known {

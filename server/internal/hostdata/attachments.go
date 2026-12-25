@@ -131,6 +131,10 @@ func (h *handler) handleDownloadAttachment(w http.ResponseWriter, r *http.Reques
 		writeHTTPError(w, reqID, herr)
 		return
 	}
+	access, _ := AccessRequestFromContext(ctx)
+	if !h.enforceDownloadRateLimit(w, reqID, access) {
+		return
+	}
 	// Multiple Range header fields are joined with "," exactly as
 	// filetransfer.OpenDownload expects so multi-range requests are rejected.
 	rangeHeader := strings.Join(r.Header.Values("Range"), ",")
@@ -177,6 +181,10 @@ func (h *handler) handleDeleteAttachment(w http.ResponseWriter, r *http.Request,
 	ctx, herr := h.authorizeAttachment(r.Context(), filetransfer.OpDelete, attachmentID, r)
 	if herr != nil {
 		writeHTTPError(w, reqID, herr)
+		return
+	}
+	access, _ := AccessRequestFromContext(ctx)
+	if !h.enforceDownloadRateLimit(w, reqID, access) {
 		return
 	}
 	if err := h.engine.DeleteAttachment(ctx, attachmentID); err != nil {
