@@ -33,7 +33,7 @@ func InstallWindowsRelease(ctx context.Context, root string, asset ReleaseAsset,
 	if !strings.HasPrefix(asset.Version, "v") || len(asset.Version) < 2 || strings.ContainsAny(asset.Version, `/\\:`) {
 		return "", errors.New("invalid LiveKit release version")
 	}
-	if _, err := os.Stat(filepath.Join(root, asset.Version)); err == nil {
+	if _, err := os.Stat(filepath.Join(root, "versions", strings.TrimPrefix(asset.Version, "v"))); err == nil {
 		return "", errors.New("LiveKit release version is already installed")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
