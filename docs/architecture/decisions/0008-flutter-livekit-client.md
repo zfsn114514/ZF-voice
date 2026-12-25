@@ -27,7 +27,7 @@
 9. **音频设备与处理按 SDK 真实能力实现**：设备枚举用 `Hardware.audioInputs()/audioOutputs()`，输入切换用 `Hardware.selectAudioInput` + `LocalAudioTrack.setDeviceId`；扬声器切换仅桌面端启用（`lkPlatformIsDesktop()`），移动端提示不支持。降噪/回声消除/自动增益/高通滤波通过 `AudioCaptureOptions` 下发，已发布轨道必须 `restartTrack` 才会生效（SDK 对已存在 publication 的 `setMicrophoneEnabled(true)` 只 unmute），因此网关维护 `_captureOptionsDirty`：麦克风关闭时记录设置，下次开启后重启轨道。设备热插拔监听 `Hardware.onDeviceChange`，控制器据此重新枚举并清理失效选择。由于 2.3.3 无 `LocalAudioTrack.setVolume`，输入采集增益仍未提供，不做假控件。
 10. **PTT 与本地设置由客户端负责**：PTT 在频道页注册 `HardwareKeyboard` 全局处理器，默认 F8、可重新捕获，按住开启麦克风、松开静音；输入框聚焦或弹窗打开时不消费按键，但松开事件始终用于结束 PTT，避免麦克风常开。设备、处理开关、PTT 绑定、成员音量与提示音开关通过 `path_provider` 写入应用支持目录 `voice_settings.json`，进房后自动恢复；设置不进入控制平面契约，也不跨设备同步。文件读写失败按“无设置”降级，不能阻塞语音连接。
 11. **成员音量直接作用于订阅轨道**：远端成员音量（0–200%）由网关调用 `flutter_webrtc` 的 `Helper.setVolume` 调整 `RemoteAudioTrack.mediaStreamTrack`，不改变其他成员听到的混音；网关按 identity 记住音量，并在 `TrackSubscribed` 时重新应用。提示音使用 `audioplayers` 播放 `assets/audio/` 下的短 WAV，只在本机播放；`VoicePresenceSoundTracker` 对首次连接快照和重连恢复只建立基线，避免把已有成员误报为“加入”。播放失败静默降级。
-12. **聊天实时刷新只使用数据通道做信号**：聊天正文仍以 REST/数据库为唯一事实源；语音房间内发送成功后通过 LiveKit 可靠数据通道广播 `chat.updated`（topic `zfvoice.chat`，仅含频道与消息 ID），接收端校验版本/类型/频道后去抖拉取最新一页并按 messageId 去重合并。数据通道负载不被信任为正文，伪造广播最多触发一次可忽略的 REST 刷新。
+12. **聊天实时刷新只使用数据通道做信号**：聊天正文仍以 REST/数据库为唯一事实源；语音房间内发送成功后通过 LiveKit 可靠数据通道广播 `chat.updated`（topic `zfvoice.chat`，仅含频道与消息 ID），接收端校验版本/类型/频道后去抖拉取最新一页并按 messageId 去重合并。数据通道负载不被信任为正文，伪造广播最多触发一次可忽略的 REST 刷新；语音连接从重连恢复为已连接时额外触发一次补拉，弥补断线期间错过的信号。
 
 ## 后果与边界
 
@@ -40,6 +40,6 @@
 ## 验证
 
 - `flutter analyze`：No issues found（Flutter 3.24.5 / Dart 3.5.4）。
-- `flutter test`：223 项全部通过，其中语音失败分类 7 项、设置持久化 4 项、提示音归约 5 项、控制器 25 项（含设备、处理、PTT、成员音量、数据通道信号与设置恢复）、面板 6 项（含音频设置、PTT、成员音量与提示音）；资料页改密 4 项、聊天刷新 6 项。
+- `flutter test`：225 项全部通过，其中语音失败分类 7 项、设置持久化 4 项、提示音归约 5 项、控制器 26 项（含设备、处理、PTT、成员音量、数据通道信号、重连补拉与设置恢复）、面板 6 项（含音频设置、PTT、成员音量与提示音）；资料页改密 4 项、资料控制器 3 项、聊天刷新 6 项。
 - `flutter build apk --debug`：JDK 17 + AGP 8.1.0 + Gradle 8.3 构建成功，产物约 126 MB（含 WebRTC 与 audioplayers 原生库）；未在真机安装运行。
 - 真实 LiveKit 主机、真实 Token、断网重连与 NAT/CGNAT 环境尚未验证。

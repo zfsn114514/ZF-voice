@@ -29,6 +29,7 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final TextEditingController _displayName = TextEditingController();
+  final TextEditingController _avatarUrl = TextEditingController();
   final TextEditingController _bio = TextEditingController();
   final TextEditingController _statusMessage = TextEditingController();
   final TextEditingController _currentPassword = TextEditingController();
@@ -43,6 +44,7 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   void dispose() {
     _displayName.dispose();
+    _avatarUrl.dispose();
     _bio.dispose();
     _statusMessage.dispose();
     _currentPassword.dispose();
@@ -57,6 +59,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
     _loadedVersion = profile.version;
     _displayName.text = profile.displayName;
+    _avatarUrl.text = profile.avatarUrl ?? '';
     _bio.text = profile.bio ?? '';
     _statusMessage.text = profile.statusMessage ?? '';
   }
@@ -64,6 +67,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _save() async {
     final bool ok = await widget.controller.update(
       displayName: _displayName.text.trim(),
+      avatarUrl: _avatarUrl.text,
       bio: _bio.text,
       statusMessage: _statusMessage.text,
     );
@@ -162,6 +166,16 @@ class _ProfilePageState extends State<ProfilePage> {
                 Text('资料版本：${profile.version}'),
                 const SizedBox(height: 12),
               ],
+              TextField(
+                key: const Key('profile-avatar-url'),
+                controller: _avatarUrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: '头像 URL（可留空清除）',
+                  hintText: 'https://…',
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 key: const Key('profile-display-name'),
                 controller: _displayName,

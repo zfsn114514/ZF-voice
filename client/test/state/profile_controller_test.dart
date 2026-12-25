@@ -31,6 +31,32 @@ void main() {
       expect(controller.conflict, isFalse);
     });
 
+    test('更新头像 URL，空字符串表示清除', () async {
+      final List<Map<String, Object?>> bodies = <Map<String, Object?>>[];
+      final ProfileController controller = ProfileController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            if (request.method == 'PATCH') {
+              bodies.add(decodeJsonBody(request));
+            }
+            return jsonResponse(loadExampleJson('profile'));
+          },
+        ),
+      );
+
+      await controller.load();
+      expect(
+        await controller.update(avatarUrl: ' https://cdn.example.com/a.webp '),
+        isTrue,
+      );
+      expect(bodies.last['avatarUrl'], 'https://cdn.example.com/a.webp');
+      expect(bodies.last.containsKey('avatarUrl'), isTrue);
+
+      expect(await controller.update(avatarUrl: '  '), isTrue);
+      expect(bodies.last.containsKey('avatarUrl'), isTrue);
+      expect(bodies.last['avatarUrl'], isNull);
+    });
+
     test('412 冲突时提示并刷新为最新版本', () async {
       int getCount = 0;
       final ProfileController controller = ProfileController(

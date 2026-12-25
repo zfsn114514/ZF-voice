@@ -32,6 +32,7 @@ class ProfileController extends AsyncController {
   /// 更新资料（携带当前版本号）；冲突时返回 false、置 [conflict] 并重新拉取。
   Future<bool> update({
     String? displayName,
+    String? avatarUrl,
     String? bio,
     String? statusMessage,
   }) async {
@@ -40,10 +41,18 @@ class ProfileController extends AsyncController {
       return false;
     }
     beginAction();
+    final String? trimmedAvatar = avatarUrl?.trim();
     final Result<UserProfile> result = await session.client.profile.updateMine(
       UpdateProfileRequest(
         expectedVersion: current.version,
         displayName: displayName == null || displayName.isEmpty ? null : displayName,
+        avatarUrl: avatarUrl == null
+            ? null
+            : Present<String?>(
+                trimmedAvatar == null || trimmedAvatar.isEmpty
+                    ? null
+                    : trimmedAvatar,
+              ),
         bio: bio,
         statusMessage: statusMessage,
       ),

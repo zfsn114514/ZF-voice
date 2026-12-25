@@ -808,11 +808,15 @@ class VoiceRoomController extends ChangeNotifier {
       if (messageId is! String || messageId.isEmpty) {
         return;
       }
-      if (!_chatUpdates.isClosed) {
-        _chatUpdates.add(null);
-      }
+      _requestChatRefresh();
     } catch (_) {
       // 忽略非本协议的广播或损坏负载。
+    }
+  }
+
+  void _requestChatRefresh() {
+    if (!_chatUpdates.isClosed) {
+      _chatUpdates.add(null);
     }
   }
 
@@ -860,6 +864,8 @@ class VoiceRoomController extends ChangeNotifier {
         } else if (event.phase == VoiceConnectionPhase.connected &&
             _phase == VoiceConnectionPhase.reconnecting) {
           _phase = VoiceConnectionPhase.connected;
+          // 断线期间可能错过数据通道提醒，恢复后主动补拉一次聊天。
+          _requestChatRefresh();
         }
       case VoiceTransportDisconnectedEvent():
         if (_leaving) {

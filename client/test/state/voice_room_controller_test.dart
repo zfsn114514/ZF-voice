@@ -554,6 +554,35 @@ void main() {
       await subscription.cancel();
     });
 
+    test('重连恢复后主动触发一次聊天补拉', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+      final List<void> updates = <void>[];
+      final StreamSubscription<void> subscription =
+          controller.chatUpdates.listen(updates.add);
+
+      gateway.emit(const VoiceTransportPhaseChangedEvent(
+        VoiceConnectionPhase.reconnecting,
+      ));
+      await pumpEventQueue();
+      expect(updates, isEmpty);
+
+      gateway.emit(const VoiceTransportPhaseChangedEvent(
+        VoiceConnectionPhase.connected,
+      ));
+      await pumpEventQueue();
+      expect(updates, hasLength(1));
+
+      gateway.emit(const VoiceTransportPhaseChangedEvent(
+        VoiceConnectionPhase.connected,
+      ));
+      await pumpEventQueue();
+      expect(updates, hasLength(1));
+      await subscription.cancel();
+    });
+
     test('成员音量可调整、限制在 0–2 并写入设置存储', () async {
       final MemoryVoiceSettingsStore store = MemoryVoiceSettingsStore();
       final AppSessionController session = await buildSession();
