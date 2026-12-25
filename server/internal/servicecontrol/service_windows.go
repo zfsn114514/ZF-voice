@@ -91,6 +91,7 @@ func Manage(action string, _ string) error {
 		}
 		service, err := manager.CreateService(serviceName, executable, mgr.Config{
 			DisplayName: "ZFVoice 主机服务",
+			UserName:    "LocalSystem",
 			Description: "ZFVoice 自托管服务器控制与管理服务",
 			StartType:   mgr.StartAutomatic,
 		})
