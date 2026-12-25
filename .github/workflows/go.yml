@@ -28,8 +28,8 @@ jobs:
         with:
           go-version: "1.23.x"
           cache-dependency-path: server/go.mod
-      - name: 下载依赖
-        run: go mod download
+      - name: 整理依赖并生成校验记录
+        run: go mod tidy
       - name: 运行测试
         run: go test ./...
       - name: 静态检查
@@ -49,7 +49,7 @@ jobs:
         with:
           go-version: "1.23.x"
           cache-dependency-path: server/go.mod
-      - name: 下载依赖
-        run: go mod download
+      - name: 整理依赖并生成校验记录
+        run: go mod tidy
       - name: 编译 Windows 服务
         run: GOOS=windows GOARCH=amd64 go build -o /tmp/zfvoice-server.exe ./cmd/zfvoice-server
