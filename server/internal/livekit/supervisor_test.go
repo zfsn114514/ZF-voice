@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"strings"
 )
 
 func TestSupervisorStopsOnContextCancellation(t *testing.T) {
