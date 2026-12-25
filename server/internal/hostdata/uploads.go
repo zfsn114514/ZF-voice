@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/zfsn114514/ZF-voice/server/internal/bandwidth"
 	"github.com/zfsn114514/ZF-voice/server/internal/filetransfer"
 )
 
@@ -153,6 +154,10 @@ func (h *handler) handleWriteChunk(w http.ResponseWriter, r *http.Request, reqID
 	var body io.Reader
 	if r.Body != nil {
 		body = http.MaxBytesReader(w, r.Body, session.ChunkSize+1)
+		// Pace the chunk body through the shared upload bucket. The reader
+		// waits for tokens before handing bytes to the engine, so a slow
+		// link applies backpressure to the client instead of buffering.
+		body = bandwidth.NewReader(r.Context(), body, h.uploadBandwidth)
 	}
 	result, err := h.engine.WriteChunk(r.Context(), sessionID, chunkIndex, chunkSHA256, body)
 	if err != nil {

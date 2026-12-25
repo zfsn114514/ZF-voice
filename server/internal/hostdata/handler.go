@@ -2,6 +2,7 @@ package hostdata
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/zfsn114514/ZF-voice/server/internal/bandwidth"
 	"github.com/zfsn114514/ZF-voice/server/internal/filetransfer"
 )
 
@@ -103,6 +105,18 @@ type Config struct {
 	// TokenClockSkew is the allowed clock skew for a token's iat claim (zero
 	// uses a 30 second default). exp is always enforced strictly.
 	TokenClockSkew time.Duration
+	// UploadBytesPerSecond caps the aggregate chunk-upload throughput of this
+	// host shared by all concurrent chunk PUT requests. Zero (the default)
+	// disables shaping. Negative values are rejected by NewHandler.
+	UploadBytesPerSecond int64
+	// DownloadBytesPerSecond caps the aggregate attachment-download throughput
+	// shared by all concurrent attachment GET responses. Zero (the default)
+	// disables shaping. Negative values are rejected by NewHandler.
+	DownloadBytesPerSecond int64
+	// BandwidthWait overrides how the bandwidth limiter sleeps while a stream
+	// waits for tokens. It exists for deterministic tests; nil uses a
+	// context-aware timer. It never affects requests that are not throttled.
+	BandwidthWait func(ctx context.Context, d time.Duration) error
 }
 
 // NewHandler builds the host data-plane handler. It never opens a listener.
@@ -119,9 +133,28 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if cfg.SessionTTL < 0 {
 		return nil, errors.New("hostdata: SessionTTL must not be negative")
 	}
+	if cfg.UploadBytesPerSecond < 0 || cfg.DownloadBytesPerSecond < 0 {
+		return nil, errors.New("hostdata: bandwidth limits must not be negative")
+	}
 	clock := cfg.Clock
 	if clock == nil {
 		clock = time.Now
+	}
+	uploadBandwidth, err := bandwidth.NewLimiter(bandwidth.Config{
+		BytesPerSecond: cfg.UploadBytesPerSecond,
+		Now:            clock,
+		Sleep:          cfg.BandwidthWait,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("hostdata: upload bandwidth: %w", err)
+	}
+	downloadBandwidth, err := bandwidth.NewLimiter(bandwidth.Config{
+		BytesPerSecond: cfg.DownloadBytesPerSecond,
+		Now:            clock,
+		Sleep:          cfg.BandwidthWait,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("hostdata: download bandwidth: %w", err)
 	}
 	maxRequest := cfg.MaxRequestBytes
 	if maxRequest <= 0 {
@@ -144,28 +177,32 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		idem = newIdempotencyCache(idemTTL, maxIdem, clock)
 	}
 	return &handler{
-		engine:          cfg.Engine,
-		serverID:        cfg.ServerID,
-		secret:          cfg.UploadTokenSecret,
-		clock:           clock,
-		policy:          cfg.AttachmentPolicy,
-		idem:            idem,
-		maxRequestBytes: maxRequest,
-		sessionTTL:      cfg.SessionTTL,
-		tokenClockSkew:  skew,
+		engine:            cfg.Engine,
+		serverID:          cfg.ServerID,
+		secret:            cfg.UploadTokenSecret,
+		clock:             clock,
+		policy:            cfg.AttachmentPolicy,
+		idem:              idem,
+		maxRequestBytes:   maxRequest,
+		sessionTTL:        cfg.SessionTTL,
+		tokenClockSkew:    skew,
+		uploadBandwidth:   uploadBandwidth,
+		downloadBandwidth: downloadBandwidth,
 	}, nil
 }
 
 type handler struct {
-	engine          *filetransfer.Engine
-	serverID        string
-	secret          string
-	clock           func() time.Time
-	policy          AttachmentPolicy
-	idem            *IdempotencyCache
-	maxRequestBytes int64
-	sessionTTL      time.Duration
-	tokenClockSkew  time.Duration
+	engine            *filetransfer.Engine
+	serverID          string
+	secret            string
+	clock             func() time.Time
+	policy            AttachmentPolicy
+	idem              *IdempotencyCache
+	maxRequestBytes   int64
+	sessionTTL        time.Duration
+	tokenClockSkew    time.Duration
+	uploadBandwidth   *bandwidth.Limiter
+	downloadBandwidth *bandwidth.Limiter
 }
 
 func (h *handler) now() time.Time { return h.clock().UTC() }

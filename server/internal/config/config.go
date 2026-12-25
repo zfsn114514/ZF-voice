@@ -42,6 +42,13 @@ type Config struct {
 	// tokens are never accepted over cleartext TCP.
 	DataTLSCertFile string
 	DataTLSKeyFile  string
+	// DataUploadBytesPerSecond and DataDownloadBytesPerSecond cap the
+	// aggregate host data-plane throughput per direction in bytes per second
+	// (ZFVOICE_DATA_UPLOAD_BPS / ZFVOICE_DATA_DOWNLOAD_BPS). Zero disables
+	// shaping; negative values are rejected. Shaping only applies to chunk
+	// upload and attachment download bodies, not to JSON control requests.
+	DataUploadBytesPerSecond   int64
+	DataDownloadBytesPerSecond int64
 
 	// --- Control-plane registration/heartbeat (C-01) ---
 	// ControlPlaneURL enables host registration and heartbeat when non-empty.
@@ -79,26 +86,51 @@ func Load() (Config, error) {
 	if err := ValidatePipeName(pipeName); err != nil {
 		return Config{}, err
 	}
+	uploadBPS, err := envNonNegativeInt64("ZFVOICE_DATA_UPLOAD_BPS")
+	if err != nil {
+		return Config{}, err
+	}
+	downloadBPS, err := envNonNegativeInt64("ZFVOICE_DATA_DOWNLOAD_BPS")
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
-		ListenAddr:            addr,
-		PipeName:              pipeName,
-		PublicURL:             strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_URL")),
-		DataListenAddr:        strings.TrimSpace(os.Getenv("ZFVOICE_DATA_LISTEN_ADDR")),
-		DataRootDir:           strings.TrimSpace(os.Getenv("ZFVOICE_DATA_ROOT")),
-		UploadTokenSecret:     os.Getenv("ZFVOICE_UPLOAD_TOKEN_SECRET"),
-		DataTLSCertFile:       strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_CERT")),
-		DataTLSKeyFile:        strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_KEY")),
-		ControlPlaneURL:       strings.TrimSpace(os.Getenv("ZFVOICE_CONTROL_PLANE_URL")),
-		EnrollmentToken:       strings.TrimSpace(os.Getenv("ZFVOICE_ENROLLMENT_TOKEN")),
-		ControlPlaneServerID:  strings.TrimSpace(os.Getenv("ZFVOICE_SERVER_ID")),
-		ControlPlaneHostToken: strings.TrimSpace(os.Getenv("ZFVOICE_HOST_TOKEN")),
-		LiveKitPublicURL:      strings.TrimSpace(os.Getenv("ZFVOICE_LIVEKIT_URL")),
-		PublicHost:            strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_HOST")),
+		ListenAddr:                 addr,
+		PipeName:                   pipeName,
+		PublicURL:                  strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_URL")),
+		DataListenAddr:             strings.TrimSpace(os.Getenv("ZFVOICE_DATA_LISTEN_ADDR")),
+		DataRootDir:                strings.TrimSpace(os.Getenv("ZFVOICE_DATA_ROOT")),
+		UploadTokenSecret:          os.Getenv("ZFVOICE_UPLOAD_TOKEN_SECRET"),
+		DataTLSCertFile:            strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_CERT")),
+		DataTLSKeyFile:             strings.TrimSpace(os.Getenv("ZFVOICE_DATA_TLS_KEY")),
+		DataUploadBytesPerSecond:   uploadBPS,
+		DataDownloadBytesPerSecond: downloadBPS,
+		ControlPlaneURL:            strings.TrimSpace(os.Getenv("ZFVOICE_CONTROL_PLANE_URL")),
+		EnrollmentToken:            strings.TrimSpace(os.Getenv("ZFVOICE_ENROLLMENT_TOKEN")),
+		ControlPlaneServerID:       strings.TrimSpace(os.Getenv("ZFVOICE_SERVER_ID")),
+		ControlPlaneHostToken:      strings.TrimSpace(os.Getenv("ZFVOICE_HOST_TOKEN")),
+		LiveKitPublicURL:           strings.TrimSpace(os.Getenv("ZFVOICE_LIVEKIT_URL")),
+		PublicHost:                 strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_HOST")),
 	}
 	if err := cfg.ValidateOptionalSections(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// envNonNegativeInt64 parses an optional non-negative integer environment
+// variable. An empty value yields zero; malformed or negative values are
+// rejected instead of being silently coerced to zero.
+func envNonNegativeInt64(name string) (int64, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return 0, nil
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value < 0 {
+		return 0, fmt.Errorf("%s must be a non-negative integer byte rate", name)
+	}
+	return value, nil
 }
 
 // ValidateOptionalSections validates the optional data-plane and control-plane
@@ -116,7 +148,11 @@ func (c Config) ValidateOptionalSections() error {
 // registration so a host whose server id comes from persisted enrollment
 // credentials does not need the env-level registration settings to be present.
 func (c Config) ValidateDataPlane() error {
-	if c.DataListenAddr == "" && c.DataRootDir == "" && c.UploadTokenSecret == "" && c.DataTLSCertFile == "" && c.DataTLSKeyFile == "" {
+	if c.DataUploadBytesPerSecond < 0 || c.DataDownloadBytesPerSecond < 0 {
+		return fmt.Errorf("ZFVOICE_DATA_UPLOAD_BPS and ZFVOICE_DATA_DOWNLOAD_BPS must be non-negative byte rates")
+	}
+	if c.DataListenAddr == "" && c.DataRootDir == "" && c.UploadTokenSecret == "" && c.DataTLSCertFile == "" && c.DataTLSKeyFile == "" &&
+		c.DataUploadBytesPerSecond == 0 && c.DataDownloadBytesPerSecond == 0 {
 		return nil
 	}
 	if c.DataListenAddr == "" {

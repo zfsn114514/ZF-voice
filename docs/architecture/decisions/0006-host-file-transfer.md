@@ -1,6 +1,6 @@
 # ADR-0006：服主主机侧 5 GB 分块上传与 Range 下载引擎
 
-- 状态：已提议（核心存储/策略引擎与单元测试已落地；HTTP 路由接线、真实网络与真实 5 GB 传输验收仍待后续任务）
+- 状态：已提议（核心存储/策略引擎、主机 HTTPS 数据面与带宽整形已落地并有单元测试；数据面请求级频控、真实网络与真实 5 GB 传输验收仍待后续任务）
 - 关联任务：E-02（5 GB 分块上传与续传）、E-03（附件下载、Range 与删除）
 - 前置决策：[ADR-0001](0001-local-management-ipc.md)、[ADR-0002](0002-host-livekit-status-api.md)、[ADR-0003](0003-api-contract.md)、[ADR-0004](0004-d1-data-model.md)
 - 实现位置：`server/internal/filetransfer`（Go 1.23，仅标准库）
@@ -60,6 +60,14 @@
 - `DefaultMIMEValidator` 保留旧版白名单并校验规范小写 MIME 与扩展名一致：JPEG、PNG、WebP、GIF、PDF、`text/plain`（`.txt/.text/.log/.csv/.md`）、ZIP、旧版 Word/Excel/PowerPoint、DOCX/XLSX/PPTX、MP3、MP4。通过 `Config.MIME` 可注入更严格策略，默认不缩减格式。
 - `DefaultContentValidator`（`Config.Content` 可替换）执行旧版二进制文件签名校验：JPEG `FF D8 FF`；PNG 8 字节魔数；WebP `RIFF....WEBP`；GIF `GIF87a`/`GIF89a`；PDF `%PDF-`；ZIP `PK 03 04`/`PK 05 06`/`PK 07 08`；OOXML 要求非空 ZIP 本地文件头 `PK 03 04`；旧版 Word/Excel/PowerPoint 要求 OLE 复合文档 `D0 CF 11 E0 A1 B1 1A E1`；MP3 `ID3` 或合法 MPEG 帧同步（保留版本/层位拒绝）；MP4 要求 `ftyp` 盒且盒大小合法；`text/plain` 仅按 MIME/扩展名接受。仅读取前 16 字节探测前缀，在写入块 0 时立即拒绝（`unsupported_media_type`/HTTP 415，不改变会话进度）并在完成时重新校验（含 0 字节二进制上传拒绝），因此旧会话或乱序写入也无法绕过。错误消息只包含 MIME 类型，不包含文件字节。
 
+### 8. 带宽限制（`internal/bandwidth` + `internal/hostdata`）
+
+- `bandwidth.Limiter` 为按字节计费的令牌桶：并发安全、`Wait(ctx, n)` 在令牌不足时等待且可被上下文取消；桶容量为 `min(BytesPerSecond, 64 MiB)`（初始满桶，即至多突发一秒流量或 64 MiB），超过容量的请求按桶容量分段等待；`BytesPerSecond == 0` 返回 `nil` 限制器表示不限速，负值在配置与 `NewHandler` 两处拒绝。
+- `hostdata.Config.UploadBytesPerSecond` / `DownloadBytesPerSecond` 分别创建独立的令牌桶，由该主机的所有并发分块 PUT 与所有并发附件 GET 共享；`ZFVOICE_DATA_UPLOAD_BPS` / `ZFVOICE_DATA_DOWNLOAD_BPS` 经 `config.Load` 解析（必须为非负十进制整数，非法值使启动失败；仅设置带宽而数据面未启用也视为配置错误）。
+- 分块 PUT 将请求体包在 `bandwidth.Reader` 中再交给引擎（32 KiB 粒度读取，等待到令牌后把字节交给引擎写盘）；下载在写出 `Content-Length`/状态行后将响应体包在 `bandwidth.Reader` 中流式复制到响应。两处都不缓存整块或整文件，等待期间持有一个 32 KiB 缓冲，超出带宽表现为背压/节流而非 429。客户端断开或请求取消时等待立即返回上下文错误：上传分块被丢弃且会话进度不变，下载停止写出。JSON 控制请求不经过带宽整形。
+- 确定性测试：`bandwidth` 包用假时钟/假休眠验证初始突发、跨桶容量拆分、令牌上限、取消、时钟回拨与并发不超额；`hostdata` 用假时钟 + 注入 `BandwidthWait` 验证 1 MiB/256 KiB 上传与 1.25 MiB 下载的精确等待次数与总时长、跨请求共享令牌桶、上传/下载桶独立、取消后会话不变与下载只输出已付费前缀。
+- 仍未实现：按服务器/频道/用户维度的请求级速率限制、`X-RateLimit-Limit/Remaining/Reset` 响应头与 429 `rate_limited` + `Retry-After`（契约 §1.10 的数据面部分）。
+
 ## 验证证据
 
 - 命令（工作目录 `server/`，Go 1.23.12 windows/amd64）：
@@ -72,8 +80,8 @@
 
 ## 已知限制与未完成项
 
-- **未接入对外网络监听/HTTP 路由**：未实现 `docs/contracts/paths/uploads.yaml` 的鉴权头解析、错误信封、限流头与 `Content-Range: bytes */size` 的 416 响应头；由后续接线任务完成并做集成测试。
+- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；数据面请求级速率限制、`X-RateLimit-*` 响应头与 429 `rate_limited` 仍未实现，带宽整形见 §8。
 - **未实测真实 5 GB 传输**：上限、块数、写入封印与完成阶段均以边界逻辑与拒绝路径验证，未在真实磁盘/网络写入 5 GB；真实带宽与并发最优分块大小仍待验证（E-02 契约中标注为工程参数待验证）。
-- **未实现**上传/下载带宽限制与速率限制、多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账。
+- **未实现**数据面请求级速率限制（`X-RateLimit-*` 头与 429）、多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账。
 - 二进制签名校验仅覆盖魔数/前缀，不解析 OOXML 包结构或 MP4 内部盒，不替代病毒扫描或更深层格式校验。
 - 本机无 gcc，未运行 `go test -race`；并发正确性由每会话互斥锁、原子重命名与并发测试验证。

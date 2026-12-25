@@ -40,8 +40,12 @@
 //     lost on restart; after a restart a retried Idempotency-Key creates a new
 //     upload session (the engine itself still makes Complete idempotent for
 //     identical parameters).
-//   - Rate limiting headers/behavior and bandwidth shaping are not part of
-//     this handler; they are expected from surrounding host/service wiring.
+//   - Upload/download bandwidth limits are enforced in this handler through
+//     Config.UploadBytesPerSecond / Config.DownloadBytesPerSecond: one shared
+//     token bucket per direction paces chunk PUT bodies and attachment GET
+//     bodies with backpressure (zero disables shaping). Per-server/channel/
+//     user request-rate limiting, X-RateLimit-* headers and 429 rate_limited
+//     responses are still expected from surrounding host/service wiring.
 //   - Multipart/byteranges and HEAD downloads are intentionally not supported
 //     (HEAD receives 405 with Allow), matching filetransfer and the contract.
 package hostdata

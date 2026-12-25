@@ -130,10 +130,12 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 			return fmt.Errorf("initialize host data plane storage: %w", err)
 		}
 		handler, err := hostdata.NewHandler(hostdata.Config{
-			Engine:            engine,
-			ServerID:          serverID,
-			UploadTokenSecret: cfg.UploadTokenSecret,
-			AttachmentPolicy:  o.AttachmentPolicy,
+			Engine:                 engine,
+			ServerID:               serverID,
+			UploadTokenSecret:      cfg.UploadTokenSecret,
+			AttachmentPolicy:       o.AttachmentPolicy,
+			UploadBytesPerSecond:   cfg.DataUploadBytesPerSecond,
+			DownloadBytesPerSecond: cfg.DataDownloadBytesPerSecond,
 		})
 		if err != nil {
 			return fmt.Errorf("initialize host data plane handler: %w", err)

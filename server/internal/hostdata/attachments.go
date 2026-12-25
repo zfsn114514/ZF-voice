@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/zfsn114514/ZF-voice/server/internal/bandwidth"
 	"github.com/zfsn114514/ZF-voice/server/internal/filetransfer"
 )
 
@@ -148,7 +149,11 @@ func (h *handler) handleDownloadAttachment(w http.ResponseWriter, r *http.Reques
 	defer func() { _ = download.Close() }()
 	download.ApplyHeaders(w.Header())
 	w.WriteHeader(download.Status)
-	_, _ = io.Copy(w, download.Body)
+	// Pace the response body through the shared download bucket. Waiting for
+	// tokens before writing keeps memory bounded and lets a disconnect cancel
+	// the wait through the request context.
+	body := bandwidth.NewReader(r.Context(), download.Body, h.downloadBandwidth)
+	_, _ = io.Copy(w, body)
 }
 
 // attachmentSize performs a best-effort metadata-only open to fill the

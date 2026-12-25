@@ -130,6 +130,8 @@ func TestValidateOptionalSectionsDefaultsAndDataPlane(t *testing.T) {
 		{"short upload secret", func(c *Config) { c.UploadTokenSecret = "too-short" }},
 		{"missing tls cert", func(c *Config) { c.DataTLSCertFile = "" }},
 		{"missing tls key", func(c *Config) { c.DataTLSKeyFile = "" }},
+		{"negative upload bps", func(c *Config) { c.DataUploadBytesPerSecond = -1 }},
+		{"negative download bps", func(c *Config) { c.DataDownloadBytesPerSecond = -1 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -194,5 +196,79 @@ func TestValidateDataListenAddrAllowsPublicBind(t *testing.T) {
 		if err := ValidateDataListenAddr(addr); err == nil {
 			t.Fatalf("ValidateDataListenAddr(%q) accepted invalid address", addr)
 		}
+	}
+}
+
+// setValidDataPlaneEnv configures a complete, syntactically valid host data
+// plane through environment variables and clears bandwidth limits.
+func setValidDataPlaneEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("ZFVOICE_LISTEN_ADDR", "")
+	t.Setenv("ZFVOICE_PIPE_NAME", "")
+	t.Setenv("ZFVOICE_DATA_LISTEN_ADDR", "0.0.0.0:8443")
+	t.Setenv("ZFVOICE_DATA_ROOT", t.TempDir())
+	t.Setenv("ZFVOICE_UPLOAD_TOKEN_SECRET", strings.Repeat("s", 32))
+	t.Setenv("ZFVOICE_DATA_TLS_CERT", `C://ZFVoice//tls//cert.pem`)
+	t.Setenv("ZFVOICE_DATA_TLS_KEY", `C://ZFVoice//tls//key.pem`)
+	t.Setenv("ZFVOICE_DATA_UPLOAD_BPS", "")
+	t.Setenv("ZFVOICE_DATA_DOWNLOAD_BPS", "")
+}
+
+func TestLoadParsesDataPlaneBandwidthLimits(t *testing.T) {
+	setValidDataPlaneEnv(t)
+	t.Setenv("ZFVOICE_DATA_UPLOAD_BPS", "1048576")
+	t.Setenv("ZFVOICE_DATA_DOWNLOAD_BPS", " 524288 ")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.DataUploadBytesPerSecond != 1048576 {
+		t.Fatalf("DataUploadBytesPerSecond = %d, want 1048576", cfg.DataUploadBytesPerSecond)
+	}
+	if cfg.DataDownloadBytesPerSecond != 524288 {
+		t.Fatalf("DataDownloadBytesPerSecond = %d, want 524288", cfg.DataDownloadBytesPerSecond)
+	}
+
+	// Explicit zero disables shaping and is a valid value.
+	t.Setenv("ZFVOICE_DATA_UPLOAD_BPS", "0")
+	t.Setenv("ZFVOICE_DATA_DOWNLOAD_BPS", "0")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() with zero bandwidth error = %v", err)
+	}
+	if cfg.DataUploadBytesPerSecond != 0 || cfg.DataDownloadBytesPerSecond != 0 {
+		t.Fatalf("zero bandwidth parsed as upload=%d download=%d", cfg.DataUploadBytesPerSecond, cfg.DataDownloadBytesPerSecond)
+	}
+
+	for _, bad := range []string{"-1", "1.5", "abc", "9223372036854775808"} {
+		t.Run("invalid "+bad, func(t *testing.T) {
+			setValidDataPlaneEnv(t)
+			t.Setenv("ZFVOICE_DATA_UPLOAD_BPS", bad)
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load() accepted invalid ZFVOICE_DATA_UPLOAD_BPS=%q", bad)
+			}
+			setValidDataPlaneEnv(t)
+			t.Setenv("ZFVOICE_DATA_DOWNLOAD_BPS", bad)
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load() accepted invalid ZFVOICE_DATA_DOWNLOAD_BPS=%q", bad)
+			}
+		})
+	}
+}
+
+func TestDataPlaneBandwidthRequiresDataPlane(t *testing.T) {
+	setValidDataPlaneEnv(t)
+	for _, name := range []string{"ZFVOICE_DATA_LISTEN_ADDR", "ZFVOICE_DATA_ROOT", "ZFVOICE_UPLOAD_TOKEN_SECRET", "ZFVOICE_DATA_TLS_CERT", "ZFVOICE_DATA_TLS_KEY"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("ZFVOICE_DATA_UPLOAD_BPS", "1024")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted ZFVOICE_DATA_UPLOAD_BPS without data-plane configuration")
+	}
+	t.Setenv("ZFVOICE_DATA_UPLOAD_BPS", "")
+	t.Setenv("ZFVOICE_DATA_DOWNLOAD_BPS", "1024")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted ZFVOICE_DATA_DOWNLOAD_BPS without data-plane configuration")
 	}
 }
