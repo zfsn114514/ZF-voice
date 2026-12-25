@@ -3,8 +3,11 @@ description: ZFVoice cross-platform client for Windows and Android.
 publish_to: "none"
 version: 0.1.0+1
 
+# 固定 Dart/Flutter SDK 范围；CI 使用 Flutter 3.24.5（Dart 3.5.4）。
+# 依赖保持精简：本轮仅使用 SDK 内置包与 lint 规则，不引入未经验证的原生插件。
 environment:
   sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0 <4.0.0"
 
 dependencies:
   flutter:
@@ -13,7 +16,9 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
+  flutter_lints: ">=5.0.0 <6.0.0"
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/

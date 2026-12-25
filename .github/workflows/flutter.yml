@@ -1,0 +1,87 @@
+name: Flutter 验证
+
+on:
+  push:
+    paths:
+      - "client/**"
+      - ".github/workflows/flutter.yml"
+  pull_request:
+    paths:
+      - "client/**"
+      - ".github/workflows/flutter.yml"
+  workflow_dispatch:
+    inputs:
+      run_unverified_builds:
+        description: "运行尚未验证的 APK / Windows 发布构建（实验性，可能失败）"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  analyze-and-test:
+    name: 分析与测试 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      # 固定 Flutter 3.24.5（Dart 3.5.4），满足 client/pubspec.yaml 的 sdk: ">=3.5.0 <4.0.0"
+      - name: 设置 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.24.5"
+          cache: true
+      - name: 拉取依赖
+        run: flutter pub get
+      - name: 静态分析
+        run: flutter analyze
+      - name: 单元测试与 Widget 测试
+        run: flutter test
+
+  # 可选实验步骤：平台工程尚未生成，APK / Windows 发布产物尚未验证。
+  # 默认不执行；只有在 workflow_dispatch 中显式勾选 run_unverified_builds 才会运行。
+  unverified-release-builds:
+    name: 可选实验构建 (${{ matrix.target }}, 尚未验证)
+    needs: analyze-and-test
+    if: ${{ inputs.run_unverified_builds == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: apk
+            platforms: android
+            build_command: flutter build apk --release
+          - os: windows-latest
+            target: windows
+            platforms: windows,android
+            build_command: flutter build windows --release
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 设置 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.24.5"
+          cache: true
+      - name: 生成平台工程（尚未验证）
+        run: flutter create --platforms=${{ matrix.platforms }} .
+      - name: 拉取依赖
+        run: flutter pub get
+      - name: 构建 ${{ matrix.target }}（尚未验证，可能失败）
+        run: ${{ matrix.build_command }}
