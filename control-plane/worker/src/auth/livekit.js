@@ -25,9 +25,9 @@ export function readLiveKitCredentials(env) {
   return { apiKey, apiSecret };
 }
 
-function assertTokenPart(name, value, maxLength) {
-  if (typeof value !== 'string' || value.length === 0 || value.length > maxLength) {
-    throw new TypeError(`${name} must be a non-empty string of at most ${maxLength} characters`);
+function assertTokenPart(name, value, maxLength, minLength = 1) {
+  if (typeof value !== 'string' || value.length < minLength || value.length > maxLength) {
+    throw new TypeError(`${name} must be a string of ${minLength}..${maxLength} characters`);
   }
 }
 
@@ -63,8 +63,8 @@ export async function signLiveKitToken(options) {
     metadata,
   } = options ?? {};
 
-  assertTokenPart('apiKey', apiKey, 128);
-  assertTokenPart('apiSecret', apiSecret, 512);
+  assertTokenPart('apiKey', apiKey, 128, 3);
+  assertTokenPart('apiSecret', apiSecret, 512, 16);
   assertTokenPart('identity', identity, 128);
   assertTokenPart('roomName', roomName, 128);
   if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > MAX_LIVEKIT_TOKEN_TTL_SECONDS) {
