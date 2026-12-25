@@ -3,7 +3,6 @@
 package secretstore
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -186,4 +185,3 @@ func atomicWrite(path string, data []byte) error {
 	return nil
 }
 
-var _ = bytes.NewReader
