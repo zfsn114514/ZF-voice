@@ -42,6 +42,16 @@ func TestProcessManagerStartStopAndLog(t *testing.T) {
 	if err := manager.Start(); err == nil {
 		t.Fatal("second Start() should fail while process is running")
 	}
+	logDeadline := time.Now().Add(time.Second)
+	for {
+		if data, readErr := os.ReadFile(logPath); readErr == nil && len(data) > 0 {
+			break
+		}
+		if time.Now().After(logDeadline) {
+			t.Fatal("process did not write its startup log")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if err := manager.Stop(3 * time.Second); err != nil {
 		t.Fatal(err)
 	}
