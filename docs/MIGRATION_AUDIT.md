@@ -1,440 +1,419 @@
-# Legacy ZFVoice Migration Audit
-
-**Source:** https://github.com/zfsn114514/ZFSN  
-**Target:** https://github.com/zfsn114514/ZF-voice  
-**Status:** Checklist created; source-by-source audit not yet completed.
-
-This document tracks legacy behavior that must be inspected and preserved. A feature is not marked complete based only on a README, an old deployment guide, or the presence of a UI element.
+# ZFVoice 旧版迁移审计记录
 
-## Status legend
+**源项目：** https://github.com/zfsn114514/ZFSN  
+**目标项目：** https://github.com/zfsn114514/ZF-voice  
+**状态：** 已完成多轮源代码审计；迁移实现和功能一致性测试仍未完成。
 
-- [ ] Not inspected.
-- [x] Inspected and documented.
-- **Parity pending** means the target implementation still needs tests.
-
-## 1. Authentication and identity
-
-- [ ] Registration and login flows.
-- [ ] Password hashing and password-change behavior.
-- [ ] Cookie/session/token lifecycle.
-- [ ] Verification and invitation flows.
-- [ ] Guest identity and guest permissions.
-- [ ] Google OAuth.
-- [ ] GitHub OAuth.
-- [ ] Steam sign-in and identity mapping.
-- [ ] Avatar, nickname, and profile update behavior.
-- [ ] Existing account migration and duplicate-identity handling.
-
-## 2. Voice and audio
-
-- [x] Room signaling and participant lifecycle — inspected in `src/voice-room.js`; see Section 16.
-- [ ] Microphone and output-device selection.
-- [ ] Noise suppression.
-- [ ] Echo cancellation.
-- [ ] Automatic gain control.
-- [ ] Push-to-talk.
-- [ ] Per-user volume and mute.
-- [ ] Voice activity detection and speaking indicators.
-- [ ] Reconnection and device-loss behavior.
-
-## 3. Chat and attachments
+本文记录必须从旧版检查并在新项目中保留或重新实现的行为。不能仅凭 README、旧部署说明或界面上存在某个按钮，就认定功能已经审计完成或迁移成功。
 
-- [x] Message schema and delivery behavior — transient room messages and broadcast flow inspected; see Sections 14 and 16.
-- [x] Message retention and persistence — transient 100-message in-memory buffer verified; see Section 14.
-- [x] Attachment upload/download paths — Worker and local service routes inspected; see Sections 12 and 19.
-- [x] Supported file MIME types and extensions — legacy allowlist and frontend picker inspected; see Sections 12 and 18.
-- [x] File size limits — legacy 8 MiB cap and new 5 GB target recorded; see Sections 12 and 18.
-- [x] Magic-byte/content validation — legacy server-side signature checks inspected; see Section 12.
-- [x] Channel visibility and role authorization — legacy visibility/role checks and gaps documented; see Section 16.
-- [x] Storage backend and retention/deletion semantics — legacy KV/local storage behavior and missing cleanup lifecycle documented; see Sections 12 and 19.
+## 状态说明
 
-## 4. Channels and moderation
+- [ ] 尚未检查，或仍需实现/验证。
+- [x] 已检查并记录源代码行为。
+- **功能一致性待验证**：新项目仍需实现并通过测试。
 
-- [x] Create/edit/delete channel — legacy owner/admin routes inspected; see Section 16.
-- [x] Public/private channel behavior — legacy visibility and allowlist checks inspected; see Sections 16 and 17.
-- [x] Password behavior and default state — optional channel password and join verification inspected; see Section 16.
-- [x] Member allowlist behavior — legacy JSON allowlist checks inspected; see Section 16.
-- [x] Owner/admin/member role model — legacy global-role implementation inspected; server-scoped migration required.
-- [x] Kick, ban, and mute authorization — legacy global-role checks and mute-enforcement gap documented in Section 16.
-- [x] Existing global-admin assumptions that must become server-scoped — see Section 16.
-- [x] Audit log and moderation history — legacy audit endpoint inspected; persistent moderation state is absent; see Sections 16 and 20.
+## 1. 账户认证与身份
 
-## 5. Screen sharing and live streaming
+- [ ] 注册和登录流程的端到端测试。
+- [x] 密码哈希、密码修改和会话实现已进行源码审计，详见第 10、20 节。
+- [x] Cookie、Session 和 Token 生命周期已进行源码审计，详见第 10 节。
+- [ ] 验证码、邀请注册和账户恢复流程的完整迁移测试。
+- [ ] 访客身份及访客权限的端到端测试。
+- [x] Google OAuth、GitHub OAuth、Steam 登录方式已检查，详见第 10 节。
+- [ ] 头像、昵称和个人资料更新的跨端兼容测试。
+- [ ] 旧账户迁移、重复身份冲突、账户关联和恢复流程测试。
 
-- [x] Screen/window capture — legacy getDisplayMedia path inspected; see Section 18.
-- [x] Resolution, frame rate, and bitrate controls — UI and transport clamping inspected; see Section 18.
-- [x] System audio capture — optional display audio path inspected; see Section 18.
-- [x] Viewer windows and independent playback — one detachable popup and per-member volume inspected; multi-stream limitation documented in Section 18.
-- [ ] Live stream creation and lifecycle.
-- [ ] Live-stream metadata and viewer count.
-- [ ] Cross-server live directory requirements.
-- [ ] Multi-stream layout, independent volume, full-screen, and picture-in-picture.
+## 2. 语音与音频
 
-## 6. Admin and operations
+- [x] 房间信令和成员生命周期已检查，见第 16 节。
+- [x] 麦克风/输出设备选择、降噪、回声消除、自动增益、PTT、独立音量和 VAD 的 Web 实现已检查，见第 18 节。
+- [ ] Windows 和 Android 原生设备选择及音频处理的功能一致性测试。
+- [ ] 重连、设备丢失、蓝牙切换、权限撤销和应用后台行为测试。
 
-- [x] Existing admin pages and controls — `assets/js/admin-voice.js` and its API bindings inspected; see Section 21.
-- [x] User and invitation management — legacy admin API routes inspected; see Section 20.
-- [x] Server/channel settings — legacy Worker admin routes inspected; server-scoped redesign still required.
-- [x] Audit events — legacy audit writer and read endpoint inspected; see Section 20.
-- [x] File service deployment and authentication — Worker secret and Tunnel route inspected; see Section 19.
-- [x] Existing LiveKit scripts and configuration — launcher, YAML, Windows firewall, tunnel and process lifecycle inspected; see Section 22.
-- [x] Existing Worker/D1/KV bindings and core voice schema inspected; remaining deployment binding/script review is pending.
-- [x] Existing deployment documentation versus actual deployed behavior — legacy guide and launcher reviewed; they describe an optional Cloudflare Tunnel + LiveKit mode, not the new target; see Section 22.
+## 3. 聊天与附件
 
-## 7. Required audit outputs
+- [x] 消息格式和广播行为已检查，见第 14、16 节。
+- [x] 旧版只保留最近 100 条内存消息，并非永久聊天历史，见第 14 节。
+- [x] Worker 和本地文件服务的上传/下载路由已检查，见第 12、19 节。
+- [x] MIME 类型、扩展名白名单和前端文件选择器已检查，见第 12、18 节。
+- [x] 旧版 8 MiB 限制及新项目 5 GB 目标已记录。
+- [x] 旧版二进制文件签名校验已检查。
+- [x] 频道可见性、角色校验和相关缺口已检查。
+- [x] KV/本地存储行为以及缺失的清理生命周期已检查。
+- [ ] 新版聊天历史、保留、导出和删除规则待确定。
+- [ ] 新版 5 GB 分块上传、断点续传和下载功能待实现。
 
-For every inspected feature, record source files and functions, current user-visible behavior, data/API dependencies, permission checks, storage and retention behavior, target implementation mapping, compatibility/migration risks, and test cases with parity results.
+## 4. 频道与管理
 
-## 8. Known caution areas
+- [x] 旧版频道创建、编辑和删除路由已检查。
+- [x] 公开/私密频道、白名单和密码加入逻辑已检查。
+- [x] 旧版全局角色模型已检查；新项目必须改为服务器级角色。
+- [x] 踢出、封禁、禁言授权及禁言执行缺口已记录。
+- [x] 审计日志接口已检查；旧版缺少持久化的完整处罚状态。
+- [ ] 新版服务器级所有权、管理员、成员权限和服务端强制校验待实现。
 
-- Historical deployment documentation may describe Cloudflare Realtime or TURN paths that are not part of the intended target.
-- The target media architecture is LiveKit across web, Windows, and Android.
-- TURN is excluded from the current target.
-- Existing role checks may rely on a global administrator role; the new model must enforce server-scoped ownership.
-- Existing message buffers must not be described as permanent chat history without verifying persistence.
-- Existing file limits and formats must be confirmed from source code before they are carried forward or changed.
+## 5. 屏幕共享与直播
 
-## 9. Completion gate
+- [x] 旧版屏幕/窗口捕获路径已检查。
+- [x] 分辨率、帧率、码率和系统音频选项已检查。
+- [x] 旧版仅有单个独立弹出观看窗口及成员音量控制，不等于多路直播能力。
+- [x] 旧版没有跨服务器直播广场，见第 23 节。
+- [ ] 跨服务器直播目录、开播申请、服主审批、直播生命周期和观看人数待实现。
+- [ ] 两路或更多直播同时观看、独立音量、窗口和 PiP 待实现。
 
-Do not declare migration complete until every applicable checklist item has a source reference, target mapping, and passing acceptance test or a clearly documented platform limitation approved by the project owner.
+## 6. 管理与运维
 
+- [x] 旧版管理员界面和 API 已检查，见第 20、21 节。
+- [x] 用户、邀请、频道、服务器管理接口已检查。
+- [x] 审计事件写入和读取接口已检查。
+- [x] 文件服务部署与认证方式已检查。
+- [x] LiveKit 启动脚本、配置、防火墙和进程生命周期已检查，见第 22 节。
+- [x] 旧版 D1/KV/Worker 绑定和核心数据库结构已检查；部署脚本仍需逐项复核。
+- [x] 旧部署文档与实际目标架构的差异已确认。
+- [ ] 新版 Windows 服务、主机管理面板、指标、配额和恢复机制待实现。
 
-## 10. First-pass source findings (verified)
+## 7. 每项审计必须记录的内容
 
-The following findings were checked directly against the current source files. They are documented as migration facts, not as completed target implementation.
+每项功能都应记录：源文件和函数、当前用户可见行为、数据/API 依赖、权限校验、存储与保留行为、新项目实现映射、兼容/迁移风险，以及功能一致性测试结果。
 
-### Authentication and identity — partial source audit
+## 8. 已知风险与注意事项
 
-Sources: `src/voice-auth.js`, `src/voice-core.js`, `src/voice-social.js`.
+- 旧部署文档可能描述 Cloudflare Realtime 或 TURN 路径；这些都不是新项目目标架构。
+- 新项目 Web、Windows、Android 统一使用 LiveKit。
+- 当前版本明确不使用 TURN。
+- 旧版权限可能依赖全局管理员角色；新项目必须执行服务器级权限校验。
+- 旧版内存消息缓冲区不能被描述为永久聊天记录。
+- 旧版文件大小和格式必须以源代码为准，不能凭旧文档推断。
+- 旧版 UI 中出现某个控件，不代表它已经在 Windows/Android 原生端实现。
 
-- [x] Session identity is stored in a D1-backed `voice_sessions` table; the database stores a SHA-256 hash of the session token rather than the raw token.
-- [x] The primary session cookie is HttpOnly. Cookie configuration uses SameSite=Lax and HTTPS-aware Secure behavior.
-- [x] Remembered sessions are configured for 30 days; short sessions use a browser-session cookie with a 12-hour server-side expiry. The core module also defines legacy 7-day session handling and a 90-day absolute sliding-renewal ceiling.
-- [x] Password records use PBKDF2-SHA512 through the shared library implementation. The source comments identify a 100,000-iteration Workers WebCrypto constraint; this must be re-evaluated for the new authentication service rather than blindly copied.
-- [x] Google, GitHub, and Steam providers exist. Google uses OIDC authorization code + PKCE; GitHub uses OAuth App authorization code; Steam uses OpenID 2.0 `check_authentication` and does not require a Steam Web API key for sign-in.
-- [x] First-time social sign-in can create a ZFVoice account and link the provider identity. Identity records use provider + provider subject as a composite key.
-- [ ] Full account-linking, collision, recovery, and production migration paths still require end-to-end review and tests.
+## 9. 迁移完成门槛
 
-### Chat attachments — partial source audit
+只有当每个适用项目都有源代码依据、新项目实现映射，以及通过的验收测试或经项目负责人认可的平台限制说明时，才能宣布迁移完成。
 
-Source: `src/voice-auth.js`; room message handling in `src/voice-room.js`.
+## 10. 首轮源代码审计结果
 
-- [x] The upload size limit is 8 MiB.
-- [x] The declared MIME allowlist includes JPEG, PNG, WebP, GIF, PDF, plain text, ZIP, legacy Word/Excel/PowerPoint, DOCX/XLSX/PPTX, MP3, and MP4.
-- [x] The upload path performs server-side content-signature checks for the listed binary formats; plain text is accepted by MIME path.
-- [x] The default storage path uses the existing Worker MEDIA KV binding. An optional local file service can be used when `VOICE_FILE_BASE` and `VOICE_FILE_SECRET` are configured.
-- [x] Downloads are routed through Worker session and channel visibility checks; the source describes channelId-based isolation.
-- [ ] The full file-service implementation, object key lifecycle, cleanup/retention, and maximum KV object/chunk behavior still need inspection.
-- [ ] The client-side upload UX, progress, retry, preview, and download behavior still need a separate UI audit.
+以下内容均直接检查了旧项目源文件。它们是旧版行为记录，不代表新项目已经实现。
 
-### Room signaling and message retention — partial source audit
+### 10.1 认证与身份
 
-Source: `src/voice-room.js`.
+**来源：** `src/voice-auth.js`、`src/voice-core.js`、`src/voice-social.js`。
 
-- [x] The legacy room runtime is a Cloudflare Durable Object using WebSocket Hibernation and serialized WebSocket attachments for member state.
-- [x] The join response returns the latest 50 in-memory chat messages.
-- [x] The room class initializes `chatMessages` as an in-memory array. This alone does not establish durable message history; persistence and eviction behavior require further inspection.
-- [x] The legacy room signaling path includes a `signal` message for relaying peer SDP/ICE data, so the old mesh path must be removed from the new production media architecture.
-- [ ] Complete message event handling, moderation broadcasts, member cleanup, and DO persistence behavior still need review.
+- [x] Session 身份保存在 D1 的 `voice_sessions` 表中；数据库保存 Session Token 的 SHA-256 哈希，不保存原始 Token。
+- [x] 主要 Session Cookie 使用 HttpOnly；SameSite 为 Lax，并根据 HTTPS 状态设置 Secure。
+- [x] 记住登录配置约 30 天；短会话使用浏览器会话 Cookie，服务端有效期为 12 小时。核心模块还存在旧版 7 天会话逻辑，以及 90 天绝对滑动续期上限。
+- [x] 密码使用共享库中的 PBKDF2-SHA512。源码注释指出 Workers WebCrypto 的 100,000 次迭代约束；新认证服务必须重新评估，不应机械照搬。
+- [x] 支持 Google、GitHub 和 Steam。Google 使用 OIDC authorization code + PKCE；GitHub 使用 OAuth App authorization code；Steam 使用 OpenID 2.0 `check_authentication`，登录不要求 Steam Web API key。
+- [x] 首次第三方登录可以创建 ZFVoice 账户并关联身份。身份组合键为 provider + provider subject。
+- [ ] 账户关联、身份冲突、恢复和生产迁移路径仍需端到端审查和测试。
 
-### Legacy deployment documentation — verified architecture mismatch
+### 10.2 聊天附件
 
-Source: `docs/voice-deploy.md`.
+**来源：** `src/voice-auth.js`；房间消息处理见 `src/voice-room.js`。
 
-- [x] The legacy deployment guide describes Cloudflare Worker + Durable Object + D1 + KV + Cloudflare Realtime SFU as the default production architecture.
-- [x] It describes Cloudflare TURN as an optional media connectivity service.
-- [x] It describes self-hosted LiveKit as an optional advanced mode, not the default.
-- [x] This legacy deployment guide is not an authoritative deployment plan for the new project. The new project requirements supersede it: LiveKit is the unified media layer, each owner's Windows host runs its own LiveKit SFU, and TURN is excluded from the current version.
-- [ ] Existing deployment scripts and configuration files still need a file-by-file review before deciding what can be reused.
+- [x] 旧版聊天附件上限为 8 MiB。
+- [x] MIME 白名单包括 JPEG、PNG、WebP、GIF、PDF、纯文本、ZIP、旧版 Word/Excel/PowerPoint、DOCX/XLSX/PPTX、MP3 和 MP4。
+- [x] 对列出的二进制格式执行服务端文件签名校验；纯文本主要通过 MIME 路径接受。
+- [x] 默认使用 Worker 的 MEDIA KV；配置 `VOICE_FILE_BASE` 和 `VOICE_FILE_SECRET` 后可使用可选本地文件服务。
+- [x] 下载经过 Worker Session 和频道可见性校验，并按 channelId 隔离。
+- [x] Worker 上传调用 `file.arrayBuffer()`，会在存储前把整个附件读入 Worker 内存。
+- [ ] 完整文件服务、对象键生命周期、清理/保留策略和 KV 对象限制已在后续章节补充检查，见第 12、19 节。
 
-### Security observations to preserve or improve
+### 10.3 房间信令与消息保留
 
-- [x] The source uses parameterized D1 queries in the inspected authentication paths.
-- [x] The source comments specify Origin checks on write operations.
-- [x] Room tickets are HMAC-signed, expire after five minutes, and are bound to a channel identifier in `voice-core.js`.
-- [ ] The new design must replace global-admin assumptions with explicit server-scoped ownership and role checks. Every mutation endpoint must be audited for authorization at the service boundary.
+**来源：** `src/voice-room.js`。
 
-## 11. Next audit targets
+- [x] 旧房间运行于 Cloudflare Durable Object，使用 WebSocket Hibernation 和序列化 WebSocket attachments 保存成员状态。
+- [x] 加入房间时返回最近 50 条内存消息。
+- [x] `chatMessages` 是内存数组；仅凭这一点不能认定存在持久化历史。
+- [x] 旧信令包含转发 SDP/ICE 的 `signal` 消息，旧 Mesh 媒体路径必须从新项目生产架构中移除。
+- [x] 消息数组最多保留 100 条，超出后删除最早消息；详见第 14 节。
 
-1. [x] Inspect the complete `voice-realtime.js` route handlers for channel ownership, global-admin checks, and LiveKit token issuance — see Section 16.
-2. [x] Inspect `voice-room.js` in full for chat persistence, kick/mute enforcement, and legacy mesh signaling — see Sections 14 and 16.
-3. Inspect frontend modules under `voice/` for the complete user-facing feature inventory and current UI/interaction behavior.
-4. Inspect schema migrations and file-service scripts for data ownership, indexes, storage semantics, and cleanup behavior.
-5. Convert each verified behavior into migration tests before replacing the legacy endpoint or media path.
+### 10.4 旧部署文档与新架构的差异
 
+**来源：** `docs/voice-deploy.md`。
 
-## 12. Attachment audit — additional verified findings
+- [x] 旧部署指南将 Cloudflare Worker + Durable Object + D1 + KV + Cloudflare Realtime SFU 描述为默认生产架构。
+- [x] 旧指南将 Cloudflare TURN 描述为可选媒体连接服务。
+- [x] 旧指南将自托管 LiveKit 描述为可选高级模式，而不是默认架构。
+- [x] 这些旧部署说明不能作为新项目部署依据。新项目要求以 LiveKit 为统一媒体层，每位服主的 Windows 主机运行自己的 LiveKit SFU，当前版本不使用 TURN。
+- [x] 旧启动脚本和配置已进一步检查，见第 22 节。
 
-Sources: `src/voice-auth.js`, `src/media.js`, `tools/voice-files/server.mjs`, and `wrangler.toml`.
+### 10.5 安全观察
 
-- [x] The legacy chat upload route currently rejects files larger than 8 MiB and calls `file.arrayBuffer()`, loading the complete attachment into Worker memory before storage.
-- [x] The optional local Node file service also has an 8 MiB cap and accumulates the complete request in an in-memory chunk array before writing it to disk.
-- [x] The legacy local file service supports HTTP Range downloads, but its upload path is not resumable and is not designed for multi-gigabyte streams.
-- [x] The legacy Worker MEDIA KV path uses 8 MiB object chunks for its generic media subsystem; this does not make KV an appropriate store for 5 GB chat attachments.
-- [x] The generic media subsystem declares a 2 GiB object-size ceiling, separate from the chat route's 8 MiB limit. Its KV-backed chunking model and free-tier storage/write quotas are not a viable 5 GB chat attachment architecture.
-- [x] The legacy local file service is reached through a Cloudflare Tunnel route. The new large-file design must not send multi-gigabyte request bodies through that path.
-- [ ] Inspect the complete frontend attachment flow: accepted extensions, upload progress, retry behavior, preview, and download UX.
-- [ ] Inspect all file-service routes and metadata lifecycle, including deletion, orphan cleanup, quotas, and access revocation.
+- [x] 已检查的认证路径使用参数化 D1 查询。
+- [x] 源码注释要求写操作检查 Origin。
+- [x] 房间 Ticket 使用 HMAC 签名，有效期 5 分钟，并绑定频道标识符。
+- [ ] 新设计必须用明确的服务器级所有权和角色校验替换全局管理员假设。每个修改接口都必须在服务边界审查授权。
 
-### New-project decision: 5 GB attachments
+## 11. 后续审计目标
 
-- [x] Product requirement updated: maximum **5,000,000,000 bytes per attachment**.
-- [x] The legacy 8 MiB cap is historical only and must not be copied into the new client/server.
-- [ ] Implement direct HTTPS upload to the owning server with short-lived scoped upload authorization.
-- [ ] Implement resumable chunk sessions, bounded memory streaming, SHA-256 integrity verification, temporary-file cleanup, atomic finalization, and Range downloads.
-- [ ] Add per-server storage quotas and upload/download bandwidth enforcement.
-- [ ] Test large uploads with interruption/resume, disk-full conditions, corrupted chunks, expired tokens, permission changes, and unauthorized cross-channel access.
+1. [x] 完整检查 `voice-realtime.js` 路由中的频道所有权、全局管理员检查和 LiveKit Token 签发，见第 16 节。
+2. [x] 完整检查 `voice-room.js` 中的聊天持久化、踢出/禁言执行和旧 Mesh 信令，见第 14、16 节。
+3. [x] 检查 `voice/` 前端模块中的主要用户功能和交互行为，见第 13、18 节。
+4. [x] 检查数据库迁移和文件服务脚本，见第 17、19 节。
+5. [ ] 在替换旧接口或媒体链路之前，将所有已确认行为转化为迁移测试。
 
+## 12. 附件审计：补充确认结果
 
-## 13. First-pass web UI inventory (verified)
+**来源：** `src/voice-auth.js`、`src/media.js`、`tools/voice-files/server.mjs`、`wrangler.toml`。
+
+- [x] 旧聊天上传路由拒绝超过 8 MiB 的文件，并通过 `file.arrayBuffer()` 将整个附件加载到 Worker 内存。
+- [x] 可选本地 Node 文件服务同样限制 8 MiB，并将完整请求累积在内存分块数组中后再写入磁盘。
+- [x] 旧本地服务支持 HTTP Range 下载，但上传不可续传，也不是为数 GB 文件流设计的。
+- [x] Worker MEDIA KV 的通用媒体子系统使用 8 MiB 对象分块；这不代表 KV 适合存储 5 GB 聊天附件。
+- [x] 通用媒体子系统另有 2 GiB 对象大小上限，与聊天路由的 8 MiB 限制不同。其 KV 分块方式和免费额度的存储/写入配额不适合 5 GB 聊天附件。
+- [x] 旧本地文件服务通过 Cloudflare Tunnel 路由访问。新大文件方案不得经由该路径传输数 GB 请求正文。
 
-Sources: `voice/index.html` and `voice/voice.js`. This is a markup/code inventory; behavior-level parity testing is still pending.
+### 新项目决策：5 GB 附件
 
-- [x] The room UI contains channel navigation, member list, room status/quality, chat panel, unread indicators, and mobile chat controls.
-- [x] The chat attachment picker currently advertises images, PDF, plain text and common text extensions, ZIP, legacy and OOXML Office formats, MP3, and MP4.
-- [x] The share dialog exposes 480p through 4K resolution choices, frame-rate choices, bitrate, motion/detail content presets, and optional system/tab audio sharing. Effective values are capped by channel settings.
-- [x] The screen-share viewer has a main video stage, a separate volume control, quality/status display, full-screen control, and a Picture-in-Picture action where the browser supports it.
-- [x] Settings UI exposes input/output device selection, input volume, noise suppression, echo cancellation, automatic gain control, microphone activation threshold, voice-activation/PTT modes, configurable PTT shortcut, join/leave sounds, profile name/avatar, password change, and logout.
-- [x] Per-member volume supports 0–300%; moderation UI exposes mute and kick actions.
-- [x] The UI includes light/dark theme switching and a responsive mobile layout.
-- [ ] Trace each control through its complete event handler and transport implementation; markup alone does not prove functional support on Windows/Android.
-- [ ] Inventory all backend admin pages, server controls, live-stream lifecycle, and multi-window behavior. The current inspected page primarily exposes one screen-share stage and one Picture-in-Picture video element; this is not evidence of the requested multi-stream experience.
+- [x] 单个附件最大值确定为 **5,000,000,000 字节**（十进制 5 GB）。
+- [x] 旧版 8 MiB 限制仅作为历史记录，不得复制到新客户端或服务端。
+- [ ] 通过短期、限定范围的上传授权，直接 HTTPS 上传到所属服主服务器。
+- [ ] 实现可续传分块会话、有限内存流式写入、SHA-256 校验、临时文件清理、原子提交和 Range 下载。
+- [ ] 增加服务器存储配额及上传/下载带宽限制。
+- [ ] 测试上传中断续传、磁盘空间不足、分块损坏、Token 过期、权限变化和跨频道未授权访问。
+
+## 13. 旧版 Web 界面功能清单
+
+**来源：** `voice/index.html`、`voice/voice.js`。这是界面和代码清单，功能一致性测试仍待进行。
+
+- [x] 房间 UI 包含频道导航、成员列表、房间状态/质量、聊天面板、未读提示和移动端聊天控件。
+- [x] 附件选择器列出图片、PDF、纯文本及常见文本扩展名、ZIP、旧版与 OOXML Office 格式、MP3 和 MP4。
+- [x] 共享对话框提供 480p 至 4K 分辨率、帧率、码率、运动/细节内容预设，以及可选系统/标签页音频；实际值受频道设置限制。
+- [x] 屏幕共享查看器包含主视频区域、独立音量、质量/状态、全屏和浏览器支持时的 PiP。
+- [x] 设置界面包含输入/输出设备、输入音量、降噪、回声消除、自动增益、麦克风激活阈值、语音激活/PTT 模式、PTT 快捷键、加入/离开提示音、昵称/头像、密码修改和退出登录。
+- [x] 单个成员音量范围为 0–300%；管理 UI 提供禁言和踢出操作。
+- [x] 界面支持明暗主题和响应式移动布局。
+- [ ] 仍需追踪每个控件的完整事件处理和传输实现；仅有 HTML 标记不能证明 Windows/Android 原生端具备相同功能。
+- [x] 已检查旧页面的观看结构：主要只有一个屏幕共享舞台和一个 PiP 视频元素，不能据此认定支持多路独立直播。
+- [ ] 后台管理页面、服务器控制、直播生命周期和多窗口行为仍需继续核对。
 
-## 14. Message persistence — verified
+## 14. 消息持久化：已确认
 
-Source: `src/voice-room.js`.
+**来源：** `src/voice-room.js`。
 
-- [x] Chat messages are appended to the in-memory `chatMessages` array in the Durable Object instance.
-- [x] The array is capped at 100 messages by removing the oldest item.
-- [x] The inspected chat handler broadcasts new messages to currently connected room members; no durable chat-message table/write is present in that handler.
-- [x] Therefore the legacy behavior must be treated as a transient recent-message buffer, not permanent chat history. The new project must explicitly define durable history, retention, export, and deletion behavior rather than silently claiming history compatibility.
+- [x] 聊天消息追加到 Durable Object 实例内存中的 `chatMessages` 数组。
+- [x] 数组最多保留 100 条，超出后删除最早消息。
+- [x] 已检查的聊天处理器会向当前连接的房间成员广播消息，没有发现对应的持久化聊天消息表写入。
+- [x] 因此旧版行为应被描述为“临时的最近消息缓冲区”，不是永久聊天历史。新项目必须明确历史记录、保留、导出和删除规则，不能静默声称与旧版历史兼容。
 
-## 15. Permission model — verified risk
+## 15. 权限模型：已确认风险
 
-Sources: `src/voice-room.js`, `src/voice-realtime.js`, and `schema/0003_voice.sql`.
+**来源：** `src/voice-room.js`、`src/voice-realtime.js`、`schema/0003_voice.sql`。
 
-- [x] The legacy room's WebSocket `kick` and `mute` message handlers authorize based on the global `me.role === "admin"` check.
-- [x] The legacy schema has a global `voice_users.role` and channel-level `owner_id`; the inspected schema does not define the new server-scoped role model.
-- [x] The legacy schema comments and fields describe Cloudflare-hosted channels as the default and LiveKit as optional self-hosted SFU configuration.
-- [ ] Audit every HTTP route and Durable Object internal route for authorization before mapping it to the new server-owner/admin/member hierarchy.
-- [ ] Replace global-role authorization with server- and channel-scoped policy checks in the new service. Never rely on hidden UI controls as authorization.
+- [x] 旧房间 WebSocket 的 `kick` 和 `mute` 消息处理器依据全局 `me.role === "admin"` 判断权限。
+- [x] 旧数据库只有全局 `voice_users.role` 和频道级 `owner_id`，没有新项目所需的服务器级角色模型。
+- [x] 旧 Schema 的注释和字段以 Cloudflare 托管频道为默认，并将 LiveKit 描述为可选自托管 SFU。
+- [x] 必须以服务器和频道为范围重新实现权限，不能依赖前端隐藏按钮来控制授权。
 
+## 16. 实时 API 与房间运行机制：深入审计
+
+**来源：** `src/voice-realtime.js`、`src/voice-room.js`、`src/voice-core.js`。
 
-## 16. Realtime API and room runtime — deeper audit
+### 16.1 实时 API 路由与授权
 
-Sources: `src/voice-realtime.js`, `src/voice-room.js`, and `src/voice-core.js`.
+- [x] 实时模块负责初始化、频道列表/创建/编辑/删除、成员快照、频道加入、ICE 配置、SFU Session/Track 操作、LiveKit Token 签发、服务器连通性测试，以及全局管理员频道/服务器/踢出/禁言路由。
+- [x] 旧版 `requireAdmin` 调用 `adminContext`，检查的是全局管理员身份，不是服务器服主或服务器级管理员。
+- [x] 普通频道编辑/删除路由检查频道所有权或全局管理员权限。房间仍有在线成员时拒绝删除；随后清理频道设置和 SFU Session 记录并关闭房间。
+- [x] 频道加入路由检查登录状态、Origin、速率限制、频道可见性/角色范围、可选频道密码和当前房间容量，然后签发房间 Ticket；自托管频道还会签发短期 LiveKit Token。
+- [x] 旧加入路由在并行处理前后重复调用同一用户速率限制器，导致一次加入尝试被重复计数；新实现必须修正。
+- [x] `/api/voice/rtc/session` 检查登录、Origin、速率限制、频道存在性和 `canJoin`，但没有执行普通加入路由中的频道密码与房间容量检查。新建 Session 必须复用统一授权路径。
+- [x] `/api/voice/rtc/livekit-token` 根据传入 server ID 查找服务器，并为传入 channel ID 签发 Token，但没有验证用户是否有权加入该频道，也没有验证频道是否属于该服务器。这是高优先级授权漏洞，新项目不得照搬。
+- [x] `/api/voice/rtc/tracks` 验证 SFU Session 记录属于调用者，但转发 Track 操作前没有重新检查当前频道成员资格/权限，也没有确认频道仍然有效。新设计必须明确撤销和 Session 过期行为。
+- [x] 旧 LiveKit Token 有效期为一小时，授权包括加入房间、发布、订阅、数据发布和更新自己的元数据。新服务必须根据服务器/频道权限及发布者/订阅者身份签发范围更小、有效期更短的 Token。
+- [x] 旧 ICE helper 在配置时可以签发 Cloudflare TURN 凭证。这只是旧版行为；新项目当前不使用 TURN 的决策优先。
 
-### Realtime API routes and authorization
+### 16.2 服务器连通性测试与输入校验
 
-- [x] The realtime module owns bootstrap, channel list/create/edit/delete, member snapshot, channel join, ICE configuration, SFU session/track operations, LiveKit token issuance, server connectivity test, and global-admin channel/server/kick/mute routes.
-- [x] The legacy `requireAdmin` helper delegates to `adminContext`, which is a global administrator check. It is not a server-owner or server-scoped administrator policy.
-- [x] The ordinary channel edit/delete route checks channel ownership or global admin. Channel deletion refuses while the room reports online members, then removes channel settings and SFU session records and closes the room.
-- [x] The channel join route checks active login, Origin, rate limit, channel visibility/role scope, optional channel password, and current room capacity before returning a room ticket. It also creates a short-lived LiveKit token for self-hosted channels.
-- [x] The join route currently invokes the same per-user rate limiter once before its parallel work and again inside the parallel Promise set. This double-counts a single join attempt and must be corrected in the replacement.
-- [x] The `/api/voice/rtc/session` route checks login, Origin, rate limit, channel existence, and `canJoin`, but does not perform the channel-password check or the room-capacity check used by the regular join route. New session creation must use one shared authorization path.
-- [x] The `/api/voice/rtc/livekit-token` route looks up a server by the supplied server ID and signs a token for the supplied channel ID, but does not verify that the user may join that channel or that the channel belongs to that server. This is a high-priority authorization flaw; do not reproduce this endpoint as written.
-- [x] The `/api/voice/rtc/tracks` route verifies that the SFU session record belongs to the caller, but does not re-check current channel membership/permissions or whether the channel is still valid before forwarding track operations. The new design must define revocation and session expiry behavior.
-- [x] The legacy LiveKit token grants room join, publish, subscribe, data publishing, and own-metadata update for one hour. The new service must issue narrowly scoped, short-lived tokens based on server/channel permissions and the intended publisher/subscriber role.
-- [x] The legacy ICE helper can issue Cloudflare TURN credentials when configured. This is legacy behavior only; the new project's current no-TURN decision supersedes it.
+- [x] 已认证的 `/api/voice/servers/test` 会根据用户提供的主机和端口在服务端发起 HTTP 请求。现有校验不足以防止 SSRF：没有严格的主机/IP 白名单，也没有在 DNS 解析后阻止私有、回环、链路本地等禁止目标地址。
+- [ ] 新服务器连通性测试不得允许任意服务端 URL 请求。必须规范化主机/端口输入、拒绝禁止地址段、防御 DNS Rebinding，并使用有上限的超时。可行时优先使用客户端到服务器的挑战/健康检查协议。
 
-### Server connectivity test and input validation
+### 16.3 管理与审核 API
 
-- [x] The authenticated `/api/voice/servers/test` endpoint performs a server-side HTTP fetch to a user-supplied host and port. The current host validation is not a sufficient SSRF defense: it does not establish a strict hostname/IP allowlist or block private, loopback, link-local, and other prohibited destination ranges after DNS resolution.
-- [x] The new server connectivity test must avoid arbitrary server-side URL fetching, validate and normalize host/port input, reject prohibited address ranges, defend against DNS rebinding, and use bounded timeouts. Prefer a client-to-server challenge/health-check protocol where feasible.
+- [x] 旧管理员频道/服务器列表和修改路由要求全局管理员权限，不是服务器服主或服务器管理员范围内的权限。
+- [x] 旧踢出/禁言 HTTP 路由接收频道和目标用户 ID，通过全局管理员检查后向房间分发命令，没有独立验证服务器级审核权限。
+- [x] 旧管理员删除服务器时，会先把关联频道重新分配到 Cloudflare 后端，再删除服务器记录。新项目必须明确服务器删除、频道处置和数据保留确认流程。
+- [x] 旧频道更新路径接受较多字段并对部分值进行标准化；新实现必须统一字段校验、权限检查、审计日志和事务一致性。
 
-### Admin and moderation API
+### 16.4 Durable Object 房间行为
 
-- [x] The legacy admin channel/server listing and mutation routes are globally administrator-gated, not scoped to a server owner or server administrator.
-- [x] The legacy kick/mute HTTP routes accept channel and target user IDs and dispatch commands to the room after the global-admin check. They do not independently establish a server-scoped moderation permission.
-- [x] The legacy admin server deletion route reassigns associated channels to the Cloudflare backend before deleting the server record. The new project must instead define explicit server deletion, channel disposition, and data-retention confirmation behavior.
-- [x] The legacy admin channel update path accepts a broad set of fields and normalizes some values, but the replacement must centralize validation, permission checks, audit logging, and transactional consistency.
+- [x] 房间使用绑定频道的签名 Room Ticket 验证 WebSocket 连接，验证成功后才将连接登记为成员。
+- [x] 同一账户在同一房间建立新连接时，旧连接会被关闭。成员快照按用户 ID 去重，并忽略最后活动时间超过 3 分钟的连接。
+- [x] 房间处理成员状态、资料更新、发布元数据、旧 SDP/ICE 信令、聊天、ping/pong、踢出和禁言消息。
+- [x] 客户端状态更新可以设置成员的 `mic`、`deaf`、`speaking`、`sharing` 和 `ptt` 标志。这些只是客户端上报状态，不能当作服务端强制执行的权限。
+- [x] 禁言路径会把目标成员上报的 `mic` 状态设为 false 并发送 `forcedMute` 事件，但房间没有持久化服务端强制禁言限制；客户端之后仍可再次上报状态。新媒体服务必须在授权/发布层强制执行禁言，而不能只修改 UI 状态。
+- [x] 房间的 `pub` 事件接受客户端提供的 Session ID 和 Track 名称作为有限元数据。新服务必须确认发布元数据确实对应服务端授权的 Session 和参与者。
+- [x] 旧 `signal` 事件会把客户端信令数据转发给目标成员，属于旧 Mesh 架构，新 LiveKit-only 媒体链路不得保留。
+- [x] 聊天处理器限制文本长度为 500 字符，并实施连接级突发速率限制；附件元数据上限为 8 MiB。消息广播给当前房间成员，只保留在上述 100 条内存缓冲区中。
+- [x] 旧架构中的状态、频道更新、设置、踢出、禁言、通知和关闭等内部 HTTP Handler 通过 Worker Durable Object 绑定访问。新 Go 服务必须为等效内部控制操作设计经过认证的本地 IPC 或明确的服务间信任边界。
 
-### Durable Object room behavior
+### 16.5 从审计结果推导出的迁移要求
 
-- [x] The room authenticates WebSocket connections with a signed room ticket bound to the channel. The ticket is verified before the connection is attached as a member.
-- [x] A new connection for the same account closes an older connection in that room instance; member snapshots deduplicate by user ID and ignore connections whose last activity exceeds the three-minute timeout.
-- [x] The room handles member state, profile updates, publication metadata, legacy SDP/ICE signaling relay, chat, ping/pong, kick, and mute messages.
-- [x] Client-originated state updates can set the member's `mic`, `deaf`, `speaking`, `sharing`, and `ptt` flags. These are reported state, not trusted enforcement.
-- [x] The mute path sets the target member's reported `mic` state to false and sends a `forcedMute` event, but the room does not persist a server-enforced mute restriction. A client can subsequently send another state update. The new media service must enforce mute at the authorization/publication layer, not merely update UI state.
-- [x] The room's `pub` event accepts client-supplied session IDs and track names as bounded metadata. The new service must verify that publication metadata corresponds to a session and participant actually authorized by the server.
-- [x] The legacy `signal` event relays client-provided signaling data to a target member. This is part of the old mesh architecture and must not be carried into the new LiveKit-only media path.
-- [x] The chat handler limits text to 500 characters, applies a per-connection burst limit, and caps attachment metadata at 8 MiB. Messages are broadcast to connected room members and retained only in the in-memory 100-message buffer described above.
-- [x] The internal room HTTP handlers for state, channel update, settings, kick, mute, notice, and close are reached through the Worker Durable Object binding in the inspected architecture. In the new Go service, equivalent internal control operations need authenticated local IPC or another explicit service-to-service trust boundary.
+- [ ] 为加入房间、Token 签发、SFU Session 创建、发布/订阅和重连实现统一的频道授权服务。
+- [ ] 每个服务器和频道修改操作都必须执行服务器级服主/管理员/成员权限检查。
+- [ ] 实现持久化审核状态（包括适用的禁言/封禁），并在媒体授权路径强制执行。
+- [ ] 每个媒体 Token 和发布操作必须绑定已验证的服务器、频道、用户和能力集合；成员关系或权限变化后支持撤销。
+- [ ] 使用 LiveKit-only 媒体信令替换旧 Mesh 信令转发。
+- [ ] 使用可抵御 SSRF 的健康检查设计替换任意服务端主机探测。
+- [ ] 并发安全地执行房间容量限制，避免同时加入导致超过配置上限。
+- [ ] 测试 Token/频道不匹配、私密频道密码绕过、权限撤销、伪造发布元数据、禁言绕过和服务器级审核。
 
-### Migration requirements derived from this audit
+## 17. 旧版数据库结构：已确认
 
-- [ ] Implement one shared channel authorization service for join, token issuance, SFU session creation, publication/subscription, and reconnect.
-- [ ] Enforce server-scoped owner/admin/member permissions on every server and channel mutation.
-- [ ] Implement persistent moderation state (including mute/ban where supported) and enforce it in the media authorization path.
-- [ ] Bind every media token and publication to a validated server, channel, user, and capability set; support revocation when membership or permissions change.
-- [ ] Replace the old mesh signaling relay with LiveKit-only media signaling.
-- [ ] Replace arbitrary server-side host probing with an SSRF-resistant health-check design.
-- [ ] Add concurrency-safe room capacity enforcement so simultaneous joins cannot exceed the configured maximum.
-- [ ] Add tests for token/channel mismatch, private-channel password bypass, revoked permissions, forged publication metadata, mute bypass, and server-scoped moderation.
+**来源：** `schema/0003_voice.sql`。
 
+- [x] `voice_users` 保存单一全局 `role`（`user` 或 `admin`）及全局账户状态；该迁移中没有服务器成员或服务器级角色表。
+- [x] `channels` 保存 `owner_id`、可见性、密码哈希、用户白名单 JSON、加入角色 JSON、后端类型、可选 `server_id` 和频道人数上限。这些字段不足以构成完整的服务器所有权/管理模型。
+- [x] `self_hosted_servers` 保存主机、端口、TLS 标志、屏幕主机、Worker Secret 名称引用、状态、创建者和创建时间；没有服务器级角色/成员策略、心跳历史、资源限制或足以支持新 Windows 主机管理器的完整生命周期状态。
+- [x] `voice_sfu_sessions` 记录 Session ID、用户 ID、频道 ID、类型和创建时间；该迁移没有明确的过期/撤销字段。
+- [x] 该迁移没有持久化聊天消息表，与旧房间仅保留临时内存消息的行为一致。
+- [x] 没有用于封禁、超时或强制禁言的专用持久化审核表。
+- [x] 没有直播发布/目录表，也没有多路观看 Session 表。
+- [x] 表之间的关系由应用层管理；迁移中没有声明外键约束或频道/服务器/Session 关系的级联清理。
+- [x] Schema 注释和默认值明确以 Cloudflare 为优先，并把自托管 LiveKit 作为可选项。它们描述的是旧部署，不能复制为新架构。
+- [ ] 设计新迁移：服务器注册/所有权、服务器成员与角色、频道成员策略、持久聊天历史及保留策略、审核状态、直播元数据/生命周期、上传 Session 和文件元数据、主机心跳/健康、配额和审计事件。
+- [ ] 为每种新关系确定并测试外键/级联策略、索引、事务边界、数据迁移和删除语义。
 
-## 17. Legacy database schema — verified
+### 17.1 Schema 迁移影响
 
-Source: `schema/0003_voice.sql`.
+不能把旧版 `voice_users.role` 当作充分授权依据。同一用户可能拥有一个服务器、管理另一个服务器，同时只是第三个服务器的普通成员。服务器和频道权限必须明确建模，并由 Go 服务和控制平面执行。旧全局管理员身份可以映射为定义严格的平台运维权限，但不能自动赋予其所有社区服务器的所有权。
 
-- [x] `voice_users` stores a single global `role` (`user` or `admin`) and global account status. There is no server-membership or server-scoped role table in this migration.
-- [x] `channels` stores `owner_id`, visibility, password hash, allowed-user JSON, join-role JSON, backend, optional `server_id`, and a per-channel maximum-user value. These fields do not provide a complete server ownership/administration model.
-- [x] `self_hosted_servers` stores a host, port, TLS flag, screen host, a Worker secret-name reference, status, creator, and creation time. It does not store a server-scoped role/membership policy, server heartbeat history, resource limits, or server lifecycle state sufficient for the new Windows host manager.
-- [x] `voice_sfu_sessions` records session ID, user ID, channel ID, kind, and creation time. It has no explicit expiry/revocation field in this migration.
-- [x] There is no durable chat-message table in this migration, consistent with the transient room-buffer behavior found in `voice-room.js`.
-- [x] There are no dedicated persistent moderation tables for bans, timeouts, or enforced mutes in this migration.
-- [x] There are no live-stream publication/directory tables or multi-view session tables in this migration.
-- [x] The inspected tables use application-managed relationships; the migration does not declare foreign-key constraints or cascading cleanup for the channel/server/session relationships.
-- [x] The schema comments and defaults are explicitly Cloudflare-first, with self-hosted LiveKit described as optional. These comments describe the legacy deployment and must not be copied as the new product architecture.
-- [ ] Design new migrations for server registry/ownership, server memberships and roles, channel membership policy, durable chat history and retention, moderation state, stream metadata/lifecycle, upload sessions and file metadata, host heartbeat/health, quotas, and audit events.
-- [ ] Decide and test foreign-key/cascade strategy, indexes, transaction boundaries, data migration, and deletion semantics for every new relationship.
+## 18. 前端交互与媒体传输：深入审计
 
-### Schema migration implications
+**来源：** `voice/index.html`、`voice/voice.js`、`voice/transport.js`。
 
-The new project must not treat the legacy `voice_users.role` as sufficient authorization. A user may own one server, administer another, and be an ordinary member elsewhere. Server and channel permissions must be represented explicitly and enforced by the Go service and control plane. Existing global-admin status may be mapped to a carefully defined platform-operator capability, but must not silently grant ownership of every community server.
+### 18.1 客户端结构与房间生命周期
 
+- [x] Web 客户端分别加载认证、传输和房间 UI 模块：`voice/auth.js`、`voice/transport.js`、`voice/voice.js`。
+- [x] UI 使用传输抽象，旧版有三种实现：Cloudflare Realtime SFU、点对点 Mesh 回退、可选自托管 LiveKit。旧生产默认架构不是新项目架构。新应用必须统一使用 LiveKit，并移除 Mesh/Cloudflare 媒体回退。
+- [x] 加入流程会请求频道 Ticket、建立房间 WebSocket、创建选定媒体传输、发布音频，并注册重连、成员、聊天、设置、审核和媒体状态处理器。
+- [x] 房间 WebSocket 客户端包含 ping/pong 健康检查、Ticket 过期刷新、唤醒/焦点/网络恢复和重试退避逻辑。这些可靠性行为应保留并测试。
+- [x] UI 对快速切换频道设置了竞态保护，会取消过期加入流程、在媒体清理前关闭旧 Socket，并使进行中的统计回调失效。
+- [ ] 在 Windows 和 Android 移植并测试重连状态机，包括应用挂起、网络变化、Token 过期和快速连续切换频道。
 
-## 18. Frontend interaction and media transport — deeper audit
+### 18.2 音频处理与设备控制
 
-Sources: `voice/index.html`, `voice/voice.js`, and `voice/transport.js`.
+- [x] 客户端通过浏览器媒体 API 枚举输入/输出设备，并在采集麦克风时请求回声消除、降噪、自动增益及声道数/采样率约束。
+- [x] Web Audio 处理图提供 90 Hz 高通滤波、输入增益、可配置 RMS 语音门限和音量表。VAD 更新发言状态，并提供无输入提示。
+- [x] PTT 模式在本地保存快捷键代码，并在 keydown/keyup 时切换麦克风传输。模式、阈值、快捷键、输入/输出设备 ID、输入音量、降噪/回声/AGC 设置和加入/离开提示音保存在浏览器本地存储。
+- [x] 成员独立播放音量保存在客户端，并按成员 ID 持久化；在可用时使用 Web Audio Gain，支持 0–300%。
+- [x] 设备选择和音频处理依赖浏览器 API/约束，不代表 Windows/Android 原生端已经支持。Flutter 客户端需要原生设备枚举、路由、权限、音频焦点、蓝牙和生命周期处理。
+- [ ] 在 Windows 和 Android 验证音质与功能一致性，包括蓝牙耳机切换、设备拔除、权限撤销、音频焦点、后台运行和 PTT 失焦行为。
 
-### Client structure and room lifecycle
+### 18.3 屏幕共享与观看
 
-- [x] The web client loads separate authentication, transport, and room UI modules: `voice/auth.js`, `voice/transport.js`, and `voice/voice.js`.
-- [x] The UI uses a transport abstraction with three legacy implementations: Cloudflare Realtime SFU, peer-to-peer Mesh fallback, and optional self-hosted LiveKit. The old production default is not the new project's architecture. The new application must use LiveKit as the single media layer and remove the Mesh/Cloudflare media fallback.
-- [x] The join flow requests a channel ticket, opens a room WebSocket, creates the selected media transport, publishes audio, and registers reconnection, member, chat, settings, moderation, and media-state handlers.
-- [x] The room WebSocket client includes ping/pong health checks, ticket refresh after expiry, wake/focus/network recovery, and retry/backoff behavior. These are important user-visible reliability behaviors to preserve and test.
-- [x] The UI has race protection for rapid channel switching, cancels stale join sequences, closes old sockets before media cleanup, and invalidates in-flight statistics callbacks.
-- [ ] Port and test the reconnect state machine on Windows and Android, including app suspension, network changes, token expiry, and repeated rapid channel switching.
+- [x] 屏幕捕获使用 `getDisplayMedia`，支持选择分辨率、帧率、码率、内容提示（motion/detail）以及可选系统/标签页音频。客户端和传输层会根据频道限制调整请求值。
+- [x] 支持捕获轨道结束时停止共享、远端开启/关闭观看、观看端画质请求、成员独立屏幕音频/视频音量、全屏，以及浏览器支持时的 PiP。
+- [x] 旧 UI 为选定的远端共享者打开独立弹窗，但只保存一个 `screenWin` 和一个 `screenWinId`；打开另一位共享者的画面会替换现有窗口。这不等于同时打开两路或更多独立直播窗口。
+- [x] 当前 HTML 明确说明 iOS/iPadOS Safari 无法发起屏幕共享。新客户端必须如实呈现平台能力。
+- [ ] 实现并测试新多路观看器：至少同时两路、独立音量、Windows 可分离/调整大小的窗口、Android 应用内悬浮播放，以及系统支持时的原生 PiP。
+
+### 18.4 聊天与附件交互
 
-### Audio processing and device controls
-
-- [x] The client uses browser media APIs to enumerate input/output devices and request microphone capture with echo cancellation, noise suppression, automatic gain control, and channel-count/sample-rate constraints.
-- [x] A Web Audio processing graph provides a 90 Hz high-pass filter, input gain, a configurable RMS voice gate, and an audio-level meter. The VAD updates speaking state and provides a no-input indicator.
-- [x] Push-to-talk mode stores the configured keyboard code locally and toggles microphone transmission on keydown/keyup. The selected mode, threshold, shortcut, input/output device IDs, input volume, noise/echo/AGC settings, and join/leave sounds are stored in browser local storage.
-- [x] Per-member playback volume is local to the client, persists by member ID, and supports 0–300% using Web Audio gain where available.
-- [x] Device selection and processing are browser APIs/constraints, not proof of native Windows or Android device support. The Flutter clients need native device enumeration, routing, permissions, audio focus, Bluetooth, and lifecycle handling.
-- [ ] Validate audio quality and feature parity on Windows and Android, including Bluetooth headset transitions, device removal, permission revocation, audio focus, backgrounding, and PTT focus-loss behavior.
-
-### Screen sharing and viewing
-
-- [x] Screen capture uses `getDisplayMedia`, with selectable resolution, frame rate, bitrate, content hint (motion/detail), and optional captured system/tab audio. The client and transport clamp requested settings against channel limits.
-- [x] The client supports stopping a share when the capture track ends, remote screen-watch enable/disable, viewer quality requests, per-member screen audio/video volume, full-screen viewing, and browser Picture-in-Picture where supported.
-- [x] The legacy UI opens a separate popup window for a selected remote sharer. Its state stores only one `screenWin` and one `screenWinId`; opening another sharer's screen replaces the existing window. This is not the requested two-or-more simultaneous independent stream windows.
-- [x] The current HTML explicitly notes that iOS/iPadOS Safari cannot initiate screen sharing. Platform capability must be represented honestly in the new clients.
-- [ ] Implement and test the new multi-stream viewer: at least two simultaneous streams, independent audio controls, detachable/resizable Windows windows, Android in-app floating playback, and native PiP where supported.
-
-### Chat and attachment interaction
-
-- [x] The chat composer supports Enter-to-send, Shift+Enter for a newline, a 500-character message limit, unread counts, mobile chat controls, and scroll-to-new-message behavior.
-- [x] The attachment picker uploads one selected file at a time using a multipart POST to `/api/voice/files`. The client hard-codes the legacy 8 MiB maximum.
-- [x] The legacy upload uses ordinary `fetch` and does not expose upload progress, chunk retry, resumable upload, or client-side resume state.
-- [x] Images are displayed inline; other supported files are rendered as download links. The client does not implement a durable message-history browser or message search in the inspected room UI.
-- [ ] Replace the legacy uploader with the new 5,000,000,000-byte resumable transfer protocol and add progress, pause/resume, retry, integrity status, and clear failure states.
-- [ ] Decide whether the new chat composer supports multiple attachments per message; the legacy UI currently selects and sends one file at a time.
-
-### Appearance and responsive behavior
-
-- [x] The inspected legacy page provides light/dark theme switching, a responsive desktop/mobile layout, mobile channel/member drawers, a collapsible chat panel, and a browser theme-color update.
-- [x] The legacy theme control is a two-mode light/dark toggle. It does not implement the new project's planned theme library, custom backgrounds, GIF/video backgrounds, animation controls, or GPU settings.
-- [ ] Rebuild the theme system in the new application while preserving the old visual language and adding the explicitly requested customization capabilities.
-
-### Frontend parity decisions
-
-- [ ] Keep the web client interoperable with the same LiveKit server and token/permission model used by Windows and Android.
-- [ ] Keep feature availability capability-driven rather than assuming that browser-only APIs exist on every native platform.
-- [ ] Add acceptance tests for the legacy UI behaviors listed above and separate platform-specific tests for Flutter clients.
-
-
-## 19. Legacy local attachment service — complete route review
-
-Source: `tools/voice-files/server.mjs`.
-
-- [x] The service binds to `127.0.0.1` and defaults to port 8791. Its documented legacy deployment exposes `/voice-files/*` through Cloudflare Tunnel, with a shared secret header between Worker and local service.
-- [x] The `/health` route is handled before the shared-secret check and returns the local data directory and configured 8 MiB maximum. If the Tunnel route exposes this path, it discloses local filesystem path information without authentication; the new service health endpoint must expose only non-sensitive status and require an appropriate local/management trust boundary.
-- [x] The upload route accepts an ID in a restricted hexadecimal format and writes to `<id>.bin`. It buffers all request chunks in memory, concatenates them, writes a temporary file, and renames it into place.
-- [x] The service enforces an 8 MiB request cap but has no resumable/chunked upload protocol, per-server quota, bandwidth limit, or upload concurrency policy.
-- [x] Uploading an existing ID can replace the existing file; the legacy service has no explicit immutable-object/collision policy.
-- [x] The download route requires the shared secret, supports a single HTTP byte range, and streams the file from disk. It returns generic `application/octet-stream` content and does not provide a metadata-backed content disposition policy.
-- [x] The inspected service has no delete route, metadata database, retention policy, orphan cleanup, or storage accounting.
-- [ ] The new Go file service must implement authenticated metadata-backed upload sessions, collision-safe IDs, bounded streaming, resumable chunks, finalization/integrity checks, range downloads, deletion, expiry cleanup, quota accounting, and structured operational logs.
-
-
-## 20. Account lifecycle and legacy administration API — deeper audit
-
-Source: `src/voice-auth.js` (including `adminContext`, registration/login, profile/password, attachment routes, and `/api/voice/admin/*`).
-
-### Legacy admin surface
-
-- [x] The legacy admin API exposes global system settings, audit-log listing, invitation creation/list/use-history/deletion, user listing, user role/status/password changes, user deletion, channel/server management, and moderation actions across the voice modules.
-- [x] Admin access is granted either by the site's existing `X-Admin-Token` or by a ZFVoice account whose global role is `admin`. This is a platform-wide legacy model, not the new server-scoped ownership model.
-- [x] The audit endpoint returns the latest 100 events, and the audit writer records actor, action, target, JSON detail, timestamp, and client IP.
-- [x] The user update route can change global role/status or reset a password. Password reset and account disable/ban delete the user's active sessions.
-- [x] The legacy user deletion route removes sessions, invite-use records, and the user row. In the inspected handler it does not explicitly remove linked `voice_identities` or `voice_sfu_sessions` records; verify schema constraints and implement deliberate identity/session cleanup in the new account-deletion workflow.
-- [x] The legacy user deletion route attempts to delete only `voice/avatars/<user-id>.webp`, while avatar upload accepts and stores `.jpg`, `.png`, or `.webp`. This can leave JPG/PNG avatar objects orphaned. The new implementation should delete the exact stored object key from the user's metadata.
-- [x] The password-change route verifies the old password, validates and hashes the new password, preserves the current session, and deletes other sessions.
-- [x] The account registration path consumes invite codes atomically, but user creation, avatar storage, and invite-use recording are not wrapped in one database transaction. The new account-creation flow must define rollback/compensation behavior for partial failures.
-- [x] The ordinary attachment upload/download handlers check that a session exists and verify channel access. The legacy `currentUser` helper itself does not filter account status; route handlers must consistently require an active account. The new Go/control-plane middleware should centralize this check instead of relying on every handler to remember it.
-- [ ] Review the actual legacy admin HTML/JS screens and map every visible control to these endpoints; backend API inspection alone does not complete the admin UI inventory.
-
-### New-project account and operations requirements
-
-- [ ] Define platform-operator privileges separately from server owner/admin/member roles.
-- [ ] Define account deletion, provider-identity unlinking, avatar cleanup, session revocation, chat/file ownership handling, and audit retention.
-- [ ] Make account creation and identity linking transaction-safe or implement tested compensating actions.
-- [ ] Ensure disabled/banned accounts are rejected consistently by all API, WebSocket ticket, file, and media-token paths.
-- [ ] Add tests for role demotion, account disable/ban, deletion with each avatar format, linked-provider cleanup, orphaned SFU sessions, and partial registration failure.
-
-
-## 21. Legacy administrator UI — verified
-
-Source: `assets/js/admin-voice.js`.
-
-- [x] The legacy admin experience injects a dedicated “ZF语音” tab and management pane into the existing ZFSN admin interface; it is not a standalone server-owner console.
-- [x] The panel includes invite-code creation/listing/revocation, user search and role/status/password/delete actions, registration/captcha/guest/private-channel policy, recent audit events, channel creation/edit/delete/reordering, audio codec settings, screen-share limits, and optional self-hosted SFU configuration.
-- [x] The panel's request wrapper supports the site's global `X-Admin-Token` and same-origin voice-admin session path. The legacy interface is therefore coupled to the existing ZFSN admin shell and global-admin authentication.
-- [x] The displayed operational summary is based on loaded channel/user/invite/server records. It is not a live host dashboard with Windows process/service status, CPU, RAM, disk, bandwidth, per-user traffic, host heartbeat, or server recovery controls.
-- [x] The inspected panel has no cross-server live directory moderation, stream application approval queue, multi-stream viewer operations, or per-server role/member management.
-- [ ] Rebuild the new administration experience around the Windows host service and server-scoped permissions. Preserve the legacy management capabilities where applicable, but do not carry over the injected ZFSN admin-shell dependency.
-
-
-## 22. Legacy LiveKit host launcher and deployment configuration — verified
-
-Sources: `tools/livekit/voice-media-server.mjs`, `tools/livekit/livekit.example.yaml`, `tools/livekit/start.bat`, `tools/livekit/start.ps1`, and `tools/livekit/README.md`.
-
-### What the old launcher actually does
-
-- [x] The launcher downloads the latest Windows AMD64 LiveKit Server release and Cloudflare `cloudflared` executable on first setup, generates an API key/secret pair, writes `livekit.yaml`, and creates local state/secret files.
-- [x] The generated LiveKit configuration listens on port 7880, uses TCP 7881 as fallback, and defaults to a narrow UDP media range. The documented example's 50000–50001 range is an exclusive upper bound and therefore uses UDP 50000 only.
-- [x] The old launcher starts LiveKit and Cloudflare Tunnel as child processes in a foreground Node.js process. Closing the console or sending Ctrl+C stops both processes.
-- [x] The launcher uses a PID lock to avoid duplicate starts, polls the local HTTP endpoint for readiness, and has a manual `doctor` check. It does not install a Windows Service, configure automatic startup, supervise/restart crashed services, or provide a persistent management API.
-- [x] The old launcher can create a temporary or named Cloudflare Tunnel for the LiveKit signaling/WSS endpoint. The media path still depends on direct UDP/TCP reachability; the tunnel does not carry the UDP media path.
-- [x] Optional D1 synchronization writes the generated tunnel hostname back to the legacy `self_hosted_servers` record by invoking Wrangler from the old ZFSN project. This coupling must not exist in the new self-hosted server product.
-- [x] The launcher stores LiveKit API credentials in local plaintext files such as `server.json`, `livekit.yaml`, and `worker-secrets.txt` (these are gitignored). The new installer/service must use protected local secret storage and never expose secrets in logs or UI.
-- [x] The setup process selects the latest GitHub release and does not verify a pinned version, checksum, or publisher signature in the inspected code. The new installer needs a pinned/verified update and supply-chain policy.
-- [x] The firewall helper attempts to add inbound UDP and TCP rules for any profile. It is not a complete least-privilege firewall policy and does not provide a polished privilege-elevation or rollback workflow.
-- [x] The stop path kills the process listening on port 7880. This can terminate an unrelated process if the port is occupied; the new manager must stop only processes it owns and verify executable identity.
-- [x] The old configuration's `use_external_ip: true` and port forwarding guidance assume direct public reachability. CGNAT and strict NAT limitations remain real without TURN; the new product must communicate these limitations.
-
-### Reuse decision
-
-- [x] LiveKit itself remains the selected media server, but the legacy Node launcher is not suitable as the new Windows server manager.
-- [ ] Reimplement lifecycle management in Go: install/uninstall Windows Service, start/stop/restart, boot startup, health checks, crash recovery, controlled LiveKit child-process management, authenticated IPC, and clean upgrade/rollback.
-- [ ] Pin supported LiveKit versions and verify downloaded artifacts before installation; define update rollback and compatibility policy.
-- [ ] Replace Cloudflare Tunnel assumptions with the new direct-connect deployment contract. Do not route media through Cloudflare Workers or Tunnel. The current version still excludes TURN, so document direct-connect limitations.
-- [ ] Store API credentials using Windows-protected storage (for example DPAPI-backed service secrets), restrict file/registry ACLs, and redact sensitive values from diagnostics.
-- [ ] Design firewall rules narrowly for the selected LiveKit version and configured UDP/TCP ports; request elevation only when required and provide a clear rollback path.
-- [ ] Replace port-based process killing with service identity/PID ownership checks and graceful shutdown.
-- [ ] Build an owner-facing dashboard for service state, LiveKit health, online users, rooms, active streams, CPU, memory, disk, network throughput, and configured limits.
-
-
-## 23. Live broadcast directory — legacy absence confirmed
-
-Sources checked: `voice/index.html`, `voice/voice.js`, `voice/transport.js`, `src/voice-realtime.js`, `src/voice-room.js`, and `schema/0003_voice.sql`.
-
-- [x] The inspected legacy product provides in-channel screen sharing, but no separate public live-broadcast directory or cross-server live-stream discovery feature.
-- [x] The inspected legacy API and schema contain no stream application/approval workflow, persistent stream listing, cover/title metadata, stream viewer-count registry, or multi-stream viewing session model.
-- [x] Therefore the requested cross-server live plaza, host application and owner approval, stream title/cover, viewer count, and multi-stream playback are new product capabilities—not legacy features that can be migrated by copying existing code.
-- [ ] Design stream publication lifecycle and authorization: application, approval/rejection, go-live, heartbeat, offline detection, end, moderation, and retention.
-- [ ] Define server-scoped ownership and visibility for public directory entries, plus abuse/reporting and privacy controls.
-- [ ] Implement multi-stream subscriptions with independent audio gain and resource limits; test at least two simultaneous streams on Windows and Android.
+- [x] 聊天输入框支持 Enter 发送、Shift+Enter 换行、500 字符上限、未读数、移动端聊天控件和新消息滚动。
+- [x] 附件选择器每次选择一个文件，通过 multipart POST 上传到 `/api/voice/files`；客户端硬编码旧版 8 MiB 上限。
+- [x] 旧上传使用普通 `fetch`，没有上传进度、分块重试、断点续传或客户端续传状态。
+- [x] 图片以内嵌形式显示；其他支持的文件显示为下载链接。检查到的房间 UI 没有持久化历史浏览器或消息搜索。
+- [ ] 用新 5,000,000,000 字节断点续传协议替换旧上传器，并增加进度、暂停/恢复、重试、完整性状态和明确失败提示。
+- [ ] 决定新聊天输入框是否支持一条消息附带多个文件；旧版每次只选择并发送一个文件。
+
+### 18.5 外观与响应式行为
+
+- [x] 旧页面提供明暗主题切换、桌面/移动端响应式布局、移动端频道/成员抽屉、可折叠聊天面板和浏览器主题色更新。
+- [x] 旧主题仅为明/暗两种模式，不包含新项目规划的主题库、自定义背景、GIF/视频背景、动画控制和 GPU 设置。
+- [ ] 在保留旧视觉语言的基础上重新开发主题系统，并加入已明确要求的自定义能力。
+
+### 18.6 前端功能一致性决策
+
+- [ ] Web 客户端必须与 Windows、Android 使用相同的 LiveKit 服务器和 Token/权限模型。
+- [ ] 功能可用性必须由平台能力决定，不能假设浏览器 API 在所有原生平台都存在。
+- [ ] 为上述旧 UI 行为增加验收测试，并为 Flutter 客户端增加独立的平台测试。
+
+## 19. 旧版本地附件服务：路由完整审查
+
+**来源：** `tools/voice-files/server.mjs`。
+
+- [x] 服务绑定 `127.0.0.1)，默认端口 8791。旧部署通过 Cloudflare Tunnel 暴露 `/voice-files/*`，Worker 与本地服务之间使用共享 Secret Header。
+- [x] `/health` 路由在共享 Secret 检查前处理，会返回本地数据目录和配置的 8 MiB 上限。如果 Tunnel 暴露该路径，就会在未认证时泄露本地文件系统路径。新健康接口只能暴露非敏感状态，并必须处于合适的本地/管理信任边界内。
+- [x] 上传路由接受受限十六进制格式的 ID，并写入 `<id>.bin`。它会把所有请求分块缓存在内存中，拼接后写入临时文件，再重命名。
+- [x] 服务限制请求大小为 8 MiB，但没有断点续传/分块协议、服务器配额、带宽限制或上传并发策略。
+- [x] 上传已存在的 ID 可以覆盖旧文件；旧服务没有明确的不可变对象/冲突策略。
+- [x] 下载路由要求共享 Secret，支持单个 HTTP Byte Range，并从磁盘流式读取。它返回通用 `application/octet-stream`，没有基于元数据的 Content-Disposition 策略。
+- [x] 检查到的服务没有删除路由、元数据库、保留策略、孤儿文件清理或存储统计。
+- [ ] 新 Go 文件服务必须实现带认证的元数据上传 Session、防冲突 ID、受限流式写入、断点续传、最终校验、Range 下载、删除、过期清理、配额统计和结构化运行日志。
+
+## 20. 账户生命周期与旧版管理 API：深入审计
+
+**来源：** `src/voice-auth.js`，包括 `adminContext`、注册/登录、资料/密码、附件路由和 `/api/voice/admin/*`。
+
+### 20.1 旧版管理接口
+
+- [x] 旧管理 API 提供全局系统设置、审计日志列表、邀请码创建/列表/使用记录/删除、用户列表、用户角色/状态/密码修改、用户删除、频道/服务器管理，以及跨语音模块的审核操作。
+- [x] 管理权限来自现有站点的 `X-Admin-Token`，或全局角色为 `admin` 的 ZFVoice 账户。这是平台级旧模型，不是新项目的服务器级所有权模型。
+- [x] 审计接口返回最近 100 条事件；写入记录包括操作者、动作、目标、JSON 详情、时间戳和客户端 IP。
+- [x] 用户更新路由可以修改全局角色/状态或重置密码。密码重置、账户停用/封禁会删除该用户的活动 Session。
+- [x] 旧用户删除路由会删除 Session、邀请码使用记录和用户行；检查到的处理器没有显式删除关联的 `voice_identities` 或 `voice_sfu_sessions`。新账户删除流程必须明确处理身份关联和 Session 清理。
+- [x] 旧用户删除路由只尝试删除 `voice/avatars/<user-id>.webp`，但头像上传接受并保存 `.jpg`、`.png` 或 `.webp`，可能遗留 JPG/PNG 孤儿对象。新实现应根据用户元数据删除实际存储对象键。
+- [x] 密码修改路由会验证旧密码、校验并哈希新密码、保留当前 Session 并删除其他 Session。
+- [x] 注册路径会原子消费邀请码，但用户创建、头像存储和邀请码使用记录没有放在同一个数据库事务中。新注册流程必须定义回滚或补偿机制。
+- [x] 普通附件上传/下载处理器会检查 Session 和频道访问权限。但旧 `currentUser` helper 本身不筛除账户状态；各路由必须一致要求账户处于有效状态。新 Go/控制平面应使用统一中间件执行检查。
+- [ ] 旧管理员 HTML/JS 页面仍需逐个映射可见控件和 API；仅检查后端接口不代表管理 UI 审计全部完成。
+
+### 20.2 新项目账户与运维要求
+
+- [ ] 将平台运维员权限与服务器服主/管理员/成员角色分开定义。
+- [ ] 明确账户删除、第三方身份解绑、头像清理、Session 撤销、聊天/文件归属处理和审计保留策略。
+- [ ] 使账户创建和身份关联具备事务安全性，或提供经过测试的补偿操作。
+- [ ] 确保停用/封禁账户在 API、WebSocket Ticket、文件和媒体 Token 路径中都会被拒绝。
+- [ ] 测试角色降级、账户停用/封禁、不同头像格式删除、第三方身份清理、孤儿 SFU Session 和注册部分失败。
+
+## 21. 旧版管理员界面：已确认
+
+**来源：** `assets/js/admin-voice.js`。
+
+- [x] 旧管理界面向现有 ZFSN 管理后台注入独立的“ZF语音”标签和管理面板；它不是独立的服务器服主管理控制台。
+- [x] 面板包括邀请码创建/列表/撤销、用户搜索和角色/状态/密码/删除操作、注册/验证码/访客/私密频道策略、近期审计事件、频道创建/编辑/删除/排序、音频编码设置、屏幕共享限制，以及可选自托管 SFU 配置。
+- [x] 面板请求封装支持站点全局 `X-Admin-Token` 和同源语音 Session，因此旧界面依赖 ZFSN 管理后台外壳及全局管理员认证。
+- [x] 面板运营摘要根据加载的频道/用户/邀请码/服务器记录生成，不是具有 Windows 进程/服务状态、CPU、内存、带宽、用户流量、主机心跳和恢复控制的实时主机仪表盘。
+- [x] 旧面板没有跨服务器直播目录管理、开播申请审批队列、多路观看管理或服务器级角色/成员管理。
+- [ ] 新管理界面必须围绕 Windows 主机服务和服务器级权限重建。适用的旧管理能力要保留，但不能继续依赖 ZFSN 注入式管理后台。
+
+## 22. 旧版 LiveKit 主机启动器与部署配置：已确认
+
+**来源：** `tools/livekit/voice-media-server.mjs`、`tools/livekit/livekit.example.yaml`、`tools/livekit/start.bat`、`tools/livekit/start.ps1`、`tools/livekit/README.md`。
+
+### 22.1 旧启动器的实际行为
+
+- [x] 首次设置时，启动器会下载最新 Windows AMD64 LiveKit Server 和 Cloudflare `cloudflared`，生成 API Key/Secret，写入 `livekit.yaml`，并创建本地状态/Secret 文件。
+- [x] 生成的 LiveKit 配置监听 7880 端口，使用 TCP 7881 作为回退，并默认使用较窄的 UDP 媒体端口范围。示例中的 50000–50001 是不包含上界的范围，因此实际只使用 UDP 50000。
+- [x] 旧启动器在前台 Node.js 进程中启动 LiveKit 和 Cloudflare Tunnel 子进程。关闭控制台或按 Ctrl+C 会停止两个进程。
+- [x] 启动器使用 PID 锁避免重复启动，轮询本地 HTTP 端点检查就绪状态，并提供手动 `doctor` 检查。它没有安装 Windows Service、配置开机启动、监管崩溃重启或提供常驻管理 API。
+- [x] 旧启动器可以创建临时或命名 Cloudflare Tunnel，用于 LiveKit 信令/WSS 端点。媒体链路仍依赖 UDP/TCP 直接可达；Tunnel 不承载 UDP 媒体。
+- [x] 可选 D1 同步会调用旧 ZFSN 项目的 Wrangler，把生成的 Tunnel 主机名写回旧 `self_hosted_servers` 记录。新自托管产品不得依赖这种耦合。
+- [x] LiveKit API 凭证保存在本地明文文件中，例如 `server.json`、`livekit.yaml` 和 `worker-secrets.txt`（这些文件已加入 gitignore）。新安装程序/服务必须使用受保护的本地 Secret 存储，且不得在日志或 UI 中泄露 Secret。
+- [x] 旧安装流程选择 GitHub 最新发行版，没有固定版本，也没有校验哈希或发布者签名。新安装器必须建立版本固定和发行文件验证策略。
+- [x] 防火墙辅助程序尝试为所有网络配置文件添加 UDP/TCP 入站规则，不是完整的最小权限策略，也没有完善的提权和回滚流程。
+- [x] 停止路径会终止监听 7880 端口的进程。如果端口被其他程序占用，可能误杀无关进程。新管理器只能停止自己创建并确认身份的进程。
+- [x] 旧配置的 `use_external_ip: true` 和端口转发说明假定主机具备公网直连能力。没有 TURN 时，CGNAT 和严格 NAT 的限制仍然存在，新产品必须如实说明。
+
+### 22.2 复用决策
+
+- [x] LiveKit 本身仍是选定媒体服务器，但旧 Node 启动器不适合作为新 Windows 服务器管理器。
+- [ ] 使用 Go 重新实现生命周期管理：Windows Service 安装/卸载、启动/停止/重启、开机启动、健康检查、崩溃恢复、受控 LiveKit 子进程管理、认证 IPC 和升级/回滚。
+- [ ] 固定支持的 LiveKit 版本，并在安装前验证下载文件；定义更新回滚和兼容策略。
+- [ ] 用新的直连部署契约替换 Cloudflare Tunnel 假设。媒体不得经过 Workers 或 Tunnel。当前版本仍不包含 TURN，必须明确说明直连限制。
+- [ ] 使用 Windows 受保护存储（例如 DPAPI）保存 API 凭证，限制文件/注册表 ACL，并在诊断信息中脱敏。
+- [ ] 根据最终 LiveKit 版本和端口设计最小权限防火墙规则；仅在必要时请求管理员权限，并提供回滚。
+- [ ] 用服务身份/PID 所有权检查和优雅关闭替换按端口杀进程的做法。
+- [ ] 为服主建立运行仪表盘，展示服务状态、LiveKit 健康、在线用户、房间、活动直播、CPU、内存、磁盘、网络吞吐量和配置限制。
+
+## 23. 跨服务器直播广场：确认属于新功能
+
+**检查来源：** `voice/index.html`、`voice/voice.js`、`voice/transport.js`、`src/voice-realtime.js`、`src/voice-room.js`、`schema/0003_voice.sql`。
+
+- [x] 旧产品提供频道内屏幕共享，但没有独立的公开直播广场，也没有跨服务器直播发现功能。
+- [x] 旧 API 和 Schema 没有开播申请/审批流程、持久化直播列表、封面/标题元数据、观看人数注册表或多路观看 Session 模型。
+- [x] 因此，跨服务器直播广场、成员申请开播及服主审批、直播标题/封面、观看人数和多路播放属于新产品能力，不能通过复制旧代码完成迁移。
+- [ ] 设计直播发布生命周期和授权：申请、审批/拒绝、开播、心跳、离线检测、结束、审核和保留。
+- [ ] 定义公开目录条目的服务器级所有权与可见性，以及举报和隐私控制。
+- [ ] 实现具有独立音量和资源限制的多路订阅，并在 Windows 和 Android 至少测试同时观看两路直播。
