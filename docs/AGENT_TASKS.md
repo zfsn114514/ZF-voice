@@ -75,11 +75,14 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 验收证据：功能与修复提交 `5fd38fe`、`1a739e6`；GitHub Actions [#98（run 51737465716）](https://github.com/zfsn114514/ZF-voice/actions/runs/51737465716) 三个任务全部通过（Ubuntu `go test -race -count=1 ./...`、`go vet`、gofmt；`windows-latest` 原生 `go test -count=1 ./...` 与 `go vet`；Ubuntu 交叉编译 Windows AMD64）。设计见 [ADR-0001](architecture/decisions/0001-local-management-ipc.md)。
   - 边界说明：本项标记的是 Go 本机 IPC 与管理通道安全验收完成；具体业务管理动作迁移（LiveKit 状态/控制等）属 A-02 等后续任务；Flutter 非提权 UI 的提权交互/受限 broker 与真实 Windows 安装部署验收仍未实现（详见 ADR-0001）。
 
-- [ ] **A-02 LiveKit 与主机状态 API**
+- [x] **A-02 LiveKit 与主机状态 API**
   - 目标：让管理 UI 获得真实的 Go 服务和 LiveKit 状态。
-  - 涉及模块：`server/internal/hostruntime/`、`server/internal/livekit/`、`server/internal/httpapi/`。
+  - 涉及模块：`server/internal/hoststatus/`、`server/internal/mgmtapi/`、`server/internal/hostruntime/`、`server/internal/livekit/`、`server/internal/host/`、`server/cmd/zfvoice-server/`。
   - 要求：区分管理 API 存活、LiveKit 进程运行、LiveKit 健康就绪、服务器已注册和公网可达；不得把其中一个状态冒充全部状态。
-  - 验收：状态转换、启动失败、崩溃恢复、健康探测超时均有测试和可读错误。
+  - 实现：新增受保护 IPC 动作 `host.status`（五维快照）与 `livekit.status`（进程+健康子树），均要求管理员权限且不接受业务参数；HTTP 仍只提供只读 `/healthz`、`/readyz`（所有状态路径返回 404）。`hostruntime` 通过 `runWithSupervisor` 将管理 API 与 LiveKit 监管故障解耦；`StatusTracker` 维护进程状态机与周期健康探测；可选 `ZFVOICE_PUBLIC_URL` 经 SSRF 安全校验与 15s 单飞缓存探测公网可达。CLI 支持 `status` 与 `status -livekit`。设计见 [ADR-0002](architecture/decisions/0002-host-livekit-status-api.md)。
+  - 验收：状态转换、启动失败、崩溃与重启预算、周期健康探测超时、管理 API 与 LiveKit 故障解耦、IPC 越权/参数/超时、HTTP 404、SSRF 拦截、IP 固定拨号、不跟随重定向、CLI 输出均有自动化测试。
+  - 验收证据：本地 Go 1.23.12 Windows AMD64 `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...`、`go test -count=3`（新增包）、`go vet ./...`、`gofmt -l .`、Windows AMD64 `go build` 全部通过；完整测试在提交时的本机环境中仅 `TestWindowsPipeDACLEndpointSecurity` 失败，原因是本机第三方安全策略向命名管道额外注入了 `S-1-5-1000-...` ACE（在基线提交 `a0352c1` 上同样失败，清洁 Windows CI 未受影响）。本机缺少 CGO 编译器，`go test -race` 需由 Ubuntu CI 验证；GitHub Actions 对本轮提交的运行结果以实际页面为准。
+  - 边界说明：本项标记 Go 主机侧五维状态契约与自动化测试完成；`registration` 仍如实报告 `unconfigured`（真实注册属 B-03/C-01），公网 HTTPS/TCP 探测不能证明 UDP 媒体可达；Flutter 管理界面状态面板、非提权 UI 提权交互与真实 Windows 主机安装联调仍未实现（见 A-03）。
 
 - [~] **A-03 Windows 服务与 LiveKit 运行基础**
   - 目标：形成可靠的 Windows 常驻主机基础。
@@ -240,8 +243,8 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 本节是初始快照，不代替 Agent 每次接手时检查仓库：
 
 - Go 主机服务已有 HTTP health/readiness 基础、Windows Service 基础、LiveKit 固定版本安装器、DPAPI Secret 存储、受保护目录 ACL、LiveKit 进程监管和健康探测。
-- 本机管理操作已改为通过受保护 IPC（Windows Named Pipe DACL + 令牌提权核验 + 会话/序列号/时间戳防重放）执行，HTTP 只保留只读 `/healthz` 与 `/readyz`；A-01 已通过 GitHub Actions #98 验证。具体业务管理动作（LiveKit 状态与控制等）迁移属于后续 A-02 等任务。
-- LiveKit 状态尚未完整映射到主机管理 API；`/readyz` 只表示管理 API 就绪。
+- 本机管理操作已改为通过受保护 IPC（Windows Named Pipe DACL + 令牌提权核验 + 会话/序列号/时间戳防重放）执行，HTTP 只保留只读 `/healthz` 与 `/readyz`；A-01 已通过 GitHub Actions #98 验证。
+- A-02 已在受保护 IPC 上提供 `host.status` 与 `livekit.status`，按五个独立维度上报管理 API、LiveKit 进程、LiveKit 健康、控制平面注册与公网可达；`/readyz` 仍只表示管理 API 就绪，真实注册与 UDP 媒体可达仍分别保持 `unconfigured` / `unverified`。
 - Flutter 目前只有基础界面骨架，账户、服务器发现、频道、媒体、聊天、附件和屏幕共享均未完成。
 - Cloudflare Worker/D1 控制平面尚未形成完整实现。
 - 5 GB 文件传输、聊天持久化策略、跨服务器直播广场、多路观看、Web 统一媒体迁移和正式安装更新流程尚未完成。

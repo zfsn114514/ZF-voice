@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
-	"github.com/zfsn114514/ZF-voice/server/internal/host"
 	"github.com/zfsn114514/ZF-voice/server/internal/livekit"
 	"github.com/zfsn114514/ZF-voice/server/internal/secretstore"
 )
@@ -24,36 +23,17 @@ type storedCredentials struct {
 // Run starts the local management API and supervises the pinned LiveKit
 // process. LiveKit credentials are DPAPI-protected under the LocalSystem
 // service profile; the generated YAML is kept inside the ACL-protected folder.
+// A LiveKit startup or supervision failure is reported through host.status
+// while the management API remains alive for diagnostics and retries.
 func Run(ctx context.Context, cfg config.Config, version string) error {
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	apiErr := make(chan error, 1)
-	livekitErr := make(chan error, 1)
-	go func() { apiErr <- host.Run(runCtx, cfg, version, host.WithServiceMode("windows-service")) }()
-	go func() { livekitErr <- runLiveKit(runCtx) }()
-
-	select {
-	case err := <-apiErr:
-		cancel()
-		<-livekitErr
-		return err
-	case err := <-livekitErr:
-		cancel()
-		<-apiErr
-		if errors.Is(err, context.Canceled) {
-			return nil
-		}
-		return err
-	case <-ctx.Done():
-		cancel()
-		<-apiErr
-		<-livekitErr
-		return nil
-	}
+	return runWithSupervisor(ctx, cfg, version, "windows-service", runLiveKitWithTracker)
 }
 
 func runLiveKit(ctx context.Context) error {
+	return runLiveKitWithTracker(ctx, nil)
+}
+
+func runLiveKitWithTracker(ctx context.Context, tracker *livekit.StatusTracker) error {
 	secretPath, err := secretstore.DefaultPath()
 	if err != nil {
 		return err
@@ -103,7 +83,7 @@ func runLiveKit(ctx context.Context) error {
 	}
 	policy := livekit.DefaultRestartPolicy()
 	policy.Probe = &livekit.HealthProbe{URL: livekit.DefaultHealthURL}
-	return livekit.Supervise(ctx, process, policy)
+	return livekit.SuperviseWithStatus(ctx, process, policy, tracker)
 }
 
 func loadOrCreateCredentials() (livekit.Credentials, error) {

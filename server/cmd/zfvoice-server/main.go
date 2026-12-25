@@ -16,6 +16,7 @@ import (
 	"github.com/zfsn114514/ZF-voice/server/internal/host"
 	"github.com/zfsn114514/ZF-voice/server/internal/hostruntime"
 	"github.com/zfsn114514/ZF-voice/server/internal/ipc"
+	"github.com/zfsn114514/ZF-voice/server/internal/mgmtapi"
 	"github.com/zfsn114514/ZF-voice/server/internal/servicecontrol"
 )
 
@@ -92,6 +93,7 @@ func main() {
 func runStatus(args []string) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	pipeName := fs.String("pipe", "", "目标 IPC 管道名")
+	livekitOnly := fs.Bool("livekit", false, "仅输出 LiveKit 进程与健康状态")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -122,16 +124,41 @@ func runStatus(args []string) int {
 	}
 	defer cli.Close()
 
+	writeJSON := func(v any) int {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(v); err != nil {
+			fmt.Fprintf(os.Stderr, "输出状态失败：%v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	if *livekitOnly {
+		lk, err := mgmtapi.GetLiveKitStatus(ctx, cli)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "调用 livekit.status 失败：%v\n", err)
+			return 1
+		}
+		return writeJSON(lk)
+	}
+
 	var info map[string]any
 	if err := cli.Call(ctx, "host.info", map[string]any{}, &info); err != nil {
 		fmt.Fprintf(os.Stderr, "调用 host.info 失败：%v\n", err)
 		return 1
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(info); err != nil {
-		fmt.Fprintf(os.Stderr, "输出状态失败：%v\n", err)
-		return 1
+	snap, err := mgmtapi.GetHostStatus(ctx, cli)
+	if err != nil {
+		var ipcErr *ipc.Error
+		if errors.As(err, &ipcErr) && ipcErr.Code == ipc.ErrUnknownAction {
+			info["status_error"] = "connected server does not support host.status"
+		} else {
+			fmt.Fprintf(os.Stderr, "调用 host.status 失败：%v\n", err)
+			return 1
+		}
+	} else {
+		info["status"] = snap
 	}
-	return 0
+	return writeJSON(info)
 }

@@ -63,7 +63,7 @@ Windows 安装包包含：
 
 Go 服务负责进程生命周期、健康检查、配置校验、服务器注册、心跳和资源上报。LiveKit 作为独立子进程运行，并由 Go 服务监管。
 
-管理界面通过受限的本地接口与 Go 服务通信。默认不得将该接口暴露到公网。管理操作走仅允许 LocalSystem 与 Administrators（且令牌已提权）访问的 Windows Named Pipe IPC，HTTP 仅保留回环只读健康检查；详见 [ADR-0001](architecture/decisions/0001-local-management-ipc.md)。
+管理界面通过受限的本地接口与 Go 服务通信。默认不得将该接口暴露到公网。管理操作走仅允许 LocalSystem 与 Administrators（且令牌已提权）访问的 Windows Named Pipe IPC，HTTP 仅保留回环只读健康检查；详见 [ADR-0001](architecture/decisions/0001-local-management-ipc.md)。主机与 LiveKit 的五维状态通过受保护 IPC 的 `host.status`、`livekit.status` 上报，详见 [ADR-0002](architecture/decisions/0002-host-livekit-status-api.md)。
 
 Windows 服务必须满足：
 
@@ -177,6 +177,7 @@ Go 服务应提供经过身份验证的本地健康和指标数据，包括：
 重要技术决策记录在 `docs/architecture/decisions/`：
 
 - [ADR-0001：本机管理接口认证与 IPC 安全边界](architecture/decisions/0001-local-management-ipc.md)（已接受，A-01）
+- [ADR-0002：主机与 LiveKit 状态通过受保护 IPC 按五个独立维度上报](architecture/decisions/0002-host-livekit-status-api.md)（已接受，A-02）
 
 后续需要记录的领域包括：
 

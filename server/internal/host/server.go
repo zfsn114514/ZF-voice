@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
+	"github.com/zfsn114514/ZF-voice/server/internal/hoststatus"
 	"github.com/zfsn114514/ZF-voice/server/internal/httpapi"
 	"github.com/zfsn114514/ZF-voice/server/internal/ipc"
+	"github.com/zfsn114514/ZF-voice/server/internal/mgmtapi"
 )
 
-// Options configures non-security host lifecycle labels.
+// Options configures non-security host lifecycle labels and status reporting.
 type Options struct {
-	ServiceMode string
+	ServiceMode    string
+	StatusProvider hoststatus.SnapshotProvider
 }
 
 type Option func(*Options)
@@ -26,6 +29,17 @@ func WithServiceMode(mode string) Option {
 	return func(o *Options) {
 		if mode != "" {
 			o.ServiceMode = mode
+		}
+	}
+}
+
+// WithStatusProvider overrides the default five-dimension status provider used
+// by the host.status and livekit.status IPC actions. It never affects HTTP
+// health endpoints or IPC authorization.
+func WithStatusProvider(provider hoststatus.SnapshotProvider) Option {
+	return func(o *Options) {
+		if provider != nil {
+			o.StatusProvider = provider
 		}
 	}
 }
@@ -67,6 +81,20 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 		IdleTimeout:       60 * time.Second,
 	}
 	ipcSrv := ipc.NewServer(ipc.ServerConfig{Version: version, ServiceMode: o.ServiceMode})
+	provider := o.StatusProvider
+	if provider == nil {
+		provider = hoststatus.NewAggregator(hoststatus.AggregatorConfig{
+			Version:         version,
+			ServiceMode:     o.ServiceMode,
+			ProtocolVersion: ipc.ProtocolVersion,
+			StartedAt:       time.Now(),
+		})
+	}
+	if err := mgmtapi.RegisterActions(ipcSrv, provider); err != nil {
+		_ = tcpLn.Close()
+		_ = ipcLn.Close()
+		return fmt.Errorf("register management status actions: %w", err)
+	}
 
 	errCh := make(chan error, 2)
 	go func() { errCh <- ipcSrv.Serve(runCtx, ipcLn) }()

@@ -2,6 +2,7 @@ package livekit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,8 +17,17 @@ type HealthProbe struct {
 	URL    string
 }
 
-// Check returns nil only when LiveKit reports HTTP 200 (node stats are fresh).
-func (p HealthProbe) Check(ctx context.Context) error {
+// ProbeResult carries latency and a timeout classification so status reporting
+// can distinguish a timed-out probe from an unhealthy HTTP response.
+type ProbeResult struct {
+	Latency  time.Duration
+	TimedOut bool
+	Err      error
+}
+
+// Probe performs one health check and reports its latency and timeout state.
+func (p HealthProbe) Probe(ctx context.Context) ProbeResult {
+	start := time.Now()
 	url := p.URL
 	if url == "" {
 		url = DefaultHealthURL
@@ -33,17 +43,30 @@ func (p HealthProbe) Check(ctx context.Context) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return fmt.Errorf("create LiveKit health request: %w", err)
+		return ProbeResult{Latency: time.Since(start), Err: fmt.Errorf("create LiveKit health request: %w", err)}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("LiveKit health endpoint unavailable: %w", err)
+		timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded) || isHealthTimeout(err)
+		return ProbeResult{
+			Latency:  time.Since(start),
+			TimedOut: timedOut,
+			Err:      fmt.Errorf("LiveKit health endpoint unavailable: %w", err),
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("LiveKit health endpoint returned HTTP %d", resp.StatusCode)
+		return ProbeResult{
+			Latency: time.Since(start),
+			Err:     fmt.Errorf("LiveKit health endpoint returned HTTP %d", resp.StatusCode),
+		}
 	}
-	return nil
+	return ProbeResult{Latency: time.Since(start)}
+}
+
+// Check returns nil only when LiveKit reports HTTP 200 (node stats are fresh).
+func (p HealthProbe) Check(ctx context.Context) error {
+	return p.Probe(ctx).Err
 }
 
 // WaitReady polls the LiveKit health endpoint until it becomes ready or the
@@ -69,4 +92,9 @@ func (p HealthProbe) WaitReady(ctx context.Context, interval time.Duration) erro
 		case <-ticker.C:
 		}
 	}
+}
+
+func isHealthTimeout(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }

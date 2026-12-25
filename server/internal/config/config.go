@@ -18,6 +18,9 @@ type Config struct {
 	// PipeName is the protected local management IPC endpoint (Windows named
 	// pipe path, or a Unix domain socket path for non-Windows development).
 	PipeName string
+	// PublicURL is an optional HTTPS endpoint used to probe public reachability
+	// from the host itself. Empty means public reachability is unverified.
+	PublicURL string
 }
 
 // Load returns validated loopback health-check address and local IPC endpoint.
@@ -37,7 +40,11 @@ func Load() (Config, error) {
 	if err := ValidatePipeName(pipeName); err != nil {
 		return Config{}, err
 	}
-	return Config{ListenAddr: addr, PipeName: pipeName}, nil
+	return Config{
+		ListenAddr: addr,
+		PipeName:   pipeName,
+		PublicURL:  strings.TrimSpace(os.Getenv("ZFVOICE_PUBLIC_URL")),
+	}, nil
 }
 
 // ValidatePipeName validates the local IPC endpoint (Windows named pipe name or

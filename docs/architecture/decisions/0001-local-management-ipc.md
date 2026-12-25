@@ -109,4 +109,4 @@ Go 主机服务以 Windows Service `ZFVoiceHost`（LocalSystem）运行，持有
 
 - Go 无法强制杀死不响应 `ctx` 取消的死循环 handler；超时后会关闭本次响应等待并回传超时错误，handler 自身必须遵守 `actionCtx`。当前内建动作均为瞬时只读操作。
 - 进程内令牌核验不验证对端 exe 签名或哈希（`ImagePath` 仅作诊断展示）；授权边界基于内核 DACL 与令牌组成员/提权状态。对于同机已提权的恶意进程，其本就在同一管理员/SYSTEM 信任域内。
-- A-02 尚未实现：LiveKit 进程/健康/公网可达/服务器注册状态不在 `host.info` 或 `/readyz` 中冒充呈现。
+- 本决策接受时 A-02 尚未实现：LiveKit 进程/健康/公网可达/服务器注册状态不在 `host.info` 或 `/readyz` 中冒充呈现。后续已由 [ADR-0002](0002-host-livekit-status-api.md) 在受保护 IPC 上补齐五维状态动作，HTTP 边界仍保持不变。

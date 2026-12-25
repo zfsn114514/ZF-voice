@@ -6,10 +6,10 @@ import (
 	"context"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
-	"github.com/zfsn114514/ZF-voice/server/internal/host"
 )
 
-// Run starts the local management API. The self-hosted LiveKit host is Windows-only.
+// Run starts the local management API. The self-hosted LiveKit host is Windows-only,
+// so LiveKit is reported as unmanaged (managed=false) rather than failed.
 func Run(ctx context.Context, cfg config.Config, version string) error {
-	return host.Run(ctx, cfg, version)
+	return runWithSupervisor(ctx, cfg, version, "console", nil)
 }
