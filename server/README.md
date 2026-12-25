@@ -14,7 +14,7 @@
 - `GET /healthz`：返回健康状态、版本和 UTC 时间。
 - `GET /readyz`：返回本机管理 API 的就绪状态；**不代表 LiveKit 媒体服务已经就绪**。任何 `/status`、`/livekit` 等 HTTP 状态路径均返回 404。
 - IPC 内建只读动作：`ping`、`host.info`（返回版本、平台、`service_mode`、协议版本、启动时间/运行时长，绝不返回密钥）、`host.status`（五维状态快照）与 `livekit.status`（仅进程与健康子树）；后两者要求管理员权限且不接受业务参数。管理动作须通过 `ipc.Server.RegisterAction` 注册并经握手授权与 `RequireAdmin` 检查。状态契约见 [ADR-0002](../docs/architecture/decisions/0002-host-livekit-status-api.md)。
-- 五维状态严格区分：管理 API 存活、LiveKit 子进程运行、LiveKit 健康就绪、控制平面注册、公网可达。进程运行不代表健康就绪；本地健康不代表公网可达或已注册。控制平面注册尚未接入，如实报告 `unconfigured`；公网可达默认 `unverified`，配置 `ZFVOICE_PUBLIC_URL` 后经 SSRF 安全 HTTPS/TCP 探测与 15 秒单飞缓存上报，且该探测不能证明 UDP 媒体端口可达。
+- 五维状态严格区分：管理 API 存活、LiveKit 子进程运行、LiveKit 健康就绪、控制平面注册、公网可达。进程运行不代表健康就绪；本地健康不代表公网可达或已注册。控制平面注册已接入（见下文与 [ADR-0007](../docs/architecture/decisions/0007-host-controlplane-registration.md)）：未配置 `ZFVOICE_CONTROL_PLANE_URL` 时如实报告 `unconfigured`，配置后报告 `registering`/`registered`/`failed` 及脱敏原因；公网可达默认 `unverified`，配置 `ZFVOICE_PUBLIC_URL` 后经 SSRF 安全 HTTPS/TCP 探测与 15 秒单飞缓存上报，且该探测不能证明 UDP 媒体端口可达。
 - 管理 API 与 LiveKit 监管故障解耦：LiveKit 安装、启动或监管失败时管理 API 仍存活并报告 `failed` 与脱敏错误；管理 IPC 绑定失败时立即取消 LiveKit，不留无人监管的孤儿进程。
 - 收到停止信号时按有序停机策略关闭：先停止管理 API 与 IPC 监听并释放管道名，再停止 LiveKit 子进程，最后在超时后按有上限的宽限期强制终止；总预算默认 40 秒（小于 SCM WaitHint 45 秒），停机失败返回非零状态而不掩盖为成功，并支持立即停止后使用同一管道名重启。
 - Windows Service 基础集成：安装、卸载、启动、停止、重启和状态查询。
@@ -65,6 +65,39 @@ ZFVOICE_PUBLIC_URL=https://voice.example.com:8443 go run ./cmd/zfvoice-server
 
 若宿主/CI 需要验证 Linux 下的开发回退，可在 Linux 上运行 `go test ./...`（自动使用临时 Unix 域套接字路径测试 `Listen`/`DialClient` 与协议安全用例）。
 
+### 控制平面注册与心跳（C-01）
+
+配置 `ZFVOICE_CONTROL_PLANE_URL` 后，主机使用 `server/internal/controlplane` 注册并发送心跳，状态写入 `host.status` 的 `registration` 维度：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `ZFVOICE_CONTROL_PLANE_URL` | 控制平面 HTTPS 源（仅 `https://`，拒绝明文与带路径/查询的 URL） |
+| `ZFVOICE_ENROLLMENT_TOKEN` | 一次性注册令牌；注册成功后返回的 `serverId`/`hostToken` 持久化到凭据存储 |
+| `ZFVOICE_SERVER_ID` / `ZFVOICE_HOST_TOKEN` | 可选预置主机凭据（必须成对配置，且需要 `ZFVOICE_CONTROL_PLANE_URL`） |
+| `ZFVOICE_LIVEKIT_URL` | 注册时上报的 `wss://` 媒体信令地址 |
+| `ZFVOICE_PUBLIC_HOST` | 可选公网上报主机名 |
+
+- 凭据优先级：显式环境变量 → `CredentialStore`（Windows 服务模式下为 DPAPI 保护的命名密文 `host-credentials`）→ `ZFVOICE_ENROLLMENT_TOKEN`。
+- 心跳失败按 0.5–60 秒指数退避并遵守 `Retry-After`；收到 401/403/404/409/410 立即停止并报告 `failed`（脱敏）。主机令牌 1 小时过期，成功心跳会滑动续期；离线超过 TTL 需服主轮换后重新配置，主机当前不自动轮换。
+- 控制台模式不持久化注册凭据（DPAPI 仅服务账户可解）；真实环境联调尚未完成。
+
+### 主机文件数据面（E-02/E-03）
+
+主机可选用独立 HTTPS 数据面监听提供 7 个契约 `/v1/host/*` 端点（创建/查询/分块/完成/中止上传，附件下载与删除）。数据面与只读健康监听完全独立：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `ZFVOICE_DATA_LISTEN_ADDR` | 数据面监听地址（如 `0.0.0.0:8443`）；为空则完全关闭数据面 |
+| `ZFVOICE_DATA_ROOT` | 附件数据卷根目录（必需） |
+| `ZFVOICE_UPLOAD_TOKEN_SECRET` | 与 Worker `UPLOAD_TOKEN_SECRET` 共享的 HMAC-SHA256 密钥，至少 32 字节（必需，绝不记录） |
+| `ZFVOICE_DATA_TLS_CERT` / `ZFVOICE_DATA_TLS_KEY` | PEM 证书链与私钥（必需；TLS 1.2+，不接受明文 HTTP 承载令牌） |
+| `ZFVOICE_SERVER_ID`（或已持久化的注册凭据） | 用于绑定 upload token 的 `serverId` |
+
+- 数据面仅在以上配置全部有效时启动；配置/证书/存储/RootDir 任一步失败时主机在绑定任何监听前退出，不会半启动。
+- 上传令牌由 Worker 签发（900 秒 TTL，HMAC-SHA256），主机校验 `typ/serverId/iat/exp/maxBytes/chunkSize` 与常量时间签名；附件下载/删除每次经注入的 `hostdata.AttachmentPolicy` 重新鉴权，**当前未接入下载凭据策略时默认 fail closed 返回 403**（v1 契约未定义可由主机本地验签的 download token，属已记录缺口）。
+- 状态码与错误信封遵循冻结契约（23 个错误码、`X-Protocol-Version`、`X-Request-Id`、`Cache-Control: no-store`）；创建/完成幂等缓存当前为进程内（重启后同一 `Idempotency-Key` 会新建会话）。
+- 尚未实现：上传/下载带宽限制、二进制签名校验、真实 5 GB 与真实网络断点续传端到端验收、孤儿对象对账、多段 Range（当前拒绝）。详见 [ADR-0006](../docs/architecture/decisions/0006-host-file-transfer.md) 与 [ADR-0007](../docs/architecture/decisions/0007-host-controlplane-registration.md)。
+
 ## Windows 服务操作
 
 请先将程序构建为 Windows 可执行文件。安装和卸载服务需要管理员权限。
@@ -87,7 +120,7 @@ ZFVOICE_PUBLIC_URL=https://voice.example.com:8443 go run ./cmd/zfvoice-server
 - 管理操作不经过 HTTP；HTTP 仅绑定回环地址并提供只读 `/healthz`、`/readyz`。若受保护 IPC 管道无法绑定（例如同名管道已存在），宿主进程会直接退出，不会退化为仅提供 HTTP 的半启动模式。
 - **权限与 UAC 约束**：管理 IPC 仅允许 `LocalSystem` 或已提权的 `Administrators` 成员访问。普通标准用户以及以非提权方式启动的管理员进程都会被拒绝（`forbidden` 或系统 `ERROR_ACCESS_DENIED`）。因此管理客户端/CLI 当前需要“以管理员身份运行”；后续若需非提权 UI 管理体验，将单独设计受控提权流程，不会放宽管道 DACL。
 - 非提权桌面 Flutter UI 直连 IPC 的提权引导/助手尚未实现；UI 仍不得读取或解密服务的 DPAPI 密钥。
-- LiveKit 控制等具体业务管理动作尚未逐个迁移到 IPC（目前内建 `ping`、`host.info`、`host.status`、`livekit.status` 与可扩展 `RegisterAction` 框架）；控制平面注册与心跳仍未实现。
+- LiveKit 控制等具体业务管理动作尚未逐个迁移到 IPC（目前内建 `ping`、`host.info`、`host.status`、`livekit.status` 与可扩展 `RegisterAction` 框架）；控制平面注册/心跳已接入，真实 Control Plane 环境端到端联调尚未在目标主机完成。
 - LiveKit 安装、进程监管和健康探测已接入 Windows 主机服务生命周期；首次启动需要访问 GitHub 下载固定版本的 LiveKit。
 - Windows 已使用 Job Object 终止 LiveKit 进程树；尚未实现 LiveKit 应用层优雅关闭。若宿主环境不允许将子进程加入 Job Object，LiveKit 启动将失败，而不会降级为可能遗留进程的模式。
 - LiveKit v1.14.1 `GET /` 就绪探测（HTTP 200 表示节点就绪，非 200 视为未就绪）已接入 supervisor；服务启动和真实网络环境仍需在目标 Windows 主机验收。

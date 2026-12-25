@@ -16,31 +16,77 @@ import (
 const (
 	secretDirectoryName  = "ZFVoice"
 	secretSubdirName     = "Secrets"
-	secretFileName       = "livekit.dpapi"
 	maxSecretFileBytes   = 1 << 20
 	privateDirectorySDDL = "O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
-func DefaultPath() (string, error) {
+// validSecretName restricts named secret files to a short, fixed alphabet so a
+// name can never traverse directories or create hidden files.
+func validSecretName(name string) bool {
+	if len(name) < 1 || len(name) > 32 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (i > 0 && (c == '_' || c == '-')) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func secretsDir() (string, error) {
 	programData := os.Getenv("ProgramData")
 	if programData == "" {
 		programData = `C:\ProgramData`
 	}
-	return filepath.Join(programData, secretDirectoryName, secretSubdirName, secretFileName), nil
+	return filepath.Join(programData, secretDirectoryName, secretSubdirName), nil
+}
+
+func DefaultPath() (string, error) {
+	return NamedPath("livekit")
+}
+
+// NamedPath returns the protected DPAPI file path for a validated secret name
+// (for example "livekit" or "host-credentials").
+func NamedPath(name string) (string, error) {
+	if !validSecretName(name) {
+		return "", fmt.Errorf("invalid secret name %q", name)
+	}
+	dir, err := secretsDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name+".dpapi"), nil
 }
 
 // SaveDefault protects a secret with the LocalSystem service account's DPAPI
 // profile and atomically replaces the encrypted file inside a SYSTEM/Admin-only
 // directory. It must be called by the Windows service, not the interactive UI.
 func SaveDefault(plaintext []byte) error {
-	path, err := DefaultPath()
+	return SaveNamed("livekit", plaintext)
+}
+
+// LoadDefault verifies the protected directory ACL before reading and
+// decrypting the service secret.
+func LoadDefault() ([]byte, error) {
+	return LoadNamed("livekit")
+}
+
+// SaveNamed is the named-secret variant of SaveDefault. Each name maps to its
+// own ACL-protected .dpapi file inside the same private directory.
+func SaveNamed(name string, plaintext []byte) error {
+	path, err := NamedPath(name)
 	if err != nil {
 		return err
 	}
-	if err := ensurePrivateDirectory(filepath.Dir(filepath.Dir(path))); err != nil {
+	root := filepath.Dir(filepath.Dir(path))
+	dir := filepath.Dir(path)
+	if err := ensurePrivateDirectory(root); err != nil {
 		return err
 	}
-	if err := ensurePrivateDirectory(filepath.Dir(path)); err != nil {
+	if err := ensurePrivateDirectory(dir); err != nil {
 		return err
 	}
 	protected, err := Protect(plaintext)
@@ -50,10 +96,9 @@ func SaveDefault(plaintext []byte) error {
 	return atomicWrite(path, protected)
 }
 
-// LoadDefault verifies the protected directory ACL before reading and
-// decrypting the service secret.
-func LoadDefault() ([]byte, error) {
-	path, err := DefaultPath()
+// LoadNamed is the named-secret variant of LoadDefault.
+func LoadNamed(name string) ([]byte, error) {
+	path, err := NamedPath(name)
 	if err != nil {
 		return nil, err
 	}

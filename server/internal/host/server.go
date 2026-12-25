@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
+	"github.com/zfsn114514/ZF-voice/server/internal/filetransfer"
+	"github.com/zfsn114514/ZF-voice/server/internal/hostdata"
 	"github.com/zfsn114514/ZF-voice/server/internal/hoststatus"
 	"github.com/zfsn114514/ZF-voice/server/internal/httpapi"
 	"github.com/zfsn114514/ZF-voice/server/internal/ipc"
@@ -19,9 +22,36 @@ import (
 type Options struct {
 	ServiceMode    string
 	StatusProvider hoststatus.SnapshotProvider
+	// AttachmentPolicy authorizes data-plane attachment download/delete when
+	// the optional HTTPS data plane is enabled. Nil keeps those routes
+	// fail-closed (403) without affecting upload endpoints.
+	AttachmentPolicy hostdata.AttachmentPolicy
+	// DataPlaneServerID is the enrolled server UUIDv7 bound to upload tokens.
+	// When empty the data plane falls back to cfg.ControlPlaneServerID.
+	DataPlaneServerID string
 }
 
 type Option func(*Options)
+
+// WithAttachmentPolicy injects the download/delete authorization policy used
+// by the optional HTTPS host data plane. It never affects the management IPC
+// or health endpoints.
+func WithAttachmentPolicy(policy hostdata.AttachmentPolicy) Option {
+	return func(o *Options) {
+		o.AttachmentPolicy = policy
+	}
+}
+
+// WithDataPlaneServerID provides the server UUIDv7 used to validate upload
+// tokens when it was obtained from persisted enrollment credentials rather
+// than from environment configuration.
+func WithDataPlaneServerID(serverID string) Option {
+	return func(o *Options) {
+		if serverID != "" {
+			o.DataPlaneServerID = serverID
+		}
+	}
+}
 
 // WithServiceMode labels host.info responses with how the process was launched
 // (for example "console" or "windows-service"). It never affects authorization.
@@ -44,9 +74,11 @@ func WithStatusProvider(provider hoststatus.SnapshotProvider) Option {
 	}
 }
 
-// Run starts the read-only loopback HTTP health endpoints and the authenticated
-// local management IPC server, and shuts both down when ctx is cancelled.
-// If either endpoint cannot be bound securely, Run fails without serving.
+// Run starts the read-only loopback HTTP health endpoints, the authenticated
+// local management IPC server, and (when cfg.DataListenAddr is configured) the
+// public HTTPS /v1/host/* file data plane, and shuts them down when ctx is
+// cancelled. If any endpoint cannot be bound securely, Run fails without
+// serving anything.
 func Run(ctx context.Context, cfg config.Config, version string, opts ...Option) error {
 	o := Options{ServiceMode: "console"}
 	for _, apply := range opts {
@@ -57,6 +89,46 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 	}
 	if err := config.ValidatePipeName(cfg.PipeName); err != nil {
 		return err
+	}
+
+	// Prepare the optional HTTPS data plane before binding any listener so an
+	// invalid storage root, token secret or TLS keypair never leaves a
+	// half-started host behind.
+	var dataHandler http.Handler
+	var dataTLSConfig *tls.Config
+	if cfg.DataListenAddr != "" {
+		if err := cfg.ValidateDataPlane(); err != nil {
+			return err
+		}
+		serverID := o.DataPlaneServerID
+		if serverID == "" {
+			serverID = cfg.ControlPlaneServerID
+		}
+		if serverID == "" {
+			return errors.New("ZFVOICE_SERVER_ID or enrolled host credentials are required when the host data plane is enabled")
+		}
+		engine, err := filetransfer.NewEngine(filetransfer.Config{RootDir: cfg.DataRootDir})
+		if err != nil {
+			return fmt.Errorf("initialize host data plane storage: %w", err)
+		}
+		handler, err := hostdata.NewHandler(hostdata.Config{
+			Engine:            engine,
+			ServerID:          serverID,
+			UploadTokenSecret: cfg.UploadTokenSecret,
+			AttachmentPolicy:  o.AttachmentPolicy,
+		})
+		if err != nil {
+			return fmt.Errorf("initialize host data plane handler: %w", err)
+		}
+		cert, err := tls.LoadX509KeyPair(cfg.DataTLSCertFile, cfg.DataTLSKeyFile)
+		if err != nil {
+			return fmt.Errorf("load host data plane TLS keypair: %w", err)
+		}
+		dataHandler = handler
+		dataTLSConfig = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		}
 	}
 
 	// Bind IPC with exclusive first-instance ownership. Never fall back to
@@ -70,6 +142,16 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 		_ = ipcLn.Close()
 		return fmt.Errorf("listen on loopback health address: %w", err)
 	}
+	var dataLn net.Listener
+	if dataHandler != nil {
+		rawDataLn, listenErr := net.Listen("tcp", cfg.DataListenAddr)
+		if listenErr != nil {
+			_ = tcpLn.Close()
+			_ = ipcLn.Close()
+			return fmt.Errorf("listen on host data-plane address: %w", listenErr)
+		}
+		dataLn = tls.NewListener(rawDataLn, dataTLSConfig)
+	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -79,6 +161,18 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 		Handler:           httpapi.NewHandler(version),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
+	}
+	var dataSrv *http.Server
+	if dataHandler != nil {
+		// No ReadTimeout/WriteTimeout: multi-gigabyte chunk uploads and
+		// downloads may legitimately run for a long time on slow links.
+		// ReadHeaderTimeout still bounds slow header attacks.
+		dataSrv = &http.Server{
+			Addr:              cfg.DataListenAddr,
+			Handler:           dataHandler,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
 	}
 	ipcSrv := ipc.NewServer(ipc.ServerConfig{Version: version, ServiceMode: o.ServiceMode})
 	provider := o.StatusProvider
@@ -91,14 +185,22 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 		})
 	}
 	if err := mgmtapi.RegisterActions(ipcSrv, provider); err != nil {
+		if dataLn != nil {
+			_ = dataLn.Close()
+		}
 		_ = tcpLn.Close()
 		_ = ipcLn.Close()
 		return fmt.Errorf("register management status actions: %w", err)
 	}
 
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() { errCh <- ipcSrv.Serve(runCtx, ipcLn) }()
 	go func() { errCh <- httpSrv.Serve(tcpLn) }()
+	serving := 2
+	if dataSrv != nil {
+		serving++
+		go func() { errCh <- dataSrv.Serve(dataLn) }()
+	}
 
 	var runErr error
 	stoppedEarly := false
@@ -106,7 +208,7 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 	case <-ctx.Done():
 	case err := <-errCh:
 		stoppedEarly = true
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 			runErr = err
 		}
 	}
@@ -114,13 +216,25 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 	cancel()
 	_ = ipcLn.Close()
 	_ = tcpLn.Close()
+	if dataLn != nil {
+		_ = dataLn.Close()
+	}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	_ = httpSrv.Shutdown(shutdownCtx)
+	if dataSrv != nil {
+		_ = dataSrv.Shutdown(shutdownCtx)
+	}
 	shutdownCancel()
+	// Force-close anything still active after the graceful window so Run
+	// never returns while a listener or connection is still being served.
+	_ = httpSrv.Close()
+	if dataSrv != nil {
+		_ = dataSrv.Close()
+	}
 
-	remaining := 2
+	remaining := serving
 	if stoppedEarly {
-		remaining = 1
+		remaining--
 	}
 	for i := 0; i < remaining; i++ {
 		select {

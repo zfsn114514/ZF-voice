@@ -102,3 +102,97 @@ func TestPipeNameEnvironmentAndValidation(t *testing.T) {
 		t.Fatal("Load() accepted an excessively long IPC endpoint")
 	}
 }
+
+func TestValidateOptionalSectionsDefaultsAndDataPlane(t *testing.T) {
+	// A default config (health + IPC only) has no optional sections.
+	if err := (Config{}).ValidateOptionalSections(); err != nil {
+		t.Fatalf("empty config rejected: %v", err)
+	}
+
+	valid := Config{
+		DataListenAddr:    "0.0.0.0:8443",
+		DataRootDir:       `C:\ZFVoice\data`,
+		UploadTokenSecret: "0123456789abcdef0123456789abcdef",
+		DataTLSCertFile:   `C:\ZFVoice\tls\cert.pem`,
+		DataTLSKeyFile:    `C:\ZFVoice\tls\key.pem`,
+	}
+	if err := valid.ValidateOptionalSections(); err != nil {
+		t.Fatalf("valid data-plane config rejected: %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"missing listen addr", func(c *Config) { c.DataListenAddr = "" }},
+		{"bad listen port", func(c *Config) { c.DataListenAddr = "0.0.0.0:0" }},
+		{"missing data root", func(c *Config) { c.DataRootDir = "" }},
+		{"short upload secret", func(c *Config) { c.UploadTokenSecret = "too-short" }},
+		{"missing tls cert", func(c *Config) { c.DataTLSCertFile = "" }},
+		{"missing tls key", func(c *Config) { c.DataTLSKeyFile = "" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := valid
+			tc.mutate(&c)
+			if err := c.ValidateOptionalSections(); err == nil {
+				t.Fatalf("invalid data-plane config accepted: %+v", c)
+			}
+		})
+	}
+}
+
+func TestValidateOptionalSectionsControlPlane(t *testing.T) {
+	base := Config{
+		ControlPlaneURL:  "https://control.example.com",
+		EnrollmentToken:  "enroll-token",
+		LiveKitPublicURL: "wss://voice.example.com",
+	}
+	if err := base.ValidateOptionalSections(); err != nil {
+		t.Fatalf("valid control-plane config rejected: %v", err)
+	}
+
+	auth := Config{
+		ControlPlaneURL:       "https://control.example.com",
+		ControlPlaneServerID:  "0195f2a0-0000-7000-8000-000000000001",
+		ControlPlaneHostToken: "host-token",
+	}
+	if err := auth.ValidateOptionalSections(); err != nil {
+		t.Fatalf("valid pre-provisioned config rejected: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		cfg  Config
+	}{
+		{"http control plane", Config{ControlPlaneURL: "http://control.example.com"}},
+		{"control plane with path", Config{ControlPlaneURL: "https://control.example.com/api"}},
+		{"control plane with query", Config{ControlPlaneURL: "https://control.example.com?x=1"}},
+		{"credentials without control plane", Config{ControlPlaneServerID: "0195f2a0-0000-7000-8000-000000000001", ControlPlaneHostToken: "host-token"}},
+		{"enrollment without control plane", Config{EnrollmentToken: "token"}},
+		{"server id without host token", Config{ControlPlaneURL: "https://control.example.com", ControlPlaneServerID: "0195f2a0-0000-7000-8000-000000000001"}},
+		{"host token without server id", Config{ControlPlaneURL: "https://control.example.com", ControlPlaneHostToken: "host-token"}},
+		{"non-wss livekit url", Config{ControlPlaneURL: "https://control.example.com", EnrollmentToken: "token", LiveKitPublicURL: "https://voice.example.com"}},
+		{"livekit url with query", Config{ControlPlaneURL: "https://control.example.com", EnrollmentToken: "token", LiveKitPublicURL: "wss://voice.example.com?secret=1"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.cfg.ValidateOptionalSections(); err == nil {
+				t.Fatalf("invalid control-plane config accepted: %+v", tc.cfg)
+			}
+		})
+	}
+}
+
+func TestValidateDataListenAddrAllowsPublicBind(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:8443", "[::]:8443", "127.0.0.1:18443", "data.example.com:443"} {
+		if err := ValidateDataListenAddr(addr); err != nil {
+			t.Fatalf("ValidateDataListenAddr(%q) error = %v", addr, err)
+		}
+	}
+	for _, addr := range []string{"", "8443", "0.0.0.0", "0.0.0.0:99999", "0.0.0.0:abc"} {
+		if err := ValidateDataListenAddr(addr); err == nil {
+			t.Fatalf("ValidateDataListenAddr(%q) accepted invalid address", addr)
+		}
+	}
+}

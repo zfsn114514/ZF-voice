@@ -58,6 +58,7 @@ func runWithShutdown(
 		tracker = livekit.NewStatusTracker()
 		lkSource = tracker
 	}
+	registrationStore := hoststatus.NewMemoryRegistrationStore()
 
 	agg := hoststatus.NewAggregator(hoststatus.AggregatorConfig{
 		Version:         version,
@@ -65,6 +66,7 @@ func runWithShutdown(
 		ProtocolVersion: ipc.ProtocolVersion,
 		StartedAt:       time.Now(),
 		LiveKit:         lkSource,
+		Registration:    registrationStore,
 		PublicReachability: publicReachabilitySource(
 			cfg.PublicURL,
 		),
@@ -72,15 +74,47 @@ func runWithShutdown(
 	phases := &phaseTracker{}
 	statusProvider := stoppingStatusProvider{base: agg, phase: phases.get}
 
+	regDone := make(chan struct{})
+	regManager, regErr := newRegistrationManager(cfg, registrationStore, tracker, serviceMode)
+	if regErr != nil {
+		slog.Warn("控制平面注册配置无效，保持未注册状态", "error", regErr.Error())
+		registrationStore.Set(hoststatus.RegistrationStatus{
+			State:      hoststatus.RegistrationStateFailed,
+			Registered: false,
+			Reason:     "control-plane registration configuration is invalid",
+		})
+		close(regDone)
+	} else if regManager == nil {
+		close(regDone)
+	} else {
+		go func() {
+			defer close(regDone)
+			if err := regManager.Run(apiCtx); err != nil && apiCtx.Err() == nil {
+				slog.Error("控制平面注册/心跳已停止", "error", err.Error())
+			}
+		}()
+	}
+
 	apiDone := make(chan error, 1)
 	apiFinished := make(chan struct{})
 	go func() {
 		defer close(apiFinished)
-		apiDone <- host.Run(
-			apiCtx, cfg, version,
+		hostOpts := []host.Option{
 			host.WithServiceMode(serviceMode),
 			host.WithStatusProvider(statusProvider),
+		}
+		if cfg.DataListenAddr != "" {
+			if serverID := resolvedHostServerID(cfg, serviceMode); serverID != "" {
+				hostOpts = append(hostOpts, host.WithDataPlaneServerID(serverID))
+			}
+		}
+		apiDone <- host.Run(
+			apiCtx, cfg, version,
+			hostOpts...,
 		)
+		// Registration shares apiCtx and must stop before shutdown is reported
+		// complete; it exits promptly on context cancellation.
+		<-regDone
 	}()
 
 	lkDone := make(chan struct{})

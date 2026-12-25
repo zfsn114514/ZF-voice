@@ -4,6 +4,7 @@ package secretstore
 
 import (
 	"bytes"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -33,6 +34,29 @@ func TestDPAPIRejectsEmptyInput(t *testing.T) {
 	}
 	if _, err := Unprotect(nil); err == nil {
 		t.Fatal("Unprotect() accepted empty input")
+	}
+}
+
+func TestNamedSecretPathValidation(t *testing.T) {
+	for _, name := range []string{"livekit", "host-credentials", "a1"} {
+		if !validSecretName(name) {
+			t.Fatalf("validSecretName(%q) = false, want true", name)
+		}
+		path, err := NamedPath(name)
+		if err != nil {
+			t.Fatalf("NamedPath(%q) error = %v", name, err)
+		}
+		if filepath.Base(path) != name+".dpapi" {
+			t.Fatalf("NamedPath(%q) = %q, want %s.dpapi", name, path, name)
+		}
+	}
+	for _, name := range []string{"", "..", "../livekit", `a\b`, "/abs", "UPPER", "has space", "x/y", ".hidden", "a234567890123456789012345678901234"} {
+		if validSecretName(name) {
+			t.Fatalf("validSecretName(%q) = true, want false", name)
+		}
+		if _, err := NamedPath(name); err == nil {
+			t.Fatalf("NamedPath(%q) accepted an invalid name", name)
+		}
 	}
 }
 
