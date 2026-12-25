@@ -17,10 +17,10 @@ type processJob struct {
 	err    error
 }
 
-func newProcessJob() (processJob, error) {
+func newProcessJob() (*processJob, error) {
 	handle, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		return processJob{}, err
+		return nil, err
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -34,7 +34,7 @@ func newProcessJob() (processJob, error) {
 		_ = windows.CloseHandle(handle)
 		return processJob{}, err
 	}
-	return processJob{handle: handle}, nil
+	return &processJob{handle: handle}, nil
 }
 
 func (j processJob) Assign(cmd *exec.Cmd) error {
