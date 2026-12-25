@@ -10,6 +10,10 @@
 //     `pbkdf2-sha256$100000$<saltB64url>$<hashB64url>` and verified with a
 //     constant-time byte comparison. Plaintext passwords never leave memory and
 //     are never written to responses, audit logs or the database.
+//   - Legacy accounts migrated from `voice_users` may still hold a
+//     `pbkdf2-sha512$<iter>$<saltHex>$<hashHex>` hash (iter 1..100000, salt fed
+//     to PBKDF2 as ASCII hex text). It is verified only by an exact regex and
+//     upgraded transparently to pbkdf2-sha256 on the next successful login.
 //   - Session tokens are opaque random values; only their SHA-256 hash is stored
 //     in `sessions.token_hash`.
 //   - Login failures never distinguish unknown user vs. wrong password.
@@ -50,6 +54,15 @@ const PBKDF2_SALT_BYTES = 16;
 const PBKDF2_KEY_BYTES = 32;
 const PASSWORD_HASH_RE = /^pbkdf2-sha256\$([0-9]{1,7})\$([A-Za-z0-9_-]{16,64})\$([A-Za-z0-9_-]{32,128})$/;
 const MAX_PBKDF2_ITERATIONS = 1_000_000;
+// Legacy records migrated from the old `voice_users.password_rec` use
+// PBKDF2-HMAC-SHA512 with the salt stored as 32 lowercase hex characters that
+// were fed to PBKDF2 as ASCII/UTF-8 text (not hex-decoded). Only iterations
+// 1..100000 are accepted: Workers' PBKDF2 cap, and records that needed more
+// (e.g. 120000 / missing iter) are migrated with password_hash = NULL.
+const LEGACY_PBKDF2_PREFIX = 'pbkdf2-sha512';
+const LEGACY_PBKDF2_MAX_ITERATIONS = 100_000;
+const LEGACY_PBKDF2_KEY_BITS = 512;
+const LEGACY_PASSWORD_HASH_RE = /^pbkdf2-sha512\$(0|[1-9][0-9]{0,6})\$([0-9a-f]{32})\$([0-9a-f]{128})$/;
 // Fixed salt used only to burn comparable CPU time when an account is missing.
 const DUMMY_SALT = new Uint8Array(PBKDF2_SALT_BYTES);
 
@@ -71,6 +84,43 @@ async function derivePasswordBits(password, salt, iterations) {
   return new Uint8Array(bits);
 }
 
+async function deriveLegacyPasswordBits(password, saltHex, iterations) {
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    textEncoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: textEncoder.encode(saltHex), iterations, hash: 'SHA-512' },
+    keyMaterial,
+    LEGACY_PBKDF2_KEY_BITS,
+  );
+  return new Uint8Array(bits);
+}
+
+function hexToBytes(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) {
+    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+/** True only for strictly formatted, verifiable legacy PBKDF2-SHA512 hashes. */
+export function isLegacyPasswordHash(storedHash) {
+  if (typeof storedHash !== 'string') return false;
+  const match = LEGACY_PASSWORD_HASH_RE.exec(storedHash);
+  if (!match) return false;
+  const iterations = Number(match[1]);
+  return (
+    Number.isSafeInteger(iterations) &&
+    iterations >= 1 &&
+    iterations <= LEGACY_PBKDF2_MAX_ITERATIONS
+  );
+}
+
 /** Hashes a plaintext password into the stored pbkdf2-sha256 format (<= 255 chars). */
 export async function hashPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(PBKDF2_SALT_BYTES));
@@ -85,9 +135,34 @@ function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
+async function verifyLegacyPassword(password, storedHash) {
+  const match = LEGACY_PASSWORD_HASH_RE.exec(storedHash);
+  if (!match) return false;
+  const iterations = Number(match[1]);
+  if (
+    !Number.isSafeInteger(iterations) ||
+    iterations < 1 ||
+    iterations > LEGACY_PBKDF2_MAX_ITERATIONS
+  ) {
+    return false;
+  }
+  const expected = hexToBytes(match[3]);
+  if (expected.length !== LEGACY_PBKDF2_KEY_BITS / 8) return false;
+  let derived;
+  try {
+    derived = await deriveLegacyPasswordBits(password, match[2], iterations);
+  } catch {
+    return false;
+  }
+  return constantTimeEqual(derived, expected);
+}
+
 /** Verifies a password against a stored hash. Unknown formats fail closed. */
 export async function verifyPassword(password, storedHash) {
   if (typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith(`${LEGACY_PBKDF2_PREFIX}$`)) {
+    return verifyLegacyPassword(password, storedHash);
+  }
   const match = PASSWORD_HASH_RE.exec(storedHash);
   if (!match) return false;
   const iterations = Number(match[1]);
@@ -105,6 +180,37 @@ export async function verifyPassword(password, storedHash) {
   if (salt.length !== PBKDF2_SALT_BYTES || expected.length !== PBKDF2_KEY_BYTES) return false;
   const derived = await derivePasswordBits(password, salt, iterations);
   return constantTimeEqual(derived, expected);
+}
+
+/**
+ * Transparently re-hashes a verified legacy PBKDF2-SHA512 password into the
+ * current PBKDF2-SHA256 format. Best-effort: any failure is logged without
+ * secrets and never fails the already-verified login. The conditional UPDATE
+ * on the old hash keeps a concurrent password change from being overwritten.
+ */
+async function upgradeLegacyPasswordIfNeeded(ctx, account, password, nowText) {
+  if (!isLegacyPasswordHash(account.password_hash)) return;
+  try {
+    const upgradedHash = await hashPassword(password);
+    await run(
+      ctx.db,
+      'UPDATE accounts SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = ?',
+      upgradedHash,
+      nowText,
+      account.id,
+      account.password_hash,
+    );
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        event: 'legacy_password_upgrade_failed',
+        requestId: ctx.requestId ?? null,
+        accountId: account.id,
+        name: error?.name ?? 'Error',
+      }),
+    );
+  }
 }
 
 async function burnPasswordTime(password) {
@@ -406,6 +512,7 @@ export function registerAccountRoutes(router, deps) {
         const now = c.now();
         const createdAt = nowIso(now);
         const frozenCtx = { ...c, now: () => now };
+        await upgradeLegacyPasswordIfNeeded(c, account, password, createdAt);
         const created = await createSessionRecord(frozenCtx, account.id, { ttlSeconds: 86_400 });
         await run(c.db, 'UPDATE sessions SET last_seen_at = ? WHERE id = ?', createdAt, created.sessionId);
 
