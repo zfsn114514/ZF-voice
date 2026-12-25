@@ -26,7 +26,7 @@ func TestProcessManagerStartStopAndLog(t *testing.T) {
 	logPath := filepath.Join(dir, "logs", "livekit.log")
 	manager, err := NewProcessManager(ProcessConfig{
 		Executable: "/bin/sh",
-		Args:       []string{"-c", "echo livekit-started; sleep 30"},
+		Args:       []string{"-c", "echo livekit-started; exec sleep 30"},
 		LogPath:    logPath,
 	})
 	if err != nil {
