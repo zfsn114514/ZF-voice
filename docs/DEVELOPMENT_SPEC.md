@@ -89,9 +89,9 @@ Platform-specific audio behavior must be documented and tested. A feature is not
 
 Preserve existing real-time text chat and file transfer, including validation and channel authorization behavior.
 
-The source audit must establish exact supported file types, size limits, storage backends, retention behavior, and message persistence. Existing implementation details must not be guessed or accidentally reduced.
+**New-project attachment limit: 5 GB (5,000,000,000 bytes) per file.** This supersedes the legacy 8 MiB limit. Large attachments must use resumable chunked uploads, server-side streaming to disk/object storage, integrity verification, and resumable/range-capable downloads. Do not buffer an entire multi-gigabyte file in Worker memory or proxy the full file through Cloudflare Workers, Cloudflare Tunnel, or KV.
 
-Distinguish transient in-memory message buffers from durable chat history.
+The source audit must establish exact legacy supported file types, storage backends, retention behavior, and message persistence. The existing file-type allowlist is a migration baseline, not permission to silently narrow supported formats. Distinguish transient in-memory message buffers from durable chat history.
 
 ## 9. Screen sharing and live streaming
 
