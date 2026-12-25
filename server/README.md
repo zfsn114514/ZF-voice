@@ -99,11 +99,12 @@ ZFVOICE_PUBLIC_URL=https://voice.example.com:8443 go run ./cmd/zfvoice-server
 - 数据面仅在以上配置全部有效时启动；配置/证书/存储/RootDir 任一步失败时主机在绑定任何监听前退出，不会半启动。
 - 上传令牌由 Worker 签发（900 秒 TTL，HMAC-SHA256），主机校验 `typ/serverId/iat/exp/maxBytes/chunkSize` 与常量时间签名；附件下载/删除每次经注入的 `hostdata.AttachmentPolicy` 重新鉴权，**当前未接入下载凭据策略时默认 fail closed 返回 403**（v1 契约未定义可由主机本地验签的 download token，属已记录缺口）。
 - 数据面运行期间每 10 分钟自动清理过期上传会话的临时分块与暂存文件并释放配额（`CleanupExpired`，过期状态元数据保留为 `expired`）。
+- 主机启动时在绑定任何监听前对数据卷执行一次全盘对账（`filetransfer.Engine.Reconcile`，幂等）：删除无 `session.json` 的残留上传目录；删除 `.part`、`assemble.tmp`、`*.tmp` 原子写临时文件、活跃会话中未记录的分块文件以及终态会话的临时文件（已记录分块保留）；删除无元数据的孤儿对象、已标记删除却仍残留的对象文件，以及未被任何已完成会话引用的孤儿附件（元数据+对象，配额释放原因 `reconciled`）；对元数据存在但对象缺失的附件写入删除墓碑并释放配额（原因 `deleted`）。已记录分块缺失/大小不符的会话、对象与元数据大小不一致的活附件只记入报告不自动修改（日志记录不一致计数，需人工处理）；对账中的单条失败记录告警而不掩盖，也不阻止其余附件继续可访问。
 - 状态码与错误信封遵循冻结契约（23 个错误码、`X-Protocol-Version`、`X-Request-Id`、`Cache-Control: no-store`）；创建/完成幂等缓存当前为进程内（重启后同一 `Idempotency-Key` 会新建会话）。
 - 上传/下载带宽限制按方向共享令牌桶整形（每方向默认突发一秒流量、单方向上限 64 MiB；0 表示不限速）；分块请求体与下载响应体以 32 KiB 粒度计费并形成背压，客户端断开时等待随请求上下文取消。JSON 控制请求（创建/查询/完成/中止）不受带宽整形影响。
 - 二进制签名校验（`filetransfer.DefaultContentValidator`）在块 0 写入与完成时执行，非法前缀返回 415 `unsupported_media_type` 且不推进会话。
 - 请求级速率限制：上传方向（创建/查询/写块/完成/中止）与下载/删除方向各有三个独立的固定一分钟窗口内存计数桶（服务器、频道、用户维度）；任一维度超限即返回 `429 rate_limited` 与整数秒 `Retry-After`（≥1），且在被拒前不读取请求体、不触碰会话/幂等缓存/引擎状态。所有数据面响应（含错误、405、未认证与未启用维度）都带 `X-RateLimit-Limit/Remaining/Reset`：未经过限流桶的响应（鉴权失败、版本不支持、未知路由等）返回 `0/0/0` 哨兵且不消耗额度，已认证请求上报生效桶中最紧的一组值（`Reset` 为 Unix 秒）；非 429 响应不含 `Retry-After`。桶为进程内存有界（上限 10000，按插入顺序淘汰最旧），重启/多实例不共享；延迟或带宽整形在 429 之后判定，超限请求不进入带宽等待。默认值见上表，负值/非法值使主机启动失败，仅设置限流而数据面未启用也视为配置错误。
-- 尚未实现：真实 5 GB 与真实网络断点续传端到端验收、孤儿对象对账、多段 Range（当前拒绝）、跨重启的请求限流计数与跨实例共享配额。详见 [ADR-0006](../docs/architecture/decisions/0006-host-file-transfer.md) 与 [ADR-0007](../docs/architecture/decisions/0007-host-controlplane-registration.md)。
+- 尚未实现：真实 5 GB 与真实网络断点续传端到端验收、运行期周期性孤儿对账（当前仅启动时对账；不一致条目仅报告不自动修复）、多段 Range（当前拒绝）、跨重启的请求限流计数与跨实例共享配额。详见 [ADR-0006](../docs/architecture/decisions/0006-host-file-transfer.md) 与 [ADR-0007](../docs/architecture/decisions/0007-host-controlplane-registration.md)。
 
 ## Windows 服务操作
 

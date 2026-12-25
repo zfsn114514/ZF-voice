@@ -129,6 +129,27 @@ func Run(ctx context.Context, cfg config.Config, version string, opts ...Option)
 		if err != nil {
 			return fmt.Errorf("initialize host data plane storage: %w", err)
 		}
+		// Reconcile the data volume before serving any request: remove crash
+		// leftovers (stray upload dirs, temp files, orphan objects/metadata)
+		// and report inconsistencies without auto-modifying recorded chunks.
+		// Failure to clean individual leftovers is logged, not hidden; the
+		// data plane still starts so existing attachments remain reachable.
+		reconcileReport, reconcileErr := engine.Reconcile(ctx)
+		if reconcileErr != nil {
+			slog.Warn("主机数据面存储对账存在错误", "error", reconcileErr.Error())
+		}
+		if !reconcileReport.Empty() {
+			slog.Info("主机数据面存储对账完成",
+				"strayUploadDirsRemoved", reconcileReport.StrayUploadDirsRemoved,
+				"tempFilesRemoved", reconcileReport.TempFilesRemoved,
+				"orphanObjectsRemoved", reconcileReport.OrphanObjectsRemoved,
+				"deletedObjectsRemoved", reconcileReport.DeletedObjectsRemoved,
+				"orphanAttachmentsRemoved", reconcileReport.OrphanAttachmentsRemoved,
+				"metadataMarkedDeleted", reconcileReport.MetadataMarkedDeleted,
+				"quotaBytesReleased", reconcileReport.QuotaBytesReleased,
+				"inconsistentSessions", len(reconcileReport.InconsistentSessions),
+				"inconsistentAttachments", len(reconcileReport.InconsistentAttachments))
+		}
 		handler, err := hostdata.NewHandler(hostdata.Config{
 			Engine:                           engine,
 			ServerID:                         serverID,

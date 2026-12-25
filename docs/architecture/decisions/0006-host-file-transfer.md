@@ -1,6 +1,6 @@
 # ADR-0006：服主主机侧 5 GB 分块上传与 Range 下载引擎
 
-- 状态：已提议（核心存储/策略引擎、主机 HTTPS 数据面、带宽整形与按维度请求级限流已落地并有单元测试；真实网络与真实 5 GB 传输验收仍待后续任务）
+- 状态：已提议（核心存储/策略引擎、主机 HTTPS 数据面、带宽整形、按维度请求级限流与启动存储对账已落地并有单元测试；真实网络与真实 5 GB 传输验收仍待后续任务）
 - 关联任务：E-02（5 GB 分块上传与续传）、E-03（附件下载、Range 与删除）
 - 前置决策：[ADR-0001](0001-local-management-ipc.md)、[ADR-0002](0002-host-livekit-status-api.md)、[ADR-0003](0003-api-contract.md)、[ADR-0004](0004-d1-data-model.md)
 - 实现位置：`server/internal/filetransfer`（Go 1.23，仅标准库）
@@ -39,11 +39,11 @@
 - `Complete` 重新鉴权并复核配额（`AdditionalBytes=0` 的复核调用），校验 `totalBytes ≤ 5,000,000,000`、`uploadedBytes == totalBytes`、分块索引从 0 连续且长度与总数一致，并将分块按索引顺序流式拼接到会话目录内的 `assemble.tmp`，同时增量计算全文件 SHA-256；内存占用恒定。
 - 摘要匹配后 `os.Rename(assemble.tmp, objects/<attachmentId>)` 原子落位，随后原子写附件元数据与会话完成状态；若元数据/会话持久化失败则尽力回滚对象与元数据并保持会话 `active`，分块保留可重试。同一会话重复完成且参数一致时幂等返回原结果，参数不同返回 `conflict`。
 - 提交后删除临时分块，但保留会话完成状态与分块记录以便续查与幂等重试。
-- 崩溃窗口说明：进程若恰在对象重命名与元数据/会话持久化之间崩溃，可能留下孤儿对象或未反映提交的会话；本任务不做全盘 fsck，后续接线/运维任务需补充孤儿对账。
+- 崩溃窗口说明：进程若恰在对象重命名与元数据/会话持久化之间崩溃，可能留下孤儿对象或未反映提交的会话；由启动时的 `Engine.Reconcile` 对账处理（见 §10），不作周期性全盘 fsck。
 
 ### 5. 配额、过期与删除
 
-- `QuotaChecker` 在创建（预留已知 `totalBytes`，未知时按 5,000,000,000 最坏情况预留）与完成（复核）时调用，任何拒绝映射为 `quota_exceeded`；`OnQuotaRelease` 在以下情形同步通知：中止/过期释放全部预留、删除附件释放已提交字节、未知总数会话完成后把最坏预留缩减为实际提交大小（`completed`）。
+- `QuotaChecker` 在创建（预留已知 `totalBytes`，未知时按 5,000,000,000 最坏情况预留）与完成（复核）时调用，任何拒绝映射为 `quota_exceeded`；`OnQuotaRelease` 在以下情形同步通知：中止/过期释放全部预留、删除附件释放已提交字节、未知总数会话完成后把最坏预留缩减为实际提交大小（`completed`），以及启动对账墓碑化缺失对象的附件（`deleted`）或删除未被已完成会话引用的孤儿附件（`reconciled`，见 §10）。
 - `Abort`（幂等）与惰性/扫描过期（`CleanupExpired`）删除临时分块、清空分块记录与已上传字节、持久化终态并释放配额。完成态不因 TTL 转为过期。
 - `DeleteAttachment` 鉴权后删除对象、持久化 `deletedAt` 并释放配额；之后下载/删除均返回 `not_found`。
 
@@ -77,6 +77,20 @@
 - `X-RateLimit-Limit/Remaining/Reset`（Unix 秒）出现在**所有**响应上：未经过限流桶的响应（未认证/鉴权失败、协议版本不支持、未知路由、405、非法路径、未启用维度）返回 `0/0/0` 哨兵且不消耗额度；已认证请求上报生效桶中最紧的一组值（拒绝优先，再取更大 `RetryAfter`、更小 `Remaining/Limit`、更大 `Reset`）；非 429 响应不携带 `Retry-After`；直接调用 `writeHTTPError` 的测试/内部错误路径同样补齐哨兵头。
 - 未验证：计数为进程内内存状态，不跨重启/多实例共享，未做真实网络压测（并发与精确 `Retry-After` 由注入时钟的单元测试验证）。
 
+### 10. 启动存储对账（`filetransfer.Engine.Reconcile`）
+
+- `Reconcile(ctx) (ReconcileReport, error)` 遍历数据卷并修复崩溃残留；`host.Run` 在创建引擎后、绑定任何监听前调用一次，把非空报告与错误以结构化日志记录（错误只告警，不掩盖失败，也不阻止其余附件继续可访问）。方法要求调用时没有并发的写操作（仅启动期），单条失败继续处理并返回合并错误，重复执行幂等且一致存储返回空报告。
+- 清理动作与对应报告字段：
+  - 无 `session.json` 的 `uploads/<id>` 目录 → 删除整个目录（`StrayUploadDirsRemoved`）；
+  - `.part`、`assemble.tmp`、`session.json.tmp`、`metadata/*.json.tmp`、活跃会话中未记录的分块文件（含崩溃在重命名与 `session.json` 落盘之间的文件）以及终态（completed/aborted/expired）会话残留的临时文件 → 删除（`TempFilesRemoved`）；活跃会话已记录且大小一致的分块保留；
+  - 无元数据记录的 `objects/<uuid>` → 删除（`OrphanObjectsRemoved`）；
+  - 元数据已标记 `deletedAt` 却仍存在的对象文件 → 删除（`DeletedObjectsRemoved`）；
+  - 活元数据 + 对象未被任何 `completed` 会话引用（崩溃在元数据落盘与会话完成之间）→ 对象与元数据删除，配额按 `ReleaseReasonReconciled`（`"reconciled"`）释放（`OrphanAttachmentsRemoved`、`QuotaBytesReleased`）；
+  - 活元数据但对象缺失（删除对象后崩溃于墓碑落盘前，或外部丢失）→ 写入删除墓碑并持久化，配额按 `ReleaseReasonDeleted` 释放（`MetadataMarkedDeleted`、`QuotaBytesReleased`）；
+  - `objects/` 中非 UUID 文件、`uploads/` 根下散落文件、`metadata/` 中非 `.json(.tmp)` 文件不属于存储布局，保守忽略不删除。
+- 只报告不自动修改的不一致项：活跃会话记录的分块文件缺失或大小不符（`InconsistentSessions`，保留现场，完成会失败直到人工处理）；已完成会话引用的活附件对象不是普通文件或大小与元数据不符（`InconsistentAttachments`）。对账不会把损坏会话重置为可续传，也不会丢弃仍被记录的分块文件。
+- 对账只作用于本机数据卷，不访问 Worker/D1；不取代运行期每 10 分钟的 `CleanupExpired`。运行期崩溃残留要等下次启动对账清理（暂无周期性孤儿对账）。
+
 ## 验证证据
 
 - 命令（工作目录 `server/`，Go 1.23.12 windows/amd64）：
@@ -92,13 +106,14 @@
   - 未运行 `go test -race`（本机无 gcc）。
 - 验证覆盖（限流新增）：固定窗口/对齐/时钟回拨/`Retry-After` 向上取整（注入时钟）、多键原子与最紧桶、键独立、桶上限淘汰、100/500 并发不超额；`hostdata` 覆盖五个上传端点与下载/删除端点 429、未读请求体/不改会话状态/不写幂等缓存、上传与下载独立、三维度独立与跨频道/用户隔离、下载维度取自策略并可回退主机 `serverID`、窗口重置恢复、鉴权失败与 405/非法路径/未启用维度返回 `0/0/0` 且不消耗额度、200/206/416/400/413 响应头、40 并发仅放行剩余额度、429 优先于带宽整形（不增加 `BandwidthWait`）、六个配置变量的默认值/显式 0/非法与非数据面拒绝。
 - 单元测试覆盖：0 字节（已知/未知总数）；恰好 `chunkSize` 与 `chunkSize+1`；5 GB 超限创建/完成、5 GB 恰好可创建、597 块边界、索引 596 接收/597 拒绝、16 MiB 分块下未知总数接近 5 GB 的写入封印（均不实际写入 5 GB）；重复块幂等与冲突；乱序块；未知总数由最后一块推断且完成必须显式提供总数；摘要不匹配重试；断点续传与重开 store（含完成态/中止态/过期态持久化与损坏状态拒绝）；模拟磁盘写失败（临时文件/重命名/会话持久化/暂存文件/附件元数据/会话提交后回滚）；权限撤销覆盖全部操作且不产生状态变更；配额预留/超限/完成复核/释放/未知总数完成缩减；并发同会话、多会话、重复块与同索引冲突；过期惰性转换与扫描清理；Range 各类单段边界与非法/多段/越界；文件名路径穿越/保留名/控制字符；MIME 白名单与扩展名不匹配拒绝；全部白名单二进制/文本类型的正反签名样例、MP3/MP4 边界、块 0 立即拒绝且不改变会话、乱序先写块 1、短文件与 0 字节二进制拒绝、重启后完成时复查旧会话、自定义 `ContentValidator` 注入；hostdata 测试覆盖 PUT 返回 415 统一错误信封且不泄露内容、会话不前进、随后合法块可完成，以及 0 字节二进制完成拒绝。
+- 启动对账验证（新增部分）：`go test -count=1 -run 'TestReconcile' ./internal/filetransfer` 与 `go test -count=1 ./internal/filetransfer ./internal/host` 全部 `ok`（`reconcile_test.go` 覆盖残留上传目录与各类临时文件清理后会话仍可续传完成、终态会话清理、孤儿对象与已删除元数据残留对象清理、对象缺失时写墓碑并释放配额、未被已完成会话引用的孤儿附件删除并释放 `reconciled` 配额、分块缺失/大小不符与对象大小不一致仅报告且保留现场、一致存储空报告且忽略未知条目、取消上下文、二次对账幂等；`host/dataplane_test.go` 验证 `Run` 在监听前完成对账）。
 - 流式内存证明：16 MiB 文件（16×1 MiB 分块）上传+提交、打开下载与流式读取期间 `runtime.ReadMemStats` 的 `HeapAlloc` 增量约数 KB（测试阈值 6 MiB，远小于 16 MiB 文件）；同时断言引擎向源 `io.Reader` 请求的最大缓冲区不超过 32 KiB 固定拷贝缓冲区。
 
 ## 已知限制与未完成项
 
-- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；带宽整形见 §8，按维度请求级限流、`X-RateLimit-*` 响应头与 429 `rate_limited` + `Retry-After` 见 §9。
+- **HTTP 路由边界**：`server/internal/hostdata` 与 `server/internal/host` 已实现 `/v1/host/*` 数据面路由（Bearer upload token、统一错误信封、416 `Content-Range: bytes */size`、幂等与过期清理）；带宽整形见 §8，按维度请求级限流、`X-RateLimit-*` 响应头与 429 `rate_limited` + `Retry-After` 见 §9，启动存储对账见 §10。
 - **未实测真实 5 GB 传输**：上限、块数、写入封印与完成阶段均以边界逻辑与拒绝路径验证，未在真实磁盘/网络写入 5 GB；真实带宽与并发最优分块大小仍待验证（E-02 契约中标注为工程参数待验证）。
-- **未实现**多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账、跨重启/跨实例共享的请求限流计数。
+- **未实现**多段 Range、S3 兼容后端、运行期周期性孤儿对账（仅启动时对账；不一致条目仅报告不自动修复）、跨重启/跨实例共享的请求限流计数。
 - 请求级限流与带宽整形均为进程内实现，未在真实网络环境做压力/吞吐验收。
 - 二进制签名校验仅覆盖魔数/前缀，不解析 OOXML 包结构或 MP4 内部盒，不替代病毒扫描或更深层格式校验。
 - 本机无 gcc，未运行 `go test -race`；并发正确性由每会话互斥锁、原子重命名与并发测试验证。

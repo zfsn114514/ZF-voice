@@ -113,6 +113,10 @@ const (
 	// (unknown total at creation) that is returned once the actual committed
 	// size is known. The committed bytes remain accounted until deletion.
 	ReleaseReasonCompleted = "completed"
+	// ReleaseReasonReconciled reports committed bytes released because a
+	// startup reconciliation pass removed an attachment that no completed
+	// upload session referenced (crash leftover).
+	ReleaseReasonReconciled = "reconciled"
 )
 
 // QuotaRelease describes storage reservation or committed bytes that no longer
@@ -129,9 +133,9 @@ type QuotaRelease struct {
 
 // QuotaReleaseFunc is notified after an aborted/expired upload session releases
 // its reservation, when completion shrinks a worst-case unknown-total
-// reservation to the actual committed size, or after a committed attachment is
-// deleted. It runs synchronously after the state change; errors cannot be
-// returned.
+// reservation to the actual committed size, after a committed attachment is
+// deleted, and when Engine.Reconcile tombstones or removes orphan attachments.
+// It runs synchronously after the state change; errors cannot be returned.
 type QuotaReleaseFunc func(ctx context.Context, release QuotaRelease)
 
 // MIMEValidator validates an attachment MIME type together with its sanitized

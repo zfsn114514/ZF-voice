@@ -226,6 +226,72 @@ func TestRunCleansUpExpiredUploadSessions(t *testing.T) {
 	}
 }
 
+func TestRunReconcilesDataVolumeAtStartup(t *testing.T) {
+	cfg := dataPlaneConfig(t)
+	strayID := "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9a11"
+	orphanID := "0190a5b0-1c2d-7e3f-8a4b-5c6d7e8f9a12"
+	strayDir := filepath.Join(cfg.DataRootDir, "uploads", strayID)
+	if err := os.MkdirAll(filepath.Join(strayDir, "chunks"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(strayDir, "chunks", "0.part"), []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orphanObject := filepath.Join(cfg.DataRootDir, "objects", orphanID)
+	if err := os.MkdirAll(filepath.Dir(orphanObject), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orphanObject, []byte("orphan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	metaTemp := filepath.Join(cfg.DataRootDir, "metadata", orphanID+".json.tmp")
+	if err := os.MkdirAll(filepath.Dir(metaTemp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(metaTemp, []byte("temp"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg, "test") }()
+
+	healthClient := &http.Client{Timeout: time.Second}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		resp, err := healthClient.Get("http://" + cfg.ListenAddr + "/healthz")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("host did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Reconciliation runs before any listener is bound, so once the health
+	// endpoint answers every seeded crash leftover must already be gone.
+	for _, path := range []string{strayDir, orphanObject, metaTemp} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			cancel()
+			t.Fatalf("startup reconcile leftover still exists at %s (err=%v)", path, err)
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("host did not stop after context cancellation")
+	}
+}
+
 func TestRunRejectsInvalidDataPlaneConfigWithoutBinding(t *testing.T) {
 	cases := []struct {
 		name    string
