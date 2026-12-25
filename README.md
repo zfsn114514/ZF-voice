@@ -38,7 +38,7 @@ Cloudflare 仅承担控制面职责，不作为实时媒体中继。网络条件
 
 新产品还将支持跨服务器直播发现与多路直播同时观看。
 
-详细内容请参阅：[开发规格说明](docs/DEVELOPMENT_SPEC.md)、[迁移审计记录](docs/MIGRATION_AUDIT.md) 和 [LiveKit 自托管节点运行规范](docs/LIVEKIT_HOSTING.md)。
+详细内容请参阅：[开发规格说明](docs/DEVELOPMENT_SPEC.md)、[Agent 开发任务与执行指南](docs/AGENT_TASKS.md)、[目标架构](docs/ARCHITECTURE.md)、[迁移审计记录](docs/MIGRATION_AUDIT.md) 和 [LiveKit 自托管节点运行规范](docs/LIVEKIT_HOSTING.md)。
 
 ## 仓库结构
 
@@ -47,6 +47,7 @@ Cloudflare 仅承担控制面职责，不作为实时媒体中继。网络条件
 - `server/` —— Go 自托管主机服务，包含本机健康/就绪检查、Windows Service 基础能力，以及已实现的 LiveKit v1.14.1 Windows AMD64 发行资产校验和安全解压安装器。
 - `client/` —— Flutter Windows / Android 客户端基础界面；平台工程生成与 Flutter 构建验证尚未完成。
 - `docs/DEVELOPMENT_SPEC.md` —— 产品需求与验收标准。
+- `docs/AGENT_TASKS.md` —— Agent 开发任务拆分、执行流程、测试标准和完成定义。
 - `docs/ARCHITECTURE.md` —— 系统边界与模块通信方式。
 - `docs/MIGRATION_AUDIT.md` —— 原项目代码审计与功能迁移追踪。
 - `docs/LIVEKIT_HOSTING.md` —— LiveKit 版本、网络端口和自托管运行要求。
