@@ -75,3 +75,10 @@ go run ./cmd/zfvoice-server -listen 127.0.0.1:17891
 
 
 Windows 服务身份：安装时显式配置为 `LocalSystem`。DPAPI 当前使用用户范围保护，因此密钥只能由该服务身份解密；管理 UI 不应直接读取或解密服务密钥，后续通过受认证的本机 IPC 请求服务完成配置操作。
+
+
+### LiveKit 发行版安装器
+
+- 已加入 LiveKit Server `v1.14.1` Windows AMD64 固定版本安装器：下载官方 ZIP 后先验证 SHA-256，再仅提取 `livekit-server.exe` 到独立版本目录。
+- 下载体积、可执行文件解压体积均有限制；拒绝非 HTTPS 地址、摘要不匹配、重复版本目录和重复可执行文件条目。
+- 安装器目前是独立模块，尚未接入 Windows Service 安装向导，也尚未完成真实 Windows 主机的网络/防火墙端到端部署验证。
