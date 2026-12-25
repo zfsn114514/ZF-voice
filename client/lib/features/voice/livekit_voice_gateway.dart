@@ -36,6 +36,14 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
   bool _active = false;
   bool _disposed = false;
 
+  /// 当前采集选项；设备与处理开关变化时更新，下次发布或重启轨道时生效。
+  lk.AudioCaptureOptions _captureOptions = const lk.AudioCaptureOptions();
+
+  /// 已有采集轨道时，处理选项需要重启轨道才能应用。
+  bool _captureOptionsDirty = false;
+
+  StreamSubscription<List<lk.MediaDevice>>? _deviceSubscription;
+
   @override
   Stream<VoiceGatewayEvent> get events => _events.stream;
 
@@ -106,8 +114,17 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
     if (local == null) {
       throw VoiceGatewayFailure(VoiceFailureKind.internal, '尚未加入语音房间');
     }
+    final bool hadTrack = _localAudioTrack != null;
     try {
-      await local.setMicrophoneEnabled(enabled);
+      await local.setMicrophoneEnabled(
+        enabled,
+        audioCaptureOptions: _captureOptions,
+      );
+      if (enabled && hadTrack && _captureOptionsDirty) {
+        // 已存在的采集轨道不会因传入新选项而重建；显式重启以应用设备/处理设置。
+        await _localAudioTrack?.restartTrack(_captureOptions);
+        _captureOptionsDirty = false;
+      }
     } catch (_) {
       throw VoiceGatewayFailure(
         VoiceFailureKind.media,
@@ -117,12 +134,171 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
   }
 
   @override
+  bool get supportsOutputSelection => lk.lkPlatformIsDesktop();
+
+  @override
+  Future<List<VoiceAudioDevice>> listAudioDevices(
+    VoiceAudioDeviceKind kind,
+  ) async {
+    _listenDeviceChanges();
+    try {
+      final List<lk.MediaDevice> devices =
+          kind == VoiceAudioDeviceKind.input
+              ? await lk.Hardware.instance.audioInputs()
+              : await lk.Hardware.instance.audioOutputs();
+      return <VoiceAudioDevice>[
+        for (final lk.MediaDevice device in devices)
+          VoiceAudioDevice(
+            id: device.deviceId,
+            label: device.label,
+            kind: kind,
+          ),
+      ];
+    } catch (_) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '无法读取音频设备列表，请检查系统权限',
+      );
+    }
+  }
+
+  @override
+  Future<void> selectAudioDevice(VoiceAudioDevice device) async {
+    _listenDeviceChanges();
+    try {
+      if (device.kind == VoiceAudioDeviceKind.output) {
+        if (!supportsOutputSelection) {
+          throw VoiceGatewayFailure(
+            VoiceFailureKind.media,
+            '当前平台不支持切换扬声器',
+          );
+        }
+        final lk.MediaDevice? output = await _findDevice(
+          device.id,
+          isInput: false,
+        );
+        if (output == null) {
+          throw VoiceGatewayFailure(
+            VoiceFailureKind.media,
+            '所选扬声器已不可用，请刷新设备列表',
+          );
+        }
+        await lk.Hardware.instance.selectAudioOutput(output);
+        return;
+      }
+
+      final lk.MediaDevice? input = await _findDevice(
+        device.id,
+        isInput: true,
+      );
+      if (input == null) {
+        throw VoiceGatewayFailure(
+          VoiceFailureKind.media,
+          '所选麦克风已不可用，请刷新设备列表',
+        );
+      }
+      await lk.Hardware.instance.selectAudioInput(input);
+      _captureOptions = _captureOptions.copyWith(deviceId: device.id);
+      final lk.LocalAudioTrack? track = _localAudioTrack;
+      if (track != null) {
+        _captureOptionsDirty = true;
+        await track.setDeviceId(device.id);
+        // 静音轨道不会立即重启，保留 dirty，等下次开启麦克风后再应用设备。
+        if (!track.muted) {
+          _captureOptionsDirty = false;
+        }
+      }
+    } on VoiceGatewayFailure {
+      rethrow;
+    } catch (_) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '切换音频设备失败，请重试',
+      );
+    }
+  }
+
+  @override
+  Future<void> applyAudioProcessing(
+    VoiceAudioProcessingOptions options,
+  ) async {
+    _captureOptions = lk.AudioCaptureOptions(
+      deviceId: _captureOptions.deviceId,
+      noiseSuppression: options.noiseSuppression,
+      echoCancellation: options.echoCancellation,
+      autoGainControl: options.autoGainControl,
+      highPassFilter: options.highPassFilter,
+    );
+    final lk.LocalAudioTrack? track = _localAudioTrack;
+    if (track == null) {
+      return;
+    }
+    if (track.muted) {
+      // 麦克风关闭时只记录设置，下次开启并重启轨道后生效。
+      _captureOptionsDirty = true;
+      return;
+    }
+    try {
+      await track.restartTrack(_captureOptions);
+      _captureOptionsDirty = false;
+    } catch (_) {
+      _captureOptionsDirty = true;
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '音频处理设置未能应用，请重试',
+      );
+    }
+  }
+
+  lk.LocalAudioTrack? get _localAudioTrack {
+    final List<lk.LocalTrackPublication<lk.LocalAudioTrack>>? publications =
+        _room?.localParticipant?.audioTrackPublications;
+    if (publications == null || publications.isEmpty) {
+      return null;
+    }
+    for (final lk.LocalTrackPublication<lk.LocalAudioTrack> publication
+        in publications) {
+      if (publication.source == lk.TrackSource.microphone) {
+        return publication.track;
+      }
+    }
+    return publications.first.track;
+  }
+
+  Future<lk.MediaDevice?> _findDevice(
+    String id, {
+    required bool isInput,
+  }) async {
+    final List<lk.MediaDevice> devices = isInput
+        ? await lk.Hardware.instance.audioInputs()
+        : await lk.Hardware.instance.audioOutputs();
+    for (final lk.MediaDevice device in devices) {
+      if (device.deviceId == id) {
+        return device;
+      }
+    }
+    return null;
+  }
+
+  void _listenDeviceChanges() {
+    if (_deviceSubscription != null || _disposed) {
+      return;
+    }
+    _deviceSubscription =
+        lk.Hardware.instance.onDeviceChange.stream.listen((_) {
+      _emit(const VoiceAudioDevicesChangedEvent());
+    });
+  }
+
+  @override
   Future<void> dispose() async {
     if (_disposed) {
       return;
     }
     _disposed = true;
     _active = false;
+    await _deviceSubscription?.cancel();
+    _deviceSubscription = null;
     await _teardown();
     await _events.close();
   }

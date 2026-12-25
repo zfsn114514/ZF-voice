@@ -269,6 +269,106 @@ void main() {
       expect(controller.errorText, isNotNull);
     });
 
+    test('进入房间自动枚举设备；设备消失时清理失效选择', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(
+        controller.audioInputs.map((VoiceAudioDevice d) => d.id),
+        <String>['mic-1', 'mic-2'],
+      );
+      expect(
+        controller.audioOutputs.map((VoiceAudioDevice d) => d.id),
+        <String>['spk-1'],
+      );
+      expect(controller.supportsOutputSelection, isTrue);
+
+      expect(await controller.selectAudioInput('mic-2'), isTrue);
+      expect(controller.selectedAudioInputId, 'mic-2');
+      expect(gateway.selectedDeviceIds.last, 'mic-2');
+
+      gateway.inputDevices = gateway.inputDevices
+          .where((VoiceAudioDevice d) => d.id != 'mic-2')
+          .toList();
+      await controller.loadAudioDevices();
+      expect(controller.selectedAudioInputId, isNull);
+      expect(controller.audioInputs, hasLength(1));
+    });
+
+    test('平台不支持切换扬声器时拒绝并给出提示', () async {
+      gateway.outputSelectionSupported = false;
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(controller.supportsOutputSelection, isFalse);
+      expect(await controller.selectAudioOutput('spk-1'), isFalse);
+      expect(gateway.selectedDeviceIds, isEmpty);
+      expect(controller.errorText, contains('不支持切换扬声器'));
+    });
+
+    test('音频处理开关应用到网关并反映状态；失败保留旧设置', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      final VoiceAudioProcessingOptions options = controller.processing
+          .copyWith(noiseSuppression: false, highPassFilter: true);
+      expect(await controller.setAudioProcessing(options), isTrue);
+      expect(controller.processing, options);
+      expect(gateway.processingRequests.single, options);
+
+      gateway.processingFails = true;
+      final VoiceAudioProcessingOptions next =
+          options.copyWith(autoGainControl: false);
+      expect(await controller.setAudioProcessing(next), isFalse);
+      expect(controller.processing, options);
+      expect(controller.errorText, contains('音频处理设置未能应用'));
+    });
+
+    test('设备枚举失败给出可展示错误；刷新成功后可恢复', () async {
+      gateway.devicesFail = true;
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      expect(controller.audioInputs, isEmpty);
+      expect(controller.errorText, contains('无法读取音频设备列表'));
+
+      gateway.devicesFail = false;
+      await controller.loadAudioDevices();
+      expect(controller.audioInputs, isNotEmpty);
+      expect(controller.errorText, isNull);
+    });
+
+    test('系统设备热插拔事件触发重新枚举', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+      await pumpEventQueue();
+
+      gateway.inputDevices = <VoiceAudioDevice>[
+        ...gateway.inputDevices,
+        const VoiceAudioDevice(
+          id: 'mic-3',
+          label: '蓝牙耳机麦克风',
+          kind: VoiceAudioDeviceKind.input,
+        ),
+      ];
+      gateway.emitDevicesChanged();
+      await pumpEventQueue();
+
+      expect(
+        controller.audioInputs.map((VoiceAudioDevice d) => d.id),
+        contains('mic-3'),
+      );
+    });
+
     test('加入过程中重复点击不会发起第二次连接', () async {
       final AppSessionController session = await buildSession();
       final Completer<void> gate = Completer<void>();

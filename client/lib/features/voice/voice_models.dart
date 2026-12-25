@@ -170,6 +170,94 @@ class VoiceParticipant {
       'speaking: $isSpeaking)';
 }
 
+/// 语音设备类型。
+enum VoiceAudioDeviceKind { input, output }
+
+extension VoiceAudioDeviceKindText on VoiceAudioDeviceKind {
+  String get label =>
+      this == VoiceAudioDeviceKind.input ? '麦克风' : '扬声器';
+}
+
+/// 可枚举的音频设备。
+///
+/// 设备 ID 由系统/WebRTC 提供，仅在同一台设备上有意义，不写入日志。
+class VoiceAudioDevice {
+  const VoiceAudioDevice({
+    required this.id,
+    required this.label,
+    required this.kind,
+  });
+
+  final String id;
+  final String label;
+  final VoiceAudioDeviceKind kind;
+
+  /// 下拉框展示名；系统未返回名称时明确标注为默认设备。
+  String get displayName {
+    if (label.trim().isNotEmpty) {
+      return label;
+    }
+    return kind == VoiceAudioDeviceKind.input ? '未命名麦克风' : '未命名扬声器';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is VoiceAudioDevice &&
+        other.id == id &&
+        other.label == label &&
+        other.kind == kind;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, label, kind);
+}
+
+/// 麦克风采集处理选项（对应 LiveKit `AudioCaptureOptions`）。
+///
+/// 这些开关只有在平台真实支持时才生效；界面不得把它们描述为“保证改善音质”。
+class VoiceAudioProcessingOptions {
+  const VoiceAudioProcessingOptions({
+    this.noiseSuppression = true,
+    this.echoCancellation = true,
+    this.autoGainControl = true,
+    this.highPassFilter = false,
+  });
+
+  final bool noiseSuppression;
+  final bool echoCancellation;
+  final bool autoGainControl;
+
+  /// 90 Hz 高通滤波（LiveKit 的 `googHighpassFilter`）。
+  final bool highPassFilter;
+
+  VoiceAudioProcessingOptions copyWith({
+    bool? noiseSuppression,
+    bool? echoCancellation,
+    bool? autoGainControl,
+    bool? highPassFilter,
+  }) {
+    return VoiceAudioProcessingOptions(
+      noiseSuppression: noiseSuppression ?? this.noiseSuppression,
+      echoCancellation: echoCancellation ?? this.echoCancellation,
+      autoGainControl: autoGainControl ?? this.autoGainControl,
+      highPassFilter: highPassFilter ?? this.highPassFilter,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is VoiceAudioProcessingOptions &&
+        other.noiseSuppression == noiseSuppression &&
+        other.echoCancellation == echoCancellation &&
+        other.autoGainControl == autoGainControl &&
+        other.highPassFilter == highPassFilter;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(noiseSuppression, echoCancellation, autoGainControl, highPassFilter);
+}
+
 /// 建立媒体连接所需的凭据。
 ///
 /// Token 只在内存中传递，不写入日志；`toString` 由 Object 默认实现提供，
@@ -246,6 +334,11 @@ final class VoiceTransportPhaseChangedEvent extends VoiceGatewayEvent {
   const VoiceTransportPhaseChangedEvent(this.phase);
 
   final VoiceConnectionPhase phase;
+}
+
+/// 系统音频设备列表发生变化（插拔耳机、蓝牙切换等）。
+final class VoiceAudioDevicesChangedEvent extends VoiceGatewayEvent {
+  const VoiceAudioDevicesChangedEvent();
 }
 
 /// 连接意外断开（用户主动离开不会触发本事件）。

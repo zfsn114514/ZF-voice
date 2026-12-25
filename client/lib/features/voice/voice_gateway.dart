@@ -34,6 +34,18 @@ abstract class VoiceRoomGateway {
   /// 开关本地麦克风；失败时抛出 [VoiceGatewayFailure]。
   Future<void> setMicrophoneEnabled(bool enabled);
 
+  /// 是否支持切换扬声器（当前仅桌面端）。
+  bool get supportsOutputSelection;
+
+  /// 枚举系统音频设备；失败时抛出 [VoiceGatewayFailure]。
+  Future<List<VoiceAudioDevice>> listAudioDevices(VoiceAudioDeviceKind kind);
+
+  /// 切换音频设备；失败或平台不支持时抛出 [VoiceGatewayFailure]。
+  Future<void> selectAudioDevice(VoiceAudioDevice device);
+
+  /// 应用麦克风处理选项；已在采集时会重启采集轨道，可能造成极短中断。
+  Future<void> applyAudioProcessing(VoiceAudioProcessingOptions options);
+
   /// 释放底层资源；实现必须保证幂等。
   Future<void> dispose();
 }

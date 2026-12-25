@@ -90,6 +90,43 @@ class VoiceRoomController extends ChangeNotifier {
   /// 加入流程（两次 HTTP + 一次媒体连接）进行中。
   bool get isJoining => _joining;
 
+  List<VoiceAudioDevice> _audioInputs = <VoiceAudioDevice>[];
+  List<VoiceAudioDevice> _audioOutputs = <VoiceAudioDevice>[];
+
+  /// 系统可用的麦克风列表（进入房间后枚举）。
+  List<VoiceAudioDevice> get audioInputs =>
+      List<VoiceAudioDevice>.unmodifiable(_audioInputs);
+
+  /// 系统可用的扬声器列表（桌面端才可能非空）。
+  List<VoiceAudioDevice> get audioOutputs =>
+      List<VoiceAudioDevice>.unmodifiable(_audioOutputs);
+
+  String? _selectedAudioInputId;
+  String? _selectedAudioOutputId;
+
+  /// 已选择的麦克风；`null` 表示使用系统默认。
+  String? get selectedAudioInputId => _selectedAudioInputId;
+
+  /// 已选择的扬声器；`null` 表示使用系统默认。
+  String? get selectedAudioOutputId => _selectedAudioOutputId;
+
+  VoiceAudioProcessingOptions _processing =
+      const VoiceAudioProcessingOptions();
+
+  /// 当前麦克风采集处理选项（关闭麦克风时修改会在下次开启时生效）。
+  VoiceAudioProcessingOptions get processing => _processing;
+
+  bool _audioSettingsBusy = false;
+
+  /// 设备枚举失败时写入的文案；仅用于成功刷新后精确清除，避免覆盖其他错误。
+  String? _deviceLoadError;
+
+  /// 设备枚举/切换/处理选项应用进行中。
+  bool get audioSettingsBusy => _audioSettingsBusy;
+
+  /// 当前平台是否支持切换扬声器（桌面端）。
+  bool get supportsOutputSelection => _gateway.supportsOutputSelection;
+
   bool _leaving = false;
   bool _disposed = false;
 
@@ -228,6 +265,11 @@ class VoiceRoomController extends ChangeNotifier {
       _micEnabled = false;
       _canPublish = false;
       _canSubscribe = false;
+      _audioInputs = <VoiceAudioDevice>[];
+      _audioOutputs = <VoiceAudioDevice>[];
+      _selectedAudioInputId = null;
+      _selectedAudioOutputId = null;
+      _deviceLoadError = null;
       _notify();
     }
   }
@@ -282,6 +324,133 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
+  /// 枚举系统音频设备；进入房间后自动调用，也可手动刷新。
+  Future<void> loadAudioDevices() async {
+    if (_disposed || !_phase.isInRoom || _audioSettingsBusy) {
+      return;
+    }
+    _audioSettingsBusy = true;
+    _notify();
+    try {
+      final List<List<VoiceAudioDevice>> results =
+          await Future.wait(<Future<List<VoiceAudioDevice>>>[
+        _gateway.listAudioDevices(VoiceAudioDeviceKind.input),
+        _gateway.listAudioDevices(VoiceAudioDeviceKind.output),
+      ]);
+      _audioInputs = results[0];
+      _audioOutputs = results[1];
+      if (_selectedAudioInputId != null &&
+          !_audioInputs.any(
+            (VoiceAudioDevice d) => d.id == _selectedAudioInputId,
+          )) {
+        _selectedAudioInputId = null;
+      }
+      if (_selectedAudioOutputId != null &&
+          !_audioOutputs.any(
+            (VoiceAudioDevice d) => d.id == _selectedAudioOutputId,
+          )) {
+        _selectedAudioOutputId = null;
+      }
+      if (_deviceLoadError != null && _errorText == _deviceLoadError) {
+        _errorText = null;
+      }
+      _deviceLoadError = null;
+    } on VoiceGatewayFailure catch (failure) {
+      _deviceLoadError = describeVoiceFailure(failure, kind: failure.kind);
+      _errorText = _deviceLoadError;
+    } catch (error) {
+      _deviceLoadError = describeVoiceFailure(error);
+      _errorText = _deviceLoadError;
+    } finally {
+      _audioSettingsBusy = false;
+      _notify();
+    }
+  }
+
+  /// 切换麦克风；成功返回 true。
+  Future<bool> selectAudioInput(String deviceId) async {
+    VoiceAudioDevice? device;
+    for (final VoiceAudioDevice candidate in _audioInputs) {
+      if (candidate.id == deviceId) {
+        device = candidate;
+        break;
+      }
+    }
+    if (device == null) {
+      return false;
+    }
+    return _runAudioAction(
+      () => _gateway.selectAudioDevice(device!),
+      onSuccess: () => _selectedAudioInputId = deviceId,
+    );
+  }
+
+  /// 切换扬声器；成功返回 true。
+  Future<bool> selectAudioOutput(String deviceId) async {
+    if (!supportsOutputSelection) {
+      _errorText = '当前平台不支持切换扬声器';
+      _notify();
+      return false;
+    }
+    VoiceAudioDevice? device;
+    for (final VoiceAudioDevice candidate in _audioOutputs) {
+      if (candidate.id == deviceId) {
+        device = candidate;
+        break;
+      }
+    }
+    if (device == null) {
+      return false;
+    }
+    return _runAudioAction(
+      () => _gateway.selectAudioDevice(device!),
+      onSuccess: () => _selectedAudioOutputId = deviceId,
+    );
+  }
+
+  /// 应用降噪/回声消除/AGC/高通滤波；成功返回 true。
+  ///
+  /// 已在采集时会重启采集轨道，可能出现极短音频中断；
+  /// 平台不支持的处理项不会报错，但也不会产生实际效果。
+  Future<bool> setAudioProcessing(VoiceAudioProcessingOptions options) async {
+    if (options == _processing) {
+      return true;
+    }
+    return _runAudioAction(
+      () => _gateway.applyAudioProcessing(options),
+      onSuccess: () => _processing = options,
+    );
+  }
+
+  Future<bool> _runAudioAction(
+    Future<void> Function() action, {
+    void Function()? onSuccess,
+  }) async {
+    if (_disposed || !_phase.isInRoom) {
+      return false;
+    }
+    if (_audioSettingsBusy) {
+      return false;
+    }
+    _audioSettingsBusy = true;
+    _notify();
+    try {
+      await action();
+      onSuccess?.call();
+      _errorText = null;
+      return true;
+    } on VoiceGatewayFailure catch (failure) {
+      _errorText = describeVoiceFailure(failure, kind: failure.kind);
+      return false;
+    } catch (error) {
+      _errorText = describeVoiceFailure(error);
+      return false;
+    } finally {
+      _audioSettingsBusy = false;
+      _notify();
+    }
+  }
+
   void _onGatewayEvent(VoiceGatewayEvent event) {
     if (_disposed) {
       return;
@@ -299,6 +468,7 @@ class VoiceRoomController extends ChangeNotifier {
         _failureKind = null;
         _errorText = null;
         _sortParticipants();
+        unawaited(loadAudioDevices());
       case VoiceParticipantJoinedEvent():
         _upsert(event.participant);
       case VoiceParticipantUpdatedEvent():
@@ -309,6 +479,10 @@ class VoiceRoomController extends ChangeNotifier {
         );
       case VoiceActiveSpeakersChangedEvent():
         _applySpeakers(event.identities);
+      case VoiceAudioDevicesChangedEvent():
+        if (_phase.isInRoom) {
+          unawaited(loadAudioDevices());
+        }
       case VoiceTransportPhaseChangedEvent():
         if (event.phase == VoiceConnectionPhase.reconnecting &&
             _phase == VoiceConnectionPhase.connected) {
@@ -423,6 +597,11 @@ class VoiceRoomController extends ChangeNotifier {
     _participants = <VoiceParticipant>[];
     _localIdentity = null;
     _micEnabled = false;
+    _audioInputs = <VoiceAudioDevice>[];
+    _audioOutputs = <VoiceAudioDevice>[];
+    _selectedAudioInputId = null;
+    _selectedAudioOutputId = null;
+    _deviceLoadError = null;
   }
 
   void _resetRoomState() {

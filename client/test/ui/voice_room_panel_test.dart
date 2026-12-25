@@ -41,17 +41,19 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ListenableBuilder(
-            listenable: controller,
-            builder: (BuildContext context, _) {
-              return VoiceRoomPanel(
-                voice: controller,
-                onJoin: () => unawaited(controller.join(
-                  channelId: kChannelId,
-                  password: 'secret-123',
-                )),
-              );
-            },
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (BuildContext context, _) {
+                return VoiceRoomPanel(
+                  voice: controller,
+                  onJoin: () => unawaited(controller.join(
+                    channelId: kChannelId,
+                    password: 'secret-123',
+                  )),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -87,6 +89,37 @@ void main() {
     expect(controller.phase, VoiceConnectionPhase.idle);
     expect(find.text('未连接'), findsOneWidget);
     expect(find.byKey(const Key('voice-participant-count')), findsNothing);
+  });
+
+  testWidgets('音频设置区可切换设备与处理开关', (WidgetTester tester) async {
+    final (VoiceRoomController controller, FakeVoiceGateway gateway) =
+        await pumpPanel(tester);
+
+    await tester.tap(find.byKey(const Key('voice-join-button')));
+    await tester.pumpAndSettle();
+
+    final Finder settings = find.byKey(const Key('voice-audio-settings'));
+    await tester.ensureVisible(settings);
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('voice-input-select')), findsOneWidget);
+    expect(find.byKey(const Key('voice-output-select')), findsOneWidget);
+    expect(find.byKey(const Key('voice-noise-suppression')), findsOneWidget);
+    expect(find.byKey(const Key('voice-high-pass')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('voice-noise-suppression')));
+    await tester.pumpAndSettle();
+    expect(controller.processing.noiseSuppression, isFalse);
+    expect(gateway.processingRequests.single.noiseSuppression, isFalse);
+
+    await tester.tap(find.byKey(const Key('voice-input-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('USB 麦克风').last);
+    await tester.pumpAndSettle();
+
+    expect(gateway.selectedDeviceIds.last, 'mic-2');
+    expect(controller.selectedAudioInputId, 'mic-2');
   });
 
   testWidgets('连接失败展示分类文案与重试入口', (WidgetTester tester) async {

@@ -207,6 +207,8 @@ class VoiceRoomPanel extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 8),
+          _AudioSettingsSection(voice: voice),
           const SizedBox(height: 4),
           Text(
             '仅 STUN + TCP 回退（不使用 TURN），部分受限网络可能无法连通。',
@@ -278,6 +280,203 @@ class _PhaseChip extends StatelessWidget {
         text,
         key: const Key('voice-phase-chip'),
         style: theme.textTheme.labelSmall?.copyWith(color: foreground),
+      ),
+    );
+  }
+}
+
+class _AudioSettingsSection extends StatelessWidget {
+  const _AudioSettingsSection({required this.voice});
+
+  final VoiceRoomController voice;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return ExpansionTile(
+      key: const Key('voice-audio-settings'),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+      childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      leading: Icon(Icons.tune, size: 20, color: theme.colorScheme.primary),
+      title: Text('音频设置', style: theme.textTheme.labelLarge),
+      subtitle: Text(
+        _inputSummary(),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall,
+      ),
+      children: <Widget>[
+        if (voice.audioSettingsBusy)
+          const LinearProgressIndicator(minHeight: 2)
+        else
+          const SizedBox(height: 2),
+        const SizedBox(height: 6),
+        if (voice.audioInputs.isEmpty)
+          _emptyHint(context, '未发现可用麦克风，请检查系统权限后刷新')
+        else
+          _deviceDropdown(
+            context,
+            key: const Key('voice-input-select'),
+            label: '麦克风',
+            devices: voice.audioInputs,
+            selectedId: voice.selectedAudioInputId,
+            onChanged: voice.audioSettingsBusy
+                ? null
+                : (String id) => unawaited(voice.selectAudioInput(id)),
+          ),
+        const SizedBox(height: 8),
+        if (!voice.supportsOutputSelection)
+          _emptyHint(context, '当前平台不支持切换扬声器，使用系统默认输出')
+        else if (voice.audioOutputs.isEmpty)
+          _emptyHint(context, '未发现可用扬声器，请刷新设备')
+        else
+          _deviceDropdown(
+            context,
+            key: const Key('voice-output-select'),
+            label: '扬声器',
+            devices: voice.audioOutputs,
+            selectedId: voice.selectedAudioOutputId,
+            onChanged: voice.audioSettingsBusy
+                ? null
+                : (String id) => unawaited(voice.selectAudioOutput(id)),
+          ),
+        const SizedBox(height: 4),
+        SwitchListTile(
+          key: const Key('voice-noise-suppression'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: voice.processing.noiseSuppression,
+          onChanged: voice.audioSettingsBusy
+              ? null
+              : (bool value) => _apply(
+                    voice.processing.copyWith(noiseSuppression: value),
+                  ),
+          title: const Text('降噪'),
+          subtitle: const Text('抑制持续背景噪声'),
+        ),
+        SwitchListTile(
+          key: const Key('voice-echo-cancellation'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: voice.processing.echoCancellation,
+          onChanged: voice.audioSettingsBusy
+              ? null
+              : (bool value) => _apply(
+                    voice.processing.copyWith(echoCancellation: value),
+                  ),
+          title: const Text('回声消除'),
+        ),
+        SwitchListTile(
+          key: const Key('voice-auto-gain'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: voice.processing.autoGainControl,
+          onChanged: voice.audioSettingsBusy
+              ? null
+              : (bool value) => _apply(
+                    voice.processing.copyWith(autoGainControl: value),
+                  ),
+          title: const Text('自动增益'),
+        ),
+        SwitchListTile(
+          key: const Key('voice-high-pass'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: voice.processing.highPassFilter,
+          onChanged: voice.audioSettingsBusy
+              ? null
+              : (bool value) => _apply(
+                    voice.processing.copyWith(highPassFilter: value),
+                  ),
+          title: const Text('高通滤波（90 Hz）'),
+        ),
+        Row(
+          children: <Widget>[
+            TextButton.icon(
+              key: const Key('voice-refresh-devices'),
+              onPressed: voice.audioSettingsBusy
+                  ? null
+                  : () => unawaited(voice.loadAudioDevices()),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('刷新设备'),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '处理项是否生效取决于系统与 WebRTC 支持；切换设备或开关会短暂重启采集。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  String _inputSummary() {
+    final String? selected = voice.selectedAudioInputId;
+    if (selected == null) {
+      return voice.audioInputs.isEmpty ? '尚未枚举到麦克风' : '麦克风：系统默认';
+    }
+    for (final VoiceAudioDevice device in voice.audioInputs) {
+      if (device.id == selected) {
+        return '麦克风：${device.displayName}';
+      }
+    }
+    return '麦克风：系统默认';
+  }
+
+  void _apply(VoiceAudioProcessingOptions options) {
+    unawaited(voice.setAudioProcessing(options));
+  }
+
+  Widget _deviceDropdown(
+    BuildContext context, {
+    required Key key,
+    required String label,
+    required List<VoiceAudioDevice> devices,
+    required String? selectedId,
+    required ValueChanged<String>? onChanged,
+  }) {
+    return DropdownButtonFormField<String>(
+      key: key,
+      value: selectedId,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        border: const OutlineInputBorder(),
+      ),
+      hint: const Text('系统默认'),
+      items: <DropdownMenuItem<String>>[
+        for (final VoiceAudioDevice device in devices)
+          DropdownMenuItem<String>(
+            value: device.id,
+            child: Text(
+              device.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: onChanged == null
+          ? null
+          : (String? id) {
+              if (id != null) {
+                onChanged(id);
+              }
+            },
+    );
+  }
+
+  Widget _emptyHint(BuildContext context, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     );
   }

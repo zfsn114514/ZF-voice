@@ -44,6 +44,35 @@ class FakeVoiceGateway implements VoiceRoomGateway {
     ),
   ];
 
+  List<VoiceAudioDevice> inputDevices = <VoiceAudioDevice>[
+    const VoiceAudioDevice(
+      id: 'mic-1',
+      label: '内置麦克风',
+      kind: VoiceAudioDeviceKind.input,
+    ),
+    const VoiceAudioDevice(
+      id: 'mic-2',
+      label: 'USB 麦克风',
+      kind: VoiceAudioDeviceKind.input,
+    ),
+  ];
+
+  List<VoiceAudioDevice> outputDevices = <VoiceAudioDevice>[
+    const VoiceAudioDevice(
+      id: 'spk-1',
+      label: '内置扬声器',
+      kind: VoiceAudioDeviceKind.output,
+    ),
+  ];
+
+  final List<String> selectedDeviceIds = <String>[];
+  final List<VoiceAudioProcessingOptions> processingRequests =
+      <VoiceAudioProcessingOptions>[];
+
+  bool outputSelectionSupported = true;
+  bool devicesFail = false;
+  bool processingFails = false;
+
   @override
   Stream<VoiceGatewayEvent> get events => _events.stream;
 
@@ -85,6 +114,49 @@ class FakeVoiceGateway implements VoiceRoomGateway {
   }
 
   @override
+  bool get supportsOutputSelection => outputSelectionSupported;
+
+  @override
+  Future<List<VoiceAudioDevice>> listAudioDevices(
+    VoiceAudioDeviceKind kind,
+  ) async {
+    if (devicesFail) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '无法读取音频设备列表，请检查系统权限',
+      );
+    }
+    return kind == VoiceAudioDeviceKind.input
+        ? List<VoiceAudioDevice>.of(inputDevices)
+        : List<VoiceAudioDevice>.of(outputDevices);
+  }
+
+  @override
+  Future<void> selectAudioDevice(VoiceAudioDevice device) async {
+    if (device.kind == VoiceAudioDeviceKind.output &&
+        !outputSelectionSupported) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '当前平台不支持切换扬声器',
+      );
+    }
+    selectedDeviceIds.add(device.id);
+  }
+
+  @override
+  Future<void> applyAudioProcessing(
+    VoiceAudioProcessingOptions options,
+  ) async {
+    processingRequests.add(options);
+    if (processingFails) {
+      throw VoiceGatewayFailure(
+        VoiceFailureKind.media,
+        '音频处理设置未能应用，请重试',
+      );
+    }
+  }
+
+  @override
   Future<void> dispose() async {
     disposeCalls += 1;
     if (!_events.isClosed) {
@@ -116,5 +188,9 @@ class FakeVoiceGateway implements VoiceRoomGateway {
 
   void emitDisconnected({String? reason}) {
     emit(VoiceTransportDisconnectedEvent(reason: reason));
+  }
+
+  void emitDevicesChanged() {
+    emit(const VoiceAudioDevicesChangedEvent());
   }
 }
