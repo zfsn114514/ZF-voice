@@ -107,10 +107,12 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 验收：`python -m unittest discover -s control-plane/migrations -v` 30/30 通过（重复身份、并发注册冲突、一账户一服、跨服务器越权、事务部分失败回滚、删除级联与审计存活、5 GB 边界与 0 字节、分块续传状态机、心跳过期恢复、幂等键、受控表重建数据保留）。
   - 边界说明：仅在 Python 3.13 内置 `sqlite3` 内存库验证；Cloudflare D1 远端 `apply`、Worker 集成与真实 5 GB 传输尚未验证（B-03/E-02）。
 
-- [ ] **B-03 Cloudflare Worker 控制平面**
+- [x] **B-03 Cloudflare Worker 控制平面**
   - 目标：实现账户 API、OAuth 回调、服务器注册/发现、心跳、频道元数据、权限检查、短期 LiveKit Token 和直播目录元数据。
-  - 要求：Worker 只处理控制面数据，不代理实时媒体和大文件正文。
-  - 验收：每个敏感路由均有认证、授权、输入校验、速率限制和自动化测试；离线服务器状态有过期机制。
+  - 涉及模块：`control-plane/worker/`（`src/{app,router,index}.js`、`src/http/`、`src/auth/`、`src/db/`、`src/middleware/`、`src/audit.js`、`src/routes/*.js`、`test/*.test.js`）、`control-plane/migrations/0004_account_profile_fields.sql`。
+  - 实现：零依赖 Cloudflare Worker 控制平面，含统一错误信封/23 错误码、UUIDv7、协议版本协商、限流头、`Idempotency-Key` 重放与冲突、Session 与服务器级角色鉴权、Host/Enrollment Token（仅哈希）、LiveKit HS256 短期 Token（默认 600s 上限 900s）、审计日志。已实现全部 51 个控制平面端点：账户/会话/资料（12）、服务器注册/发现/心跳/成员/角色/封禁/禁言（15）、频道/加入/成员/白名单（9）与 LiveKit Token（1）、聊天消息（3）、上传授权与附件元数据（2）、直播目录/申请/审批/心跳/结束/viewer-token/举报（9）。`/v1/host/*` 数据平面端点按契约由服主 Go 主机提供，Worker 明确返回 404。
+  - 验收：`node --test`（`control-plane/worker`）124+ 项通过，覆盖认证/授权矩阵、跨服务器 ID 越权拒绝、输入校验、限流 429、幂等重放/冲突、分页游标、心跳过期/恢复、LiveKit JWT 签名校验、响应字段集合与脱敏断言；`python -m unittest discover -s control-plane/migrations` 30/30 通过。
+  - 边界说明：未在真实 Cloudflare Workers/D1 部署或使用 `wrangler` 验证；限流默认为每 isolate 内存实现（非全局精确）；访客受限凭据签发在已冻结契约与 schema 中无定义，`authenticated-or-guest` 端点本轮要求有效 Session，属已记录缺口；OAuth 五个端点属 B-04。
 
 - [ ] **B-04 OAuth 与账户兼容迁移**
   - 目标：支持 Google、GitHub、Steam 登录，兼容旧账户和身份关联。
@@ -155,17 +157,23 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 要求：旧版最多保留最近 100 条内存消息，不等于永久历史；新项目必须显式决定并实现持久化策略。
   - 验收：消息顺序、重复提交、重连补拉、权限撤销、保留清理和删除行为有测试。
 
-- [ ] **E-02 5 GB 分块上传与续传**
+- [~] **E-02 5 GB 分块上传与续传**
   - 目标：支持单附件最大 5,000,000,000 字节。
-  - 涉及模块：Go 文件服务、上传 Session 元数据、Worker 短期授权、Flutter/Web 上传器。
+  - 涉及模块：`server/internal/filetransfer/`、上传 Session 元数据、Worker 短期授权、后续 HTTP 数据面与 Flutter/Web 上传器。
   - 要求：客户端直接 HTTPS 上传到服主主机；分块、断点续传、并发限制、流式落盘、逐块校验、最终 SHA-256、原子提交；不能经 Worker/Tunnel/KV 中转文件正文。
   - 步骤：定义上传 Session 协议 → 认证并创建 Session → 分块写入临时文件 → 续传状态查询 → 完整性校验 → 原子提交 → 附件元数据关联聊天消息 → 过期清理。
   - 验收：覆盖 0 字节、边界大小、5 GB 上限、超限、重复块、乱序块、断网续传、磁盘满、进程崩溃、摘要不匹配、权限撤销和并发上传；测试证明内存使用不随文件总大小线性增长。
+  - 当前进展（引擎层已完成）：`server/internal/filetransfer` 实现可注入根目录/时钟/权限配额回调/MIME 校验器的核心引擎，支持 0..5,000,000,000 字节、分块 1..16 MiB（默认 8 MiB）、块索引 0..596、重复块幂等/冲突、乱序块、重开续传、32 KiB 固定缓冲流式落盘与全文件 SHA-256、原子提交/回滚、配额预留与释放、过期清理、权威文件名/MIME 白名单。设计见 [ADR-0006](architecture/decisions/0006-host-file-transfer.md)。
+  - 本地验证：`gofmt -l internal/filetransfer` 为空；`go vet ./internal/filetransfer` 通过；`go test -count=1 ./internal/filetransfer` 通过（约 5 s）；全量 `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` 12 包通过。
+  - 剩余：接入服主主机 HTTP 数据面（`/v1/host/*` 鉴权头、错误信封、限流头）、上传带宽限制、二进制签名校验、真实 5 GB 与真实网络断点续传端到端验收、Worker 上传授权与客户端上传器联调。
+  - 历史备注（旧版 8 MiB 上限被本任务 5 GB 取代）：见 `MIGRATION_AUDIT.md §10.2/§12`。
 
-- [ ] **E-03 附件下载、预览与删除**
+- [~] **E-03 附件下载、预览与删除**
   - 目标：支持鉴权下载、HTTP Range、预览、删除、配额统计和清理。
   - 要求：下载每次重新验证服务器、频道和成员可见性；文件名/MIME 处理安全。
   - 验收：Range、多段请求策略、断点下载、越权访问、孤儿元数据/文件清理、配额释放均有测试。
+  - 当前进展：引擎层 `OpenDownload`（每次重新鉴权、单段 Range、ETag/Content-Disposition 头、`range_not_satisfiable`）、`DeleteAttachment`（鉴权、删除对象与元数据标记、配额释放）、`CleanupExpired` 已实现并有单元测试。
+  - 剩余：HTTP 数据面接线、416 `Content-Range: bytes */size` 响应头实测、多段 Range 明确策略（当前拒绝）、孤儿对象/元数据对账清理、预览与配额统计 API 联调。
 
 ### 阶段 F：屏幕共享与直播
 
@@ -253,9 +261,10 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 - 本机管理操作已改为通过受保护 IPC（Windows Named Pipe DACL + 令牌提权核验 + 会话/序列号/时间戳防重放）执行，HTTP 只保留只读 `/healthz` 与 `/readyz`；A-01 已通过 GitHub Actions #98 验证。
 - A-02 已在受保护 IPC 上提供 `host.status` 与 `livekit.status`，按五个独立维度上报管理 API、LiveKit 进程、LiveKit 健康、控制平面注册与公网可达；`/readyz` 仍只表示管理 API 就绪，真实注册与 UDP 媒体可达仍分别保持 `unconfigured` / `unverified`。
 - 跨平台 API 契约 v1 已冻结于 `docs/API_CONTRACT.md` 与 `docs/contracts/`（B-01，ADR-0003），含 OpenAPI 3.1、25 个 JSON Schema 与契约一致性测试；除 2 个 Host 健康检查外其余端点尚未实现。
-- D1 数据模型与版本化迁移已设计并通过本地 SQLite 测试（B-02，ADR-0004，详见 `docs/DATA_MODEL.md`）；Cloudflare Worker 路由与真实 D1 环境尚未实现/验证。
+- D1 数据模型与版本化迁移已设计并通过本地 SQLite 测试（B-02，ADR-0004，详见 `docs/DATA_MODEL.md`）；跨平台 API 契约 v1 已冻结（B-01，ADR-0003）。
+- Cloudflare Worker 控制平面（B-03）已实现全部 51 个控制平面端点并通过 Node 测试（内存 D1 适配器）；未在真实 Workers/D1 部署验证。访客凭据签发在契约与 schema 中无定义，属已记录缺口；OAuth 五个端点属 B-04。
 - Flutter 已建立工程骨架、已冻结五维状态模型与本地管理 IPC 抽象接口（G-01）；本机无 Flutter SDK，平台工程生成与构建未验证，账户、服务器发现、频道、媒体、聊天、附件和屏幕共享均未完成。
-- 5 GB 文件传输、聊天持久化策略、跨服务器直播广场、多路观看、Web 统一媒体迁移和正式安装更新流程尚未完成。
+- 5 GB 文件传输核心引擎（`server/internal/filetransfer`，分块上传/续传/流式校验/原子提交/单段 Range 下载/配额/过期清理）已实现并通过 Go 单元测试，但尚未接入 HTTP 数据面、带宽限制与真实 5 GB 端到端验收；聊天持久化策略的 Worker 消息端点已实现，Web 统一媒体迁移与正式安装更新流程仍未完成。
 - 最近 CI 是否通过，必须以 GitHub Actions 当前运行结果为准；历史成功不能代替最新提交验证。
 
 ---

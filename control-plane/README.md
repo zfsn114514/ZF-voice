@@ -1,17 +1,20 @@
-# ZFVoice 控制平面数据模型（B-02）
+# ZFVoice 控制平面（B-02 数据模型 + B-03 Worker）
 
-本目录仅包含 Cloudflare D1 迁移脚本与本地自动化测试；Worker 实现属 B-03，不在本目录范围。
+本目录包含 Cloudflare D1 迁移脚本（`migrations/`）与零依赖 Cloudflare Worker 实现（`worker/`）。
 
 - `migrations/0001_init.sql` — 初始 D1 schema（账户/OAuth/会话、服务器与心跳、频道与服务器级权限、消息与保留、5 GB 附件与上传会话元数据、直播目录、审计日志、幂等键）。
 - `migrations/0002_channel_description.sql` — 追加式 `ALTER TABLE ADD COLUMN` 示例（频道简介）。
 - `migrations/0003_api_contract_alignment.sql` — 按冻结的 `docs/API_CONTRACT.md` v1 收敛（版本 3）：`v_server_directory` 派生 `online|offline`、一次性 `server_enrollment_tokens` 与可轮换 `host_tokens`（仅哈希）、`channels.max_members` 可 NULL、服务器级审核字段、guest 消息幂等与 `edited_at`、上传/直播契约枚举与申请/举报表（复合外键防跨服越权）、STUN-only ICE；含受控表重建与真实数据回填。
+- `migrations/0004_account_profile_fields.sql` — 追加式账号资料列（`avatar_url`、`bio`、`status_message`、`profile_version`）供 `/v1/users/me/profile`。
 - `migrations/test_migrations.py` — Python 3.13 内置 `sqlite3` + `unittest` 迁移测试（30 项）。
+- `worker/` — B-03 控制平面 Worker：路由、鉴权、错误契约、限流、幂等、LiveKit 短期 Token、审计与测试（`node --test`，124+ 项）。详见 [`worker/README.md`](worker/README.md)。
 - 完整数据归属、字段映射、保留删除策略、索引/查询、版本化与未决问题见 [`docs/DATA_MODEL.md`](../docs/DATA_MODEL.md)。
 
 ## 本地测试
 
 ```bash
 python -m unittest discover -s control-plane/migrations -v
+cd control-plane/worker && node --test
 ```
 
 ## D1 应用迁移（远端执行前须先在 `--local` 演练）

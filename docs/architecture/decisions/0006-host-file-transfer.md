@@ -1,0 +1,77 @@
+# ADR-0006：服主主机侧 5 GB 分块上传与 Range 下载引擎
+
+- 状态：已提议（核心存储/策略引擎与单元测试已落地；HTTP 路由接线、真实网络与真实 5 GB 传输验收仍待后续任务）
+- 关联任务：E-02（5 GB 分块上传与续传）、E-03（附件下载、Range 与删除）
+- 前置决策：[ADR-0001](0001-local-management-ipc.md)、[ADR-0002](0002-host-livekit-status-api.md)、[ADR-0003](0003-api-contract.md)、[ADR-0004](0004-d1-data-model.md)
+- 实现位置：`server/internal/filetransfer`（Go 1.23，仅标准库）
+
+## 背景
+
+`docs/DEVELOPMENT_SPEC.md §8`、`docs/ARCHITECTURE.md §7` 与 `docs/MIGRATION_AUDIT.md §10.2/§12` 要求：单个聊天附件上限为十进制 **5,000,000,000 字节**（取代旧版 8 MiB）；附件字节由客户端直连服主主机 HTTPS 传输，不得经 Cloudflare Worker/Tunnel/KV 代理或整体载入内存；必须支持可续传分块、逐块与整文件 SHA-256 校验、原子提交、HTTP 单 Range 下载、过期清理与逐次权限/配额校验，且不得缩减旧版 MIME/扩展名白名单。
+
+本任务仅交付可注入根目录、时钟、权限/配额回调与 MIME 校验器的核心引擎及单元测试；**不接入任何网络监听**。
+
+## 决策
+
+### 1. 错误与契约码映射
+
+- 导出 `Error{Code, Message, cause}`、哨兵错误（`ErrForbidden`、`ErrNotFound`、`ErrConflict`、`ErrPayloadTooLarge`、`ErrPreconditionFailed`、`ErrExpired`、`ErrRangeNotSatisfiable`、`ErrQuotaExceeded`、`ErrUnsupportedMediaType`、`ErrValidationError`、`ErrInternal`）与 `CodeOf(err)`；`errors.Is` 按 `Code` 匹配。
+- `Error()` 只输出固定脱敏消息，底层原因（磁盘路径、校验器细节）仅通过 `Unwrap` 供服务端日志使用，不进入客户端错误信封。
+- 典型映射：权限回调拒绝 → `forbidden`；不存在/已删除/无效 ID → `not_found`；状态/重复块摘要冲突 → `conflict`；MIME/扩展名拒绝 → `unsupported_media_type`；文件名/索引/参数格式错误 → `validation_error`；单块超长、索引越界、超过 5 GB 或块数上限 → `payload_too_large`；未传完/总数或整文件摘要不匹配 → `precondition_failed`；过期会话 → `expired`；非法/多段 Range → `range_not_satisfiable`；配额回调拒绝 → `quota_exceeded`；磁盘/IO/状态损坏 → `internal_error`。
+
+### 2. 存储布局与可恢复性
+
+- `<root>/uploads/<uploadSessionId>/session.json`：自描述会话状态（`formatVersion: 1`、会话字段、状态、分块记录、已上传字节、预留配额、提交结果）；`<root>/uploads/<uploadSessionId>/chunks/<index>.chunk`：已验证分块；`assemble.tmp`：完成阶段暂存文件。
+- `<root>/objects/<attachmentId>`：已提交附件字节；`<root>/metadata/<attachmentId>.json`：主机侧附件元数据（含内部 `storageKey`，不进入任何客户端结构体）。
+- 所有 JSON 元数据通过同目录临时文件 + `os.Rename` 原子替换；`NewEngine` 启动时重新加载 `uploads/*/session.json` 与 `metadata/*.json`，因此重启后可继续缺失分块（缺 `session.json` 的中断创建目录被忽略）。
+- 会话状态收敛为契约 4 值：`active|completed|aborted|expired`；`maxBytes` 固定为 `5,000,000,000`；`chunkSize` 默认 8 MiB、允许 1 MiB..16 MiB；`expiresAt` 默认 24 h 可配置；分块索引硬限制 `0..596`（最多 597 块）。
+
+### 3. 分块写入、幂等与并发
+
+- `WriteChunk` 在每会话互斥锁下执行；不同会话/下载互不阻塞。每次操作重新调用注入的 `Authorize` 回调（创建、每个分块、查询、完成、中止、下载、删除）。
+- 使用固定 32 KiB 缓冲区边读边写临时 `<index>.part` 并增量 SHA-256；单块读取上限受 `min(chunkSize, 剩余总量, 5 GB 上限)` 约束，绝不整体读入内存。校验通过后 `Rename` 为 `.chunk`，再原子重写 `session.json`；任一步失败回滚内存状态并清理临时文件。
+- 重复块：与已记录摘要一致则幂等成功且不重复计数；不一致返回 `conflict`。允许乱序块。已知 `totalBytes` 时严格校验每块期望长度；未知时只允许最后一块短于 `chunkSize`，且 `totalBytes` 在客户端于创建时声明为 null 的情况下保持 null，完成阶段必须显式提供。
+- 5 GB 封印在写入阶段即生效：未知总数且 `chunkSize` 较大（如 16 MiB）时，接近上限的分块可写长度被截断到剩余额度；超出即 `payload_too_large`，磁盘上不会接受超过 5,000,000,000 字节的数据。
+- 创建时若已知总数需满足 `ceil(totalBytes/chunkSize) ≤ 597`，否则 `payload_too_large`。
+
+### 4. 完成与原子提交
+
+- `Complete` 重新鉴权并复核配额（`AdditionalBytes=0` 的复核调用），校验 `totalBytes ≤ 5,000,000,000`、`uploadedBytes == totalBytes`、分块索引从 0 连续且长度与总数一致，并将分块按索引顺序流式拼接到会话目录内的 `assemble.tmp`，同时增量计算全文件 SHA-256；内存占用恒定。
+- 摘要匹配后 `os.Rename(assemble.tmp, objects/<attachmentId>)` 原子落位，随后原子写附件元数据与会话完成状态；若元数据/会话持久化失败则尽力回滚对象与元数据并保持会话 `active`，分块保留可重试。同一会话重复完成且参数一致时幂等返回原结果，参数不同返回 `conflict`。
+- 提交后删除临时分块，但保留会话完成状态与分块记录以便续查与幂等重试。
+- 崩溃窗口说明：进程若恰在对象重命名与元数据/会话持久化之间崩溃，可能留下孤儿对象或未反映提交的会话；本任务不做全盘 fsck，后续接线/运维任务需补充孤儿对账。
+
+### 5. 配额、过期与删除
+
+- `QuotaChecker` 在创建（预留已知 `totalBytes`，未知时按 5,000,000,000 最坏情况预留）与完成（复核）时调用，任何拒绝映射为 `quota_exceeded`；`OnQuotaRelease` 在以下情形同步通知：中止/过期释放全部预留、删除附件释放已提交字节、未知总数会话完成后把最坏预留缩减为实际提交大小（`completed`）。
+- `Abort`（幂等）与惰性/扫描过期（`CleanupExpired`）删除临时分块、清空分块记录与已上传字节、持久化终态并释放配额。完成态不因 TTL 转为过期。
+- `DeleteAttachment` 鉴权后删除对象、持久化 `deletedAt` 并释放配额；之后下载/删除均返回 `not_found`。
+
+### 6. 下载与 Range
+
+- `OpenDownload` 每次重新鉴权；返回 `Download{Attachment, Status, Offset, Length, ContentType, ETag, AcceptRanges, ContentDisposition, ContentLength, ContentRange, Body}` 与 `ApplyHeaders`。`Body` 始终是 `*os.File` 上的流式 `io.SectionReader`，无 Range 时也不预读文件。
+- `ParseRange` 仅接受单段 `bytes` 范围：`start-end`、`start-`、`-suffix`；末端越界截断；起点越界、反向、`-0`、空值、非 `bytes` 单位、多段（含多个 Range 头以逗号合并）与空文件上的任何 Range 均返回 `range_not_satisfiable`（HTTP 416）。
+- `ETag` 为带引号的全文件 SHA-256；`Content-Disposition` 使用 `attachment; filename="<ASCII 回退名>"; filename*=UTF-8''<RFC 5987 编码显示名>`。
+
+### 7. 文件名与 MIME 安全
+
+- `SanitizeFilename` 拒绝空/空白、首尾空白、结尾点、`.`/`..`、任意 `..` 序列、`/`、`\`、盘符与 `:`、Windows 禁用字符 `<>:"\|?*`、控制字符与 DEL、Windows 保留设备名（`CON/PRN/AUX/NUL/COM0-9/LPT0-9/CONIN$/CONOUT$`，含扩展名形式且不区分大小写）、非法 UTF-8 与超过 255 字符；不做局部改写。
+- 返回 `SafeFilename{DisplayName, StorageName}`：`DisplayName` 为原样显示名；`StorageName` 仅为 ASCII 回退名，用于 `Content-Disposition` 与日志。实际对象路径只由服务端生成的 UUIDv7 `attachmentId` 决定，从不使用用户文件名。
+- `DefaultMIMEValidator` 保留旧版白名单并校验规范小写 MIME 与扩展名一致：JPEG、PNG、WebP、GIF、PDF、`text/plain`（`.txt/.text/.log/.csv/.md`）、ZIP、旧版 Word/Excel/PowerPoint、DOCX/XLSX/PPTX、MP3、MP4。通过 `Config.MIME` 可注入后续二进制签名校验或更严格策略，默认不缩减格式。
+
+## 验证证据
+
+- 命令（工作目录 `server/`，Go 1.23.12 windows/amd64）：
+  - `gofmt -l internal/filetransfer` → 空；
+  - `go vet ./internal/filetransfer` → 通过；
+  - `go test -count=1 ./internal/filetransfer` → `ok`（约 5 s）；
+  - `go test -count=1 -skip '^TestWindowsPipeDACLEndpointSecurity$' ./...` → 全部包 `ok`（该既有失败用例按任务说明跳过，未修改）。
+- 单元测试覆盖：0 字节（已知/未知总数）；恰好 `chunkSize` 与 `chunkSize+1`；5 GB 超限创建/完成、5 GB 恰好可创建、597 块边界、索引 596 接收/597 拒绝、16 MiB 分块下未知总数接近 5 GB 的写入封印（均不实际写入 5 GB）；重复块幂等与冲突；乱序块；未知总数由最后一块推断且完成必须显式提供总数；摘要不匹配重试；断点续传与重开 store（含完成态/中止态/过期态持久化与损坏状态拒绝）；模拟磁盘写失败（临时文件/重命名/会话持久化/暂存文件/附件元数据/会话提交后回滚）；权限撤销覆盖全部操作且不产生状态变更；配额预留/超限/完成复核/释放/未知总数完成缩减；并发同会话、多会话、重复块与同索引冲突；过期惰性转换与扫描清理；Range 各类单段边界与非法/多段/越界；文件名路径穿越/保留名/控制字符；MIME 白名单与扩展名不匹配拒绝。
+- 流式内存证明：16 MiB 文件（16×1 MiB 分块）上传+提交、打开下载与流式读取期间 `runtime.ReadMemStats` 的 `HeapAlloc` 增量约数 KB（测试阈值 6 MiB，远小于 16 MiB 文件）；同时断言引擎向源 `io.Reader` 请求的最大缓冲区不超过 32 KiB 固定拷贝缓冲区。
+
+## 已知限制与未完成项
+
+- **未接入对外网络监听/HTTP 路由**：未实现 `docs/contracts/paths/uploads.yaml` 的鉴权头解析、错误信封、限流头与 `Content-Range: bytes */size` 的 416 响应头；由后续接线任务完成并做集成测试。
+- **未实测真实 5 GB 传输**：上限、块数、写入封印与完成阶段均以边界逻辑与拒绝路径验证，未在真实磁盘/网络写入 5 GB；真实带宽与并发最优分块大小仍待验证（E-02 契约中标注为工程参数待验证）。
+- **未实现**上传/下载带宽限制与速率限制、二进制文件签名校验（仅注入点与默认 MIME/扩展名白名单）、多段 Range、S3 兼容后端、孤儿对象/元数据全盘对账。
+- 本机无 gcc，未运行 `go test -race`；并发正确性由每会话互斥锁、原子重命名与并发测试验证。

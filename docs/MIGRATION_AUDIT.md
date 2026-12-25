@@ -432,3 +432,5 @@
 - [x] 旧版 Cloudflare Tunnel 耦合与明文密钥文件：新契约规定服务器注册使用一次性 `enrollmentToken` 与可轮换 `hostToken`（只存哈希），控制平面不代理媒体或文件正文；Go Host 侧使用 DPAPI 与受保护 Named Pipe IPC。
 - [~] 跨平台契约与客户端骨架：B-01 冻结 v1（65 个操作、23 个错误码、UUIDv7、RFC3339 UTC、camelCase JSON ↔ snake_case DB），`node --test docs/contracts` 8/8 通过；G-01 已建立 Flutter 工程骨架与 33 字段五维状态模型，但本机无 Flutter SDK，未运行 analyze/test/构建，且远端 API 客户端与业务功能均未实现。
 - [ ] 旧账户/身份/会话一次性迁移脚本、旧 MIME 白名单与二进制签名校验在 E-02 的落实、真实 D1 环境 apply 与 Worker 集成、真实 5 GB 流式传输仍待后续任务。
+- [~] 控制平面 Worker（B-03）：`control-plane/worker/` 已实现 51 个控制平面端点（账户/会话/资料、服务器注册/发现/心跳/成员/审核、频道/成员/白名单、LiveKit 短期 Token、聊天消息、上传授权与附件元数据、直播目录/申请/审批/viewer-token/举报）与 124+ 项 Node 自动化测试（基于 `node:sqlite` 真实执行 D1 迁移）。旧版内存消息缓冲区继续明确不作为永久历史（新消息表带 90 天保留期设计）。未在真实 Cloudflare Workers/D1 部署验证；`/v1/host/*` 属服主 Go 主机数据平面（未在 Worker 实现）；访客受限凭据签发无契约定义，本轮相关端点要求有效 Session，属已记录缺口。
+- [~] 统一字段语义与错误模型（B-01/B-03）：23 个契约错误码、UUIDv7、RFC3339 UTC、cursor 分页、`Idempotency-Key`、`X-RateLimit-*`/`Retry-After`、Bearer Session 与服务器级角色已由 Worker 统一执行，替代旧版分散的全局 admin 与自定义响应格式。
