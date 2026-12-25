@@ -128,8 +128,11 @@ func verifyPrivateDirectory(path string) error {
 	seenSystem, seenAdmins := false, false
 	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(dacl, index, &ace); err != nil || ace == nil {
+		if err := windows.GetAce(dacl, index, &ace); err != nil {
 			return fmt.Errorf("read protected directory ACE: %w", err)
+		}
+		if ace == nil || ace.Header.AceSize < 20 {
+			return errors.New("protected directory contains a truncated access rule")
 		}
 		requiredFlags := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
@@ -138,6 +141,9 @@ func verifyPrivateDirectory(path string) error {
 			return fmt.Errorf("protected directory %q has an unexpected access rule", path)
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		if !sid.IsValid() || sid.Len() > int(ace.Header.AceSize)-8 {
+			return errors.New("protected directory contains an invalid access-rule SID")
+		}
 		switch sid.String() {
 		case "S-1-5-18":
 			seenSystem = true
