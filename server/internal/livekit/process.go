@@ -1,6 +1,7 @@
 package livekit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
