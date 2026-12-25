@@ -559,6 +559,48 @@ test('heartbeat marks server online, tracks recovery after expiry and enforces h
   assert.equal(get.status, 'online');
 });
 
+test('heartbeat slides the active host token expiry; offline hosts past TTL must be rotated by the owner', async () => {
+  const ctx = setup();
+  const s = await createServerViaApi(ctx);
+  const enrolled = await readJson(await enrollHost(ctx, s.enrollmentToken));
+
+  // Advance to 10 minutes before the initial one-hour expiry, then heartbeat.
+  ctx.clock.advance(50 * 60);
+  let res = await heartbeatRequest(ctx, s.serverId, enrolled.hostToken);
+  assert.equal(res.status, 200);
+
+  let tokenRow = await ctx.db
+    .prepare('SELECT status, expires_at FROM host_tokens WHERE server_id = ? AND status = ?')
+    .bind(s.serverId, 'active')
+    .first();
+  assert.equal(tokenRow.status, 'active');
+  // Sliding renewal: now + 1 hour, without issuing or storing a new raw token.
+  assert.equal(tokenRow.expires_at, '2026-12-25T09:50:00.000Z');
+  const activeCount = await ctx.db
+    .prepare("SELECT COUNT(*) AS n FROM host_tokens WHERE server_id = ? AND status = 'active'")
+    .bind(s.serverId)
+    .first();
+  assert.equal(activeCount.n, 1);
+
+  // Still valid after the original expiry because heartbeats kept it alive.
+  ctx.clock.advance(15 * 60);
+  res = await heartbeatRequest(ctx, s.serverId, enrolled.hostToken);
+  assert.equal(res.status, 200);
+  tokenRow = await ctx.db
+    .prepare('SELECT expires_at FROM host_tokens WHERE server_id = ? AND status = ?')
+    .bind(s.serverId, 'active')
+    .first();
+  assert.equal(tokenRow.expires_at, '2026-12-25T10:05:00.000Z');
+
+  // A host that stays offline longer than the token TTL genuinely expires.
+  const offline = await createServerViaApi(ctx, { name: 'Offline Server' });
+  const offlineEnrolled = await readJson(await enrollHost(ctx, offline.enrollmentToken));
+  ctx.clock.advance(3700);
+  res = await heartbeatRequest(ctx, offline.serverId, offlineEnrolled.hostToken);
+  assert.equal(res.status, 401);
+  assert.equal((await readJson(res)).error.code, 'expired');
+});
+
 // ---------------------------------------------------------------------------
 // PATCH / DELETE server
 // ---------------------------------------------------------------------------

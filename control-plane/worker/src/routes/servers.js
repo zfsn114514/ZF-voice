@@ -781,7 +781,20 @@ export function registerServerRoutes(router, deps) {
             .prepare('UPDATE servers SET online_user_count = ?, updated_at = ? WHERE id = ?')
             .bind(onlineUsers, nowText, serverId);
 
-    await ctx.db.batch([heartbeatStmt, serversStmt]);
+    // Sliding host-token lifetime: a healthy host that keeps sending heartbeats
+    // retains its credential without owner intervention. If the host stays
+    // offline past the TTL the token genuinely expires and the owner must
+    // rotate it via /rotate-host-token; the raw token is never re-issued here.
+    const hostTokenExpiresAt = addSecondsIso(now, HOST_TOKEN_TTL_SECONDS);
+    const hostTokenStmt = ctx.db
+      .prepare(
+        `UPDATE host_tokens
+            SET expires_at = ?
+          WHERE server_id = ? AND token_hash = ? AND status = 'active'`,
+      )
+      .bind(hostTokenExpiresAt, serverId, host.tokenHash);
+
+    await ctx.db.batch([heartbeatStmt, serversStmt, hostTokenStmt]);
 
     return ctx.json({
       serverId,

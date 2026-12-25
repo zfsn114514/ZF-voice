@@ -4,6 +4,8 @@ Cloudflare Workers 控制平面实现。零运行时依赖，仅使用 Web 标�
 
 **当前状态：** 共享基础层已完成并有自动化测试；业务域路由按域逐步实现（见 `src/routes/`）。未使用真实 `wrangler` 部署或连接 Cloudflare D1，`wrangler.toml` 是部署模板（占位 `database_id`）。
 
+**Host Token 生命周期：** 注册签发时 `hostTokenExpiresAt` 为 1 小时后；每次成功心跳会在同一 `db.batch` 中把当前活跃令牌的 `expires_at` 顺延至 `now + 1h`（滑动续期，不重新签发或返回原始令牌）。主机持续心跳即可长期在线；若离线超过 TTL 令牌真实过期，需服主通过 `POST /v1/servers/{serverId}/rotate-host-token` 重新签发并更新主机凭据。
+
 ## 目录结构
 
 ```
