@@ -1,0 +1,92 @@
+/// 服务器详情：创建频道表单的本地校验与服务端失败保留。
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/ui/server_detail_page.dart';
+
+import '../state/controller_test_support.dart';
+
+const String kServerId = '019a0000-0000-7000-8000-000000000003';
+
+void main() {
+  testWidgets('创建频道先本地校验，服务端失败时保留弹窗与输入', (
+    WidgetTester tester,
+  ) async {
+    final List<ApiHttpRequest> creates = <ApiHttpRequest>[];
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        final String path = request.uri.path;
+        if (path == '/v1/servers/$kServerId' && request.method == 'GET') {
+          return jsonResponse(loadExampleJson('server'));
+        }
+        if (path == '/v1/servers/$kServerId/channels') {
+          if (request.method == 'POST') {
+            creates.add(request);
+            return errorResponse(
+              'validation_error',
+              '频道名称已存在',
+              statusCode: 400,
+            );
+          }
+          return jsonResponse(pageBody(<Object?>[]));
+        }
+        return errorResponse('not_found', 'unexpected $path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ServerDetailPage(
+          session: session,
+          serverId: kServerId,
+          serverName: "Alice's Voice Server",
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('create-channel-button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('channel-create-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('频道名称需为 1..64 个字符'), findsOneWidget);
+    expect(creates, isEmpty);
+    expect(find.byKey(const Key('channel-create-confirm')), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('channel-name')), 'general');
+    await tester.enterText(find.byKey(const Key('channel-password')), 'short');
+    await tester.tap(find.byKey(const Key('channel-create-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('频道密码需为 8..128 个字符'), findsOneWidget);
+    expect(creates, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('channel-password')),
+      'long-enough-password',
+    );
+    await tester.enterText(find.byKey(const Key('channel-max-members')), '0');
+    await tester.tap(find.byKey(const Key('channel-create-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('人数上限需为正整数'), findsOneWidget);
+    expect(creates, isEmpty);
+
+    await tester.enterText(find.byKey(const Key('channel-max-members')), '25');
+    await tester.tap(find.byKey(const Key('channel-create-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(creates, hasLength(1));
+    expect(find.byKey(const Key('channel-create-confirm')), findsOneWidget);
+    expect(find.byKey(const Key('channel-create-error')), findsOneWidget);
+    expect(find.byKey(const Key('channel-name')), findsOneWidget);
+  });
+}

@@ -227,7 +227,10 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
     final TextEditingController topic = TextEditingController();
     final TextEditingController password = TextEditingController();
     final TextEditingController maxMembers = TextEditingController();
+    String? nameError;
+    String? passwordError;
     String? maxMembersError;
+    String? formError;
     ChannelVisibility visibility = ChannelVisibility.public;
     final Channel? created = await showDialog<Channel>(
       context: context,
@@ -241,7 +244,15 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                 TextField(
                   key: const Key('channel-name'),
                   controller: name,
-                  decoration: const InputDecoration(labelText: '名称（1..64）'),
+                  onChanged: (_) {
+                    if (nameError != null) {
+                      setState(() => nameError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: '名称（1..64）',
+                    errorText: nameError,
+                  ),
                 ),
                 TextField(
                   key: const Key('channel-topic'),
@@ -273,8 +284,14 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                   key: const Key('channel-password'),
                   controller: password,
                   obscureText: true,
-                  decoration: const InputDecoration(
+                  onChanged: (_) {
+                    if (passwordError != null) {
+                      setState(() => passwordError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
                     labelText: '频道密码（可选，8..128）',
+                    errorText: passwordError,
                   ),
                 ),
                 TextField(
@@ -286,6 +303,17 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                     errorText: maxMembersError,
                   ),
                 ),
+                if (formError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      formError!,
+                      key: const Key('channel-create-error'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -297,25 +325,63 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
             FilledButton(
               key: const Key('channel-create-confirm'),
               onPressed: () async {
+                final String nameText = name.text.trim();
+                final String topicText = topic.text.trim();
+                final String passwordText = password.text;
                 final String maxText = maxMembers.text.trim();
                 final int? limit =
                     maxText.isEmpty ? null : int.tryParse(maxText);
-                if (maxText.isNotEmpty && (limit == null || limit < 1)) {
-                  setState(() => maxMembersError = '人数上限需为正整数');
+                String? localNameError;
+                String? localPasswordError;
+                String? localMaxError;
+                String? localFormError;
+                if (nameText.isEmpty || nameText.length > 64) {
+                  localNameError = '频道名称需为 1..64 个字符';
+                } else if (topicText.length > 280) {
+                  localFormError = '频道主题不能超过 280 个字符';
+                } else if (passwordText.isNotEmpty &&
+                    (passwordText.length < 8 || passwordText.length > 128)) {
+                  localPasswordError = '频道密码需为 8..128 个字符';
+                } else if (maxText.isNotEmpty && (limit == null || limit < 1)) {
+                  localMaxError = '人数上限需为正整数';
+                }
+                if (localNameError != null ||
+                    localPasswordError != null ||
+                    localMaxError != null ||
+                    localFormError != null) {
+                  setState(() {
+                    nameError = localNameError;
+                    passwordError = localPasswordError;
+                    maxMembersError = localMaxError;
+                    formError = localFormError;
+                  });
                   return;
                 }
+                setState(() {
+                  nameError = null;
+                  passwordError = null;
+                  maxMembersError = null;
+                  formError = null;
+                });
                 final Channel? result = await _controller.create(
                   serverId: widget.serverId,
-                  name: name.text.trim(),
-                  topic: topic.text.trim(),
+                  name: nameText,
+                  topic: topicText,
                   visibility: visibility,
-                  password: password.text,
+                  password: passwordText,
                   whitelistEnabled: visibility == ChannelVisibility.private,
                   maxMembers: limit,
                 );
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop(result);
+                if (!dialogContext.mounted) {
+                  return;
                 }
+                if (result == null) {
+                  setState(
+                    () => formError = _controller.errorText ?? '创建频道失败',
+                  );
+                  return;
+                }
+                Navigator.of(dialogContext).pop(result);
               },
               child: const Text('创建'),
             ),
