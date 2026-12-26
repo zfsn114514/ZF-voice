@@ -385,3 +385,51 @@ test('scheduled handler runs maintenance with env.DB and logs redacted failures'
   assert.equal(failed.name, 'Error');
   assert.equal(failed.code, 'D1_ERROR');
 });
+
+test('scheduled 维护在配置 VOICE_SYNC_SECRET 时执行对账并回写本地账号', async () => {
+  const db = createMemoryD1();
+  const localId = uuidv7();
+  await db
+    .prepare(
+      `INSERT INTO accounts (id, username, display_name, status, platform_role, token_epoch, is_guest, pushed_to_site, created_at, updated_at)
+       VALUES (?, 'guest-w3', '访客', 'active', 'user', 0, 1, 0, '2026-12-25T08:00:00.000Z', '2026-12-25T08:00:00.000Z')`,
+    )
+    .bind(localId)
+    .run();
+
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.includes('/snapshot')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, cursor: '', records: [] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  const logs = [];
+  const log = { info: (l) => logs.push(l), error: (l) => logs.push(l) };
+
+  await runScheduledMaintenance(
+    { DB: db, VOICE_SYNC_SECRET: 'abcdef0123456789abcdef0123456789abcdef01' },
+    { log, fetchImpl },
+  );
+
+  assert.ok(calls.some((u) => u.includes('/sync/apply')), '本地新账号应回写站点');
+  const row = (await db.prepare('SELECT pushed_to_site FROM accounts WHERE id = ?').bind(localId).all()).results[0];
+  assert.equal(row.pushed_to_site, 1);
+});
+
+test('对账站点不可达只记 reconcile_failed，不中断保留任务也不抛出', async () => {
+  const db = createMemoryD1();
+  const fetchImpl = async () => {
+    throw new Error('site unreachable');
+  };
+  const logs = [];
+  const log = { info: (l) => logs.push(l), error: (l) => logs.push(l) };
+
+  await runScheduledMaintenance(
+    { DB: db, VOICE_SYNC_SECRET: 'abcdef0123456789abcdef0123456789abcdef01' },
+    { log, fetchImpl },
+  );
+
+  assert.ok(logs.some((l) => l.includes('reconcile_failed')));
+});

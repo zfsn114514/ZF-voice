@@ -117,6 +117,7 @@ class VoiceParticipant {
     required this.isMuted,
     required this.isSpeaking,
     this.quality = VoiceConnectionQuality.unknown,
+    this.audioLevel = 0,
   });
 
   /// LiveKit 参与者唯一标识（与账户 ID 相关，仅用于房间内匹配）。
@@ -130,11 +131,15 @@ class VoiceParticipant {
   final bool isSpeaking;
   final VoiceConnectionQuality quality;
 
+  /// 实时电平（0..1，SDK 上报；不可用时为 0）。
+  final double audioLevel;
+
   VoiceParticipant copyWith({
     String? name,
     bool? isMuted,
     bool? isSpeaking,
     VoiceConnectionQuality? quality,
+    double? audioLevel,
   }) {
     return VoiceParticipant(
       identity: identity,
@@ -143,6 +148,7 @@ class VoiceParticipant {
       isMuted: isMuted ?? this.isMuted,
       isSpeaking: isSpeaking ?? this.isSpeaking,
       quality: quality ?? this.quality,
+      audioLevel: audioLevel ?? this.audioLevel,
     );
   }
 
@@ -154,12 +160,13 @@ class VoiceParticipant {
         other.isLocal == isLocal &&
         other.isMuted == isMuted &&
         other.isSpeaking == isSpeaking &&
-        other.quality == quality;
+        other.quality == quality &&
+        other.audioLevel == audioLevel;
   }
 
   @override
   int get hashCode =>
-      Object.hash(identity, name, isLocal, isMuted, isSpeaking, quality);
+      Object.hash(identity, name, isLocal, isMuted, isSpeaking, quality, audioLevel);
 
   @override
   String toString() =>

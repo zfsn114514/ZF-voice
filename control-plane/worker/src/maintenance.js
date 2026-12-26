@@ -167,7 +167,7 @@ function positiveInt(value, fallback, max) {
  * Errors are logged with redacted fields only (no SQL params, tokens or
  * bodies) and rethrown so the platform records the failed invocation.
  */
-export async function runScheduledMaintenance(env, { now, log = console } = {}) {
+export async function runScheduledMaintenance(env, { now, log = console, fetchImpl } = {}) {
   const db = env?.DB;
   if (!db) {
     log.error(JSON.stringify({ level: 'error', event: 'maintenance_skipped', reason: 'db_not_configured' }));
@@ -186,6 +186,27 @@ export async function runScheduledMaintenance(env, { now, log = console } = {}) 
     if (changed > 0) {
       log.info(JSON.stringify({ level: 'info', event: 'maintenance_completed', ...result }));
     }
+
+    // 镜像对账：拉站点快照 upsert + 回写本地新账号。站点不可达只记日志，不影响保留任务。
+    // 注意：必须在本函数返回之前执行，不能落在 return 之后。
+    if (env?.VOICE_SYNC_SECRET) {
+      try {
+        const reconcileSummary = await reconcileOnce(env, { db, log, fetchImpl });
+        if (reconcileSummary.records > 0 || reconcileSummary.pushed > 0) {
+          log.info(JSON.stringify({ level: 'info', event: 'reconcile_completed', ...reconcileSummary }));
+        }
+      } catch (error) {
+        log.error(
+          JSON.stringify({
+            level: 'error',
+            event: 'reconcile_failed',
+            name: error?.name ?? 'Error',
+            message: error?.message ?? null,
+            code: error?.code ?? null,
+          }),
+        );
+      }
+    }
     return result;
   } catch (error) {
     log.error(
@@ -197,24 +218,5 @@ export async function runScheduledMaintenance(env, { now, log = console } = {}) 
       }),
     );
     throw error;
-  }
-
-  // 镜像对账：拉站点快照 upsert + 回写本地新账号。站点不可达只记日志，不影响保留任务。
-  if (env?.VOICE_SYNC_SECRET) {
-    try {
-      const reconcileSummary = await reconcileOnce(env, { db, log });
-      if (reconcileSummary.records > 0 || reconcileSummary.pushed > 0) {
-        log.info(JSON.stringify({ level: 'info', event: 'reconcile_completed', ...reconcileSummary }));
-      }
-    } catch (error) {
-      log.error(
-        JSON.stringify({
-          level: 'error',
-          event: 'reconcile_failed',
-          name: error?.name ?? 'Error',
-          code: error?.code ?? null,
-        }),
-      );
-    }
   }
 }

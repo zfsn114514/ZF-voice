@@ -20,6 +20,7 @@ class ZFChannelTile extends StatelessWidget {
     this.enabled = true,
     this.live = false,
     this.onTap,
+    this.trailing,
   });
 
   final String name;
@@ -30,6 +31,7 @@ class ZFChannelTile extends StatelessWidget {
   final bool enabled;
   final bool live;
   final VoidCallback? onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -79,6 +81,7 @@ class ZFChannelTile extends StatelessWidget {
                 if (needPassword)
                   Icon(Icons.lock, size: 14, color: p.textSecondary),
                 if (unreadCount > 0) ZFBadge(count: unreadCount),
+                if (trailing != null) trailing!,
               ],
             ),
           ),

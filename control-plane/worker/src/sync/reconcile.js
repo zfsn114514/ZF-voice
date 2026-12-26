@@ -73,6 +73,9 @@ function msToIso(value, fallback) {
   return new Date(ms).toISOString();
 }
 
+/** 镜像账号 ID 必须为 UUIDv7（D1 表 CHECK 约束）；站点遗留 32 位 hex ID 跳过。 */
+const UUIDV7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 /** 把单条快照记录 upsert 到镜像。当前 Wave 1 落地 voice_users；其余实体记录后跳过。 */
 export async function applyRecord(db, record, nowText) {
   const entity = record?.entity;
@@ -81,9 +84,13 @@ export async function applyRecord(db, record, nowText) {
   if (entity !== 'voice_users') return { applied: false, entity };
 
   if (typeof id !== 'string' || id === '') throw new Error('voice_users record missing id');
+  // 站点遗留账号使用 32 位 hex ID，不符合镜像 D1 的 UUIDv7 主键约束，跳过不入库。
+  if (!UUIDV7_RE.test(id)) return { applied: false, entity, reason: 'id_format' };
   const username = typeof row.username === 'string' ? row.username : id;
   const displayName = typeof row.display_name === 'string' ? row.display_name : username;
-  const avatarUrl = typeof row.avatar_ref === 'string' ? row.avatar_ref : row.avatar_url ?? null;
+  // 镜像 avatar_url 列只允许 https:// 或 NULL；相对路径头像回落 NULL。
+  const rawAvatar = typeof row.avatar_ref === 'string' ? row.avatar_ref : row.avatar_url ?? null;
+  const avatarUrl = typeof rawAvatar === 'string' && /^https:\/\//.test(rawAvatar) ? rawAvatar : null;
   const status = typeof row.status === 'string' ? row.status : 'active';
   const epoch = Number.isInteger(Number(row.token_epoch)) ? Number(row.token_epoch) : 0;
   const isGuest = row.role === 'guest' ? 1 : 0;
@@ -184,10 +191,26 @@ export async function reconcileOnce(env, { db, fetchImpl = fetch, now = new Date
   const nowText = now.toISOString();
   const snapshot = await fetchSnapshot(env, { fetchImpl, nowMs: now.getTime() });
   let applied = 0;
+  let skipped = 0;
   for (const record of snapshot.records) {
-    const result = await applyRecord(db, record, nowText);
-    if (result.applied) applied += 1;
+    try {
+      const result = await applyRecord(db, record, nowText);
+      if (result.applied) applied += 1;
+      else skipped += 1;
+    } catch (error) {
+      skipped += 1;
+      log.error(
+        JSON.stringify({
+          level: 'error',
+          event: 'reconcile_apply_skipped',
+          entity: record?.entity ?? null,
+          id: record?.id ?? null,
+          name: error?.name ?? 'Error',
+          message: error?.message ?? null,
+        }),
+      );
+    }
   }
   const push = await pushLocalAccounts(db, env, { fetchImpl, nowMs: now.getTime(), log });
-  return { cursor: snapshot.cursor, records: snapshot.records.length, applied, ...push };
+  return { cursor: snapshot.cursor, records: snapshot.records.length, applied, skipped, ...push };
 }

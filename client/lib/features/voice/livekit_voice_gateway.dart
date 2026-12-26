@@ -571,6 +571,7 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
       isMuted: participant.isMuted,
       isSpeaking: participant.isSpeaking,
       quality: _quality(participant.connectionQuality),
+      audioLevel: participant.audioLevel.clamp(0.0, 1.0),
     );
   }
 

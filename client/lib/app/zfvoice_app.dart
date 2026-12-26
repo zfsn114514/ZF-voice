@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../core/runtime_config.dart';
+import '../design/components/basic.dart';
 import '../design/components/panel.dart';
+import '../design/tokens.dart';
 import '../design/preview/design_preview_page.dart';
 import '../design/theme.dart';
 import '../design/components/video_background.dart';
@@ -21,6 +23,13 @@ import '../features/auth/token_store.dart';
 import '../features/bootstrap/bootstrap_api.dart';
 import '../features/bootstrap/bootstrap_controller.dart';
 import '../features/channels/channel_models.dart';
+import '../features/channels/channels_api.dart';
+import '../features/channels/channels_controller.dart';
+import '../features/room/rejoin_store.dart';
+import '../features/room/room_api.dart';
+import '../features/room/room_controller.dart';
+import '../features/voice/livekit_voice_gateway.dart';
+import '../features/voice/voice_settings.dart';
 import 'app_shell.dart';
 
 class ZFVoiceApp extends StatefulWidget {
@@ -50,6 +59,10 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
   late final AuthApi _authApi;
   late final BootstrapApi _bootstrapApi;
   late final BootstrapController _bootstrap;
+  late final ChannelsApi _channelsApi;
+  late final ChannelsController _channels;
+  late final RoomApi _roomApi;
+  late final RoomController _room;
   late final VideoBackgroundController _backgroundController;
   BuildContext? _panelContext;
 
@@ -60,23 +73,39 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     final String mirror = widget.controlPlaneBaseUrl ??
         RuntimeConfig.injectedBaseUrl ??
         'https://zfvoice-control-plane.zfsn114514.workers.dev';
+    final String site = widget.siteBaseUrl ?? RuntimeConfig.siteBaseUrl;
     _authApi = widget.authApi ??
-        AuthApi(
-          controlPlaneBaseUrl: mirror,
-          siteBaseUrl: widget.siteBaseUrl ?? RuntimeConfig.siteBaseUrl,
-        );
+        AuthApi(controlPlaneBaseUrl: mirror, siteBaseUrl: site);
     _auth = widget.authController ??
         AuthController(api: _authApi, tokenStore: widget.tokenStore ?? SecureTokenStore());
-    _bootstrapApi = widget.bootstrapApi ??
-        BootstrapApi(siteBaseUrl: widget.siteBaseUrl ?? RuntimeConfig.siteBaseUrl);
+    _bootstrapApi = widget.bootstrapApi ?? BootstrapApi(siteBaseUrl: site);
     _bootstrap = BootstrapController(
       api: _bootstrapApi,
       onUnauthorized: _onUnauthorized,
     );
+    _channelsApi = ChannelsApi(siteBaseUrl: site);
+    _channels = ChannelsController(
+      api: _channelsApi,
+      cache: FileChannelsCache(),
+      recentStore: FileRecentChannelsStore(),
+      onUnauthorized: _onUnauthorized,
+    );
+    _roomApi = RoomApi(siteBaseUrl: site);
+    _room = RoomController(
+      auth: _auth,
+      roomApi: _roomApi,
+      gateway: LiveKitVoiceGateway(),
+      settingsStore: FileVoiceSettingsStore(),
+      rejoinStore: FileRejoinStore(),
+    );
     _backgroundController = VideoBackgroundController();
     _auth.addListener(_onAuthChanged);
+    unawaited(_channels.loadCache());
     unawaited(_bootstrap.loadCache());
-    unawaited(_auth.restore().then((_) => _onAuthChanged()));
+    unawaited(_auth.restore().then((_) {
+      _onAuthChanged();
+      unawaited(_room.restoreIfNeeded());
+    }));
     _initWindow();
   }
 
@@ -99,6 +128,9 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _auth.removeListener(_onAuthChanged);
     _bootstrap.dispose();
+    _room.dispose();
+    _channelsApi.close();
+    _roomApi.close();
     if (widget.authController == null) _authApi.close();
     if (widget.bootstrapApi == null) _bootstrapApi.close();
     super.dispose();
@@ -107,7 +139,49 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
   void _onAuthChanged() {
     if (!mounted) return;
     // 登录后带 Bearer 拉引导；未登录匿名拉公开频道。
-    unawaited(_bootstrap.sync(token: _auth.isAuthenticated ? _auth.token : null));
+    final String? token = _auth.isAuthenticated ? _auth.token : null;
+    unawaited(_bootstrap.sync(token: token));
+    unawaited(_channels.refresh(token: token));
+  }
+
+  /// 点击频道：记录最近访问；私有频道先弹口令，再进房。
+  Future<void> _onChannelTap(ChannelSummary channel) async {
+    await _channels.recordVisit(channel.id);
+    if (channel.needPassword) {
+      final String? password = await _askPassword(channel.name);
+      if (password == null) return;
+      await _room.join(channelId: channel.id, password: password);
+    } else {
+      await _room.join(channelId: channel.id);
+    }
+  }
+
+  Future<String?> _askPassword(String channelName) async {
+    final TextEditingController controller = TextEditingController();
+    final String? result = await showZFSheet<String>(
+      context: _panelContext!,
+      title: '进入 $channelName',
+      builder: (BuildContext sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ZFTextField(
+            controller: controller,
+            label: '频道口令',
+            hint: '输入私有频道口令',
+            obscure: true,
+            onSubmitted: (String value) => Navigator.of(sheetContext).pop(value),
+          ),
+          const SizedBox(height: ZFSpacing.md),
+          ZFButton(
+            label: '进入',
+            onPressed: () => Navigator.of(sheetContext).pop(controller.text),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final String? trimmed = result?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
   /// 任一请求 401：清安全存储令牌、切未登录态、弹内部登录面板；本地缓存不丢。
@@ -168,9 +242,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
             const ZFVideoBackground(),
             AppShell(
               auth: _auth,
-              channels: const <ChannelSummary>[],
+              channels: _channels.channels,
               bootstrap: _bootstrap,
+              channelsController: _channels,
+              roomController: _room,
               onLoginEntry: () => _openAuthPanel(context),
+              onChannelTap: _onChannelTap,
               onOpenPreview: () => Navigator.of(context).pushNamed(designPreviewRoute),
               onMinimize: _minimize,
               onClose: _close,

@@ -10,6 +10,7 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/material.dart';
 
+import '../core/errors.dart';
 import '../design/components/basic.dart';
 import '../design/components/panel.dart';
 import '../design/components/tiles.dart';
@@ -17,8 +18,13 @@ import '../design/components/window_bar.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../features/auth/auth_controller.dart';
+import '../features/auth/auth_models.dart';
 import '../features/bootstrap/bootstrap_controller.dart';
 import '../features/channels/channel_models.dart';
+import '../features/channels/channels_api.dart';
+import '../features/channels/channels_controller.dart';
+import '../features/room/room_controller.dart';
+import '../features/room/room_panel.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -26,6 +32,8 @@ class AppShell extends StatefulWidget {
     required this.auth,
     required this.channels,
     this.bootstrap,
+    this.channelsController,
+    this.roomController,
     this.onChannelTap,
     this.onOpenPreview,
     this.onDrag,
@@ -38,6 +46,8 @@ class AppShell extends StatefulWidget {
   final AuthController auth;
   final List<ChannelSummary> channels;
   final BootstrapController? bootstrap;
+  final ChannelsController? channelsController;
+  final RoomController? roomController;
   final ValueChanged<ChannelSummary>? onChannelTap;
   final VoidCallback? onOpenPreview;
   final VoidCallback? onDrag;
@@ -52,6 +62,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _tab = 0;
+  bool _searchOpen = false;
   String? _selectedChannelId;
 
   @override
@@ -132,9 +143,18 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  List<ChannelSummary> _visibleChannels() {
+    final ChannelsController? controller = widget.channelsController;
+    if (controller != null) {
+      final List<ChannelSummary> fromController = controller.visibleChannels;
+      if (fromController.isNotEmpty) return fromController;
+    }
+    return widget.bootstrap != null ? widget.bootstrap!.channels : widget.channels;
+  }
+
   Widget _channelSidebar(ZFPalette p, bool authed) {
-    final List<ChannelSummary> channels =
-        widget.bootstrap != null ? widget.bootstrap!.channels : widget.channels;
+    final List<ChannelSummary> channels = _visibleChannels();
+    final ChannelsController? controller = widget.channelsController;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -144,10 +164,30 @@ class _AppShellState extends State<AppShell> {
             children: <Widget>[
               const Text('频道', style: TextStyle(fontSize: ZFText.title, fontWeight: FontWeight.w600)),
               const Spacer(),
-              Icon(Icons.search, size: 18, color: p.textSecondary),
+              if (controller != null) ...[
+                IconButton(
+                  tooltip: '搜索',
+                  onPressed: () => setState(() => _searchOpen = !_searchOpen),
+                  icon: Icon(Icons.search, size: 18, color: p.textSecondary),
+                ),
+                IconButton(
+                  tooltip: '创建频道',
+                  onPressed: authed ? () => _openCreateChannel() : widget.onLoginEntry,
+                  icon: Icon(Icons.add, size: 18, color: p.textSecondary),
+                ),
+              ],
             ],
           ),
         ),
+        if (controller != null && _searchOpen)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm, vertical: ZFSpacing.xs),
+            child: ZFTextField(
+              hint: '搜索频道',
+              prefixIcon: Icons.search,
+              onSubmitted: controller.setQuery,
+            ),
+          ),
         Expanded(
           child: channels.isEmpty
               ? ZFEmptyState(
@@ -160,6 +200,7 @@ class _AppShellState extends State<AppShell> {
                   itemCount: channels.length,
                   itemBuilder: (BuildContext context, int index) {
                     final ChannelSummary channel = channels[index];
+                    final bool canManage = _canManage(channel);
                     return ZFChannelTile(
                       name: channel.name,
                       onlineCount: channel.onlineCount,
@@ -168,6 +209,13 @@ class _AppShellState extends State<AppShell> {
                       enabled: authed,
                       live: false,
                       onTap: () => _onChannelTap(channel, authed),
+                      trailing: canManage
+                          ? _ChannelMenu(
+                              channel: channel,
+                              onRename: () => _openRenameChannel(channel),
+                              onDelete: () => _openDeleteChannel(channel),
+                            )
+                          : null,
                     );
                   },
                 ),
@@ -186,8 +234,250 @@ class _AppShellState extends State<AppShell> {
     widget.onChannelTap?.call(channel);
   }
 
-  Widget _mainPane(ZFPalette p) => _panePlaceholder(p, Icons.headset_mic, '进入房间后在这里说话、听声、看共享');
-  Widget _roomPane(ZFPalette p) => _panePlaceholder(p, Icons.room, '房间');
+  bool _canManage(ChannelSummary channel) {
+    final AuthUser? user = widget.auth.user;
+    if (user == null) return false;
+    return user.role == AuthRole.admin || user.id == channel.ownerId;
+  }
+
+  Future<void> _openRenameChannel(ChannelSummary channel) async {
+    final ChannelsController? controller = widget.channelsController;
+    if (controller == null) return;
+    final TextEditingController nameCtl = TextEditingController(text: channel.name);
+    final TextEditingController descrCtl = TextEditingController(text: channel.descr);
+    final TextEditingController pwdCtl = TextEditingController();
+    String? message;
+
+    await showZFSheet<void>(
+      context: context,
+      title: '编辑频道',
+      builder: (BuildContext sheetContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              ZFTextField(controller: nameCtl, label: '名称', hint: '频道名称'),
+              const SizedBox(height: ZFSpacing.sm),
+              ZFTextField(controller: descrCtl, label: '简介', hint: '一句话简介（可选）'),
+              const SizedBox(height: ZFSpacing.sm),
+              ZFTextField(controller: pwdCtl, label: '口令', hint: '留空则不修改口令', obscure: true),
+              if (message != null) ...<Widget>[
+                const SizedBox(height: ZFSpacing.sm),
+                Text(message!, style: TextStyle(color: ZFColors.error, fontSize: ZFText.caption)),
+              ],
+              const SizedBox(height: ZFSpacing.md),
+              ZFButton(
+                label: '保存',
+                onPressed: () async {
+                  try {
+                    await controller.renameChannel(
+                      token: widget.auth.token,
+                      id: channel.id,
+                      name: nameCtl.text.trim(),
+                      descr: descrCtl.text.trim(),
+                      password: pwdCtl.text.isEmpty ? null : pwdCtl.text,
+                    );
+                    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                  } on ApiFailure catch (e) {
+                    setState(() => message = e.safeMessage);
+                  }
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtl.dispose();
+    descrCtl.dispose();
+    pwdCtl.dispose();
+  }
+
+  Future<void> _openDeleteChannel(ChannelSummary channel) async {
+    final ChannelsController? controller = widget.channelsController;
+    if (controller == null) return;
+    String? message;
+
+    final bool? confirmed = await showZFSheet<bool>(
+      context: context,
+      title: '删除频道',
+      builder: (BuildContext sheetContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text('确定删除「${channel.name}」吗？该操作不可恢复。',
+                  style: const TextStyle(fontSize: ZFText.bodySm)),
+              if (message != null) ...<Widget>[
+                const SizedBox(height: ZFSpacing.sm),
+                Text(message!, style: TextStyle(color: ZFColors.error, fontSize: ZFText.caption)),
+              ],
+              const SizedBox(height: ZFSpacing.md),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: ZFButton(
+                      label: '取消',
+                      variant: ZFButtonVariant.subtle,
+                      onPressed: () => Navigator.of(sheetContext).pop(false),
+                    ),
+                  ),
+                  const SizedBox(width: ZFSpacing.sm),
+                  Expanded(
+                    child: ZFButton(
+                      label: '删除',
+                      variant: ZFButtonVariant.danger,
+                      onPressed: () async {
+                        try {
+                          await controller.removeChannel(
+                            token: widget.auth.token,
+                            id: channel.id,
+                          );
+                          if (sheetContext.mounted) Navigator.of(sheetContext).pop(true);
+                        } on ApiFailure catch (e) {
+                          setState(() => message = e.safeMessage);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed == true && _selectedChannelId == channel.id) {
+      setState(() => _selectedChannelId = null);
+    }
+  }
+
+  Future<void> _openCreateChannel() async {
+    final ChannelsController? controller = widget.channelsController;
+    if (controller == null) return;
+    final TextEditingController nameCtl = TextEditingController();
+    final TextEditingController descrCtl = TextEditingController();
+    final TextEditingController hostCtl = TextEditingController();
+    final TextEditingController portCtl = TextEditingController();
+    final TextEditingController pwdCtl = TextEditingController();
+    String visibility = 'public';
+    String backend = 'cloudflare';
+    bool tls = true;
+    String? testMessage;
+    bool testing = false;
+
+    await showZFSheet<void>(
+      context: context,
+      title: '创建频道',
+      builder: (BuildContext sheetContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              ZFTextField(controller: nameCtl, label: '名称', hint: '频道名称'),
+              const SizedBox(height: ZFSpacing.sm),
+              ZFTextField(controller: descrCtl, label: '简介', hint: '一句话简介（可选）'),
+              const SizedBox(height: ZFSpacing.sm),
+              _ChoiceRow(
+                options: const <String, String>{'public': '公开', 'private': '私有'},
+                value: visibility,
+                onChanged: (String v) => setState(() => visibility = v),
+              ),
+              const SizedBox(height: ZFSpacing.sm),
+              _ChoiceRow(
+                options: const <String, String>{'cloudflare': '云端', 'self_hosted': '自建后端'},
+                value: backend,
+                onChanged: (String v) => setState(() => backend = v),
+              ),
+              if (visibility == 'private') ...[
+                const SizedBox(height: ZFSpacing.sm),
+                ZFTextField(controller: pwdCtl, label: '口令', hint: '私有频道口令（可选）', obscure: true),
+              ],
+              if (backend == 'self_hosted') ...[
+                const SizedBox(height: ZFSpacing.sm),
+                Row(children: <Widget>[
+                  Expanded(child: ZFTextField(controller: hostCtl, label: '主机', hint: 'host 或 IP')),
+                  const SizedBox(width: ZFSpacing.sm),
+                  SizedBox(width: 110, child: ZFTextField(controller: portCtl, label: '端口', hint: '端口')),
+                ]),
+                const SizedBox(height: ZFSpacing.sm),
+                ZFToggle(label: 'TLS', value: tls, onChanged: (bool v) => setState(() => tls = v)),
+                const SizedBox(height: ZFSpacing.sm),
+                ZFButton(
+                  label: testing ? '探测中…' : '测试连通性',
+                  variant: ZFButtonVariant.subtle,
+                  onPressed: testing
+                      ? null
+                      : () async {
+                          setState(() => testing = true);
+                          try {
+                            final ServerTestResult r = await controller.testServer(
+                              token: widget.auth.token,
+                              host: hostCtl.text.trim(),
+                              port: int.tryParse(portCtl.text.trim()),
+                              tls: tls,
+                            );
+                            setState(() => testMessage = r.message);
+                          } on ApiFailure catch (e) {
+                            setState(() => testMessage = e.safeMessage);
+                          } finally {
+                            setState(() => testing = false);
+                          }
+                        },
+                ),
+              ],
+              if (testMessage != null) ...[
+                const SizedBox(height: ZFSpacing.sm),
+                Text(testMessage!, style: TextStyle(color: ZFColors.error, fontSize: ZFText.caption)),
+              ],
+              const SizedBox(height: ZFSpacing.md),
+              ZFButton(
+                label: '创建',
+                onPressed: () async {
+                  try {
+                    await controller.createChannel(
+                      token: widget.auth.token,
+                      name: nameCtl.text.trim(),
+                      descr: descrCtl.text.trim(),
+                      visibility: visibility,
+                      password: pwdCtl.text.isEmpty ? null : pwdCtl.text,
+                      backend: backend,
+                      host: backend == 'self_hosted' ? hostCtl.text.trim() : null,
+                      port: int.tryParse(portCtl.text.trim()),
+                      tls: tls,
+                    );
+                    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                  } on ApiFailure catch (e) {
+                    setState(() => testMessage = e.safeMessage);
+                  }
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtl.dispose();
+    descrCtl.dispose();
+    hostCtl.dispose();
+    portCtl.dispose();
+    pwdCtl.dispose();
+  }
+
+  Widget _mainPane(ZFPalette p) {
+    final RoomController? room = widget.roomController;
+    if (room != null) return RoomPanel(room: room);
+    return _panePlaceholder(p, Icons.headset_mic, '进入房间后在这里说话、听声、看共享');
+  }
+
+  Widget _roomPane(ZFPalette p) {
+    final RoomController? room = widget.roomController;
+    if (room != null) return RoomPanel(room: room);
+    return _panePlaceholder(p, Icons.room, '房间');
+  }
   Widget _chatPane(ZFPalette p) => _panePlaceholder(p, Icons.chat_bubble_outline, '聊天');
   Widget _profilePane(ZFPalette p) => _panePlaceholder(p, Icons.person_outline, '我的');
 
@@ -373,6 +663,62 @@ class _Row extends StatelessWidget {
         Text(label, style: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm)),
         const Spacer(),
         Text(value, style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm)),
+      ],
+    );
+  }
+}
+
+/// 频道条目管理菜单：重命名 / 删除（仅创建者或管理员可见）。
+class _ChannelMenu extends StatelessWidget {
+  const _ChannelMenu({
+    required this.channel,
+    required this.onRename,
+    required this.onDelete,
+  });
+
+  final ChannelSummary channel;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.more_horiz, size: 16, color: ZFPaletteExtension.of(context).palette.textSecondary),
+      onSelected: (String value) {
+        if (value == 'rename') onRename();
+        if (value == 'delete') onDelete();
+      },
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+        const PopupMenuItem<String>(value: 'rename', child: Text('重命名 / 设置')),
+        const PopupMenuItem<String>(value: 'delete', child: Text('删除')),
+      ],
+    );
+  }
+}
+
+class _ChoiceRow extends StatelessWidget {
+  const _ChoiceRow({required this.options, required this.value, required this.onChanged});
+
+  final Map<String, String> options;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Row(
+      children: <Widget>[
+        for (final MapEntry<String, String> entry in options.entries)
+          Padding(
+            padding: const EdgeInsets.only(right: ZFSpacing.sm),
+            child: ChoiceChip(
+              label: Text(entry.value),
+              selected: value == entry.key,
+              onSelected: (_) => onChanged(entry.key),
+              labelStyle: TextStyle(fontSize: ZFText.caption, color: p.textPrimary),
+            ),
+          ),
       ],
     );
   }
