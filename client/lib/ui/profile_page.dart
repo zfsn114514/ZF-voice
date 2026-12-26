@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/features/update/update_checker.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/state/profile_controller.dart';
@@ -169,8 +170,12 @@ class _ProfilePageState extends State<ProfilePage> {
                 key: const Key('open-settings-button'),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (BuildContext context) =>
-                        SettingsPage(appearance: widget.appearance),
+                    builder: (BuildContext context) => SettingsPage(
+                      appearance: widget.appearance,
+                      updateChecker: UpdateChecker(
+                        transport: IoApiTransport(),
+                      ),
+                    ),
                   ),
                 ),
                 icon: const Icon(Icons.settings_outlined),

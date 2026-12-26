@@ -1,14 +1,21 @@
 /// 独立设置页：加载、自动保存与帮助入口。
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zfvoice_client/core/url_opener.dart';
+import 'package:zfvoice_client/features/control_plane/api_transport.dart';
+import 'package:zfvoice_client/features/update/update_checker.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/ui/settings_page.dart';
+
+import '../features/control_plane/test_support.dart';
 
 /// 背景缩略图占位，避免在测试里触发真实图片解码。
 Widget _fakePreview(String path) {
@@ -55,6 +62,8 @@ Future<void> _pump(
   VoiceSettingsStore store, {
   AppearanceController? appearance,
   Widget Function(String path)? previewBuilder,
+  UpdateChecker? updateChecker,
+  UrlOpener? urlOpener,
 }) async {
   tester.view.physicalSize = const Size(900, 1400);
   tester.view.devicePixelRatio = 1;
@@ -67,6 +76,8 @@ Future<void> _pump(
         store: store,
         appearance: appearance,
         backgroundPreviewBuilder: previewBuilder,
+        updateChecker: updateChecker,
+        urlOpener: urlOpener,
       ),
     ),
   );
@@ -297,5 +308,92 @@ void main() {
     expect(find.byKey(const Key('settings-background-dialog')), findsOneWidget);
     expect(find.textContaining('文件不存在'), findsOneWidget);
     expect(appearance.hasBackground, isFalse);
+  });
+
+  testWidgets('关于与更新：检查到新版本后可打开下载与发布页', (WidgetTester tester) async {
+    final List<String> opened = <String>[];
+    final FakeTransport transport = FakeTransport(
+      onSend: (ApiHttpRequest request) => ApiHttpResponse(
+        statusCode: 200,
+        headers: const <String, String>{'content-type': 'application/json'},
+        bodyBytes: Uint8List.fromList(utf8.encode(jsonEncode(<String, Object?>{
+          'tag_name': 'v0.2.0',
+          'html_url': 'https://github.com/zfsn114514/ZF-voice/releases/tag/v0.2.0',
+          'body': '新增直播观看',
+          'published_at': '2026-12-26T08:00:00Z',
+          'assets': <Map<String, Object?>>[
+            <String, Object?>{
+              'name': 'ZFVoice-0.2.0-windows-x64.zip',
+              'browser_download_url':
+                  'https://github.com/zfsn114514/ZF-voice/releases/download/v0.2.0/ZFVoice-0.2.0-windows-x64.zip',
+              'size': 1024,
+              'digest': 'sha256:deadbeef',
+            },
+          ],
+        }))),
+      ),
+    );
+    final UpdateChecker checker = UpdateChecker(
+      transport: transport,
+      currentVersion: '0.1.0',
+      platformHint: 'windows',
+    );
+    await _pump(
+      tester,
+      _MemoryStore(),
+      updateChecker: checker,
+      urlOpener: UrlOpener(
+        starter: (String executable, List<String> arguments) async {
+          opened.add(arguments.last);
+          return true;
+        },
+        platformOverride: 'windows',
+      ),
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('settings-update-check')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-update-version')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('settings-update-check')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('发现新版本 0.2.0'), findsOneWidget);
+    expect(find.byKey(const Key('settings-update-asset')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('settings-update-download')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-update-download')));
+    await tester.pumpAndSettle();
+    expect(opened.single, contains('ZFVoice-0.2.0-windows-x64.zip'));
+  });
+
+  testWidgets('关于与更新：主版本不同时提示不兼容', (WidgetTester tester) async {
+    final FakeTransport transport = FakeTransport(
+      onSend: (ApiHttpRequest request) => ApiHttpResponse(
+        statusCode: 200,
+        headers: const <String, String>{'content-type': 'application/json'},
+        bodyBytes: Uint8List.fromList(utf8.encode(jsonEncode(<String, Object?>{
+          'tag_name': 'v1.0.0',
+          'html_url': 'https://github.com/zfsn114514/ZF-voice/releases/tag/v1.0.0',
+          'assets': <Object?>[],
+        }))),
+      ),
+    );
+    final UpdateChecker checker = UpdateChecker(
+      transport: transport,
+      currentVersion: '0.1.0',
+      platformHint: 'windows',
+    );
+    await _pump(tester, _MemoryStore(), updateChecker: checker);
+
+    await tester.ensureVisible(find.byKey(const Key('settings-update-check')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-update-check')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('发现新版本 1.0.0'), findsOneWidget);
+    expect(find.byKey(const Key('settings-update-incompatible')), findsOneWidget);
+    expect(find.byKey(const Key('settings-update-download')), findsNothing);
   });
 }

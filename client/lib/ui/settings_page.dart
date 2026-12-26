@@ -9,6 +9,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/app_info.dart';
+import 'package:zfvoice_client/core/url_opener.dart';
+import 'package:zfvoice_client/features/update/update_checker.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
@@ -20,6 +23,8 @@ class SettingsPage extends StatefulWidget {
     this.store,
     this.appearance,
     this.backgroundPreviewBuilder,
+    this.updateChecker,
+    this.urlOpener,
   });
 
   /// 测试注入；生产默认写入应用支持目录。
@@ -30,6 +35,12 @@ class SettingsPage extends StatefulWidget {
 
   /// 自定义背景缩略图构造器；默认读取本地文件，测试可注入避免真实解码。
   final Widget Function(String path)? backgroundPreviewBuilder;
+
+  /// 更新检查器；为空时不显示“关于与更新”卡片。
+  final UpdateChecker? updateChecker;
+
+  /// 打开外部链接的实现；测试可注入避免真实启动浏览器。
+  final UrlOpener? urlOpener;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -46,18 +57,36 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     widget.appearance?.addListener(_onAppearanceChanged);
+    widget.updateChecker?.addListener(_onUpdateChanged);
     unawaited(_load());
   }
 
   @override
   void dispose() {
     widget.appearance?.removeListener(_onAppearanceChanged);
+    widget.updateChecker?.removeListener(_onUpdateChanged);
     super.dispose();
   }
 
   void _onAppearanceChanged() {
     if (mounted) {
       setState(() {});
+    }
+  }
+
+  void _onUpdateChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _openUrl(String url) async {
+    final UrlOpener opener = widget.urlOpener ?? UrlOpener();
+    final bool opened = await opener.open(url);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法打开浏览器，请手动访问：$url')),
+      );
     }
   }
 
@@ -263,6 +292,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
+                      if (widget.updateChecker != null) ...<Widget>[
+                        _buildUpdateCard(context, colors),
+                        const SizedBox(height: 14),
+                      ],
                       Text(
                         '输入/输出设备、降噪与回声消除等选项需要本地音频轨道，'
                         '请在语音房间的音频设置中调整。',
@@ -276,6 +309,114 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildUpdateCard(BuildContext context, ColorScheme colors) {
+    final UpdateChecker checker = widget.updateChecker!;
+    final UpdateCheckResult? result = checker.result;
+    final String? latest = result?.latestVersion;
+    final bool hasUpdate = result?.hasUpdate ?? false;
+    return _SettingsCard(
+      title: '关于与更新',
+      children: <Widget>[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.system_update_alt),
+          title: const Text('客户端版本'),
+          subtitle: Text(
+            '${checker.currentVersion}'
+            '${kProtocolMajorVersion == 0 ? '' : ' · 协议 v$kProtocolMajorVersion'}',
+            key: const Key('settings-update-version'),
+          ),
+          trailing: FilledButton.tonal(
+            key: const Key('settings-update-check'),
+            onPressed:
+                checker.checking ? null : () => unawaited(checker.check()),
+            child: Text(checker.checking ? '检查中…' : '检查更新'),
+          ),
+        ),
+        if (checker.checking)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        if (checker.errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              checker.errorText!,
+              key: const Key('settings-update-error'),
+              style: TextStyle(color: colors.error),
+            ),
+          ),
+        if (result != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  hasUpdate ? '发现新版本 $latest' : '已是最新版本（$latest）',
+                  key: const Key('settings-update-status'),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                if (hasUpdate && !result.compatible)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '主版本与当前版本不同，升级前请先阅读迁移说明并备份配置。',
+                      key: const Key('settings-update-incompatible'),
+                      style: TextStyle(color: colors.error),
+                    ),
+                  ),
+                if (hasUpdate && result.assetHint != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '安装包：${result.assetHint!.name}'
+                      '${result.assetHint!.sha256 == null ? '' : ' · SHA-256 已提供，可校验下载完整性'}',
+                      key: const Key('settings-update-asset'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                if (hasUpdate)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      children: <Widget>[
+                        if (result.assetHint != null)
+                          FilledButton.icon(
+                            key: const Key('settings-update-download'),
+                            onPressed: () => unawaited(
+                              _openUrl(result.assetHint!.downloadUrl),
+                            ),
+                            icon: const Icon(Icons.download),
+                            label: const Text('下载安装包'),
+                          ),
+                        OutlinedButton.icon(
+                          key: const Key('settings-update-release'),
+                          onPressed: () => unawaited(
+                            _openUrl(result.releaseUrl),
+                          ),
+                          icon: const Icon(Icons.open_in_new),
+                          label: const Text('打开发布页'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        Text(
+          '检查只读取 GitHub Releases 的版本信息；下载与安装交给系统完成，'
+          '客户端不会自动替换正在运行的程序。',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+        ),
+      ],
     );
   }
 
