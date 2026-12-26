@@ -253,4 +253,45 @@ void main() {
     expect(find.text('Carol'), findsNothing);
     expect(find.text('已踢出成员'), findsOneWidget);
   });
+
+  testWidgets('按昵称或用户 ID 搜索成员并提示空结果', (WidgetTester tester) async {
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/servers/$kServerId/members') {
+          return jsonResponse(pageBody(members()));
+        }
+        return errorResponse('not_found', 'unexpected path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await pumpMembers(tester, session: session);
+    expect(find.text('匹配 5 / 5'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('server-members-search')),
+      'carol',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('匹配 1 / 5'), findsOneWidget);
+    expect(find.text('Carol'), findsOneWidget);
+    expect(find.text('Alice'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('server-members-search')),
+      kMember.substring(kMember.length - 4),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Carol'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('server-members-search')),
+      '不存在',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('server-members-no-match')), findsOneWidget);
+    expect(find.text('Carol'), findsNothing);
+  });
 }

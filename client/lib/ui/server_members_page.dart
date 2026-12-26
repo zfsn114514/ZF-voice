@@ -32,6 +32,7 @@ class ServerMembersPage extends StatefulWidget {
 
 class _ServerMembersPageState extends State<ServerMembersPage> {
   final List<Member> _members = <Member>[];
+  String _query = '';
   String? _nextCursor;
   bool _hasMore = false;
   bool _loading = true;
@@ -261,6 +262,15 @@ class _ServerMembersPageState extends State<ServerMembersPage> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
+    final String query = _query.trim().toLowerCase();
+    final List<Member> visibleMembers = query.isEmpty
+        ? _members
+        : <Member>[
+            for (final Member member in _members)
+              if ((member.nickname ?? '').toLowerCase().contains(query) ||
+                  member.userId.toLowerCase().contains(query))
+                member,
+          ];
     return Scaffold(
       key: const Key('server-members-page'),
       appBar: AppBar(
@@ -314,12 +324,44 @@ class _ServerMembersPageState extends State<ServerMembersPage> {
                                   ?.copyWith(color: colors.onSurfaceVariant),
                             ),
                           ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: TextField(
+                              key: const Key('server-members-search'),
+                              decoration: const InputDecoration(
+                                hintText: '搜索昵称或用户 ID',
+                                prefixIcon: Icon(Icons.search),
+                                isDense: true,
+                              ),
+                              onChanged: (String value) =>
+                                  setState(() => _query = value),
+                            ),
+                          ),
+                          if (_members.isNotEmpty && visibleMembers.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 24),
+                              child: Center(
+                                child: Text(
+                                  '没有匹配的成员',
+                                  key: Key('server-members-no-match'),
+                                ),
+                              ),
+                            ),
+                          if (visibleMembers.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                '匹配 ${visibleMembers.length} / ${_members.length}',
+                                key: const Key('server-members-count'),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
                           if (_members.isEmpty)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 24),
                               child: Center(child: Text('暂无成员')),
                             ),
-                          for (final Member member in _members)
+                          for (final Member member in visibleMembers)
                             _MemberTile(
                               member: member,
                               busy: _busy,
