@@ -190,4 +190,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('member-profile-dialog')), findsNothing);
   });
+
+  testWidgets('频道成员列表可打开成员公开资料', (WidgetTester tester) async {
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.method == 'GET' &&
+            request.uri.path == '/v1/channels/$kChannelId/messages') {
+          return jsonResponse(pageBody(<Object?>[]));
+        }
+        if (request.method == 'GET' &&
+            request.uri.path == '/v1/channels/$kChannelId/members') {
+          return jsonResponse(pageBody(<Object?>[loadExampleJson('member')]));
+        }
+        if (request.uri.path ==
+            '/v1/users/019a0000-0000-7000-8000-000000000001/profile') {
+          return jsonResponse(loadExampleJson('profile'));
+        }
+        return errorResponse('not_found', 'unexpected', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: ChannelPage(
+          session: session,
+          serverId: kServerId,
+          channel: channel(),
+          voiceGateway: FakeVoiceGateway.new,
+          voiceSoundPlayer: SilentVoiceSoundPlayer(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('channel-members-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alice'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('member-profile-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('member-profile-name')), findsOneWidget);
+  });
 }

@@ -240,6 +240,13 @@ class _ChannelPageState extends State<ChannelPage> {
                 children: <Widget>[
                   for (final Member member in _channels.members)
                     ListTile(
+                      onTap: () => unawaited(
+                        UserProfileDialog.show(
+                          dialogContext,
+                          session: widget.session,
+                          userId: member.userId,
+                        ),
+                      ),
                       title: Text(member.nickname ?? member.userId),
                       subtitle: Text('角色：${member.role.wireValue}'),
                     ),
