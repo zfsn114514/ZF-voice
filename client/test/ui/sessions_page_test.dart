@@ -98,5 +98,16 @@ void main() {
     expect(deleted, <String>[kThirdSession]);
     expect(find.text('iPad'), findsNothing);
     expect(find.text('已撤销「iPad」的登录会话'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sessions-revoke-others')));
+    await tester.pumpAndSettle();
+    expect(find.text('将撤销 1 个其他设备的登录状态，这些设备需要重新登录。'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sessions-revoke-others-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(deleted, <String>[kThirdSession, kOtherSession]);
+    expect(find.text('Pixel 8'), findsNothing);
+    expect(find.text('已撤销 1 个其他登录会话'), findsOneWidget);
+    expect(find.byKey(const Key('sessions-revoke-others')), findsNothing);
   });
 }

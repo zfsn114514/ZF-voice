@@ -37,6 +37,11 @@ class _SessionsPageState extends State<SessionsPage> {
 
   String? get _currentSessionId => widget.session.session?.session.sessionId;
 
+  bool get _hasOtherSessions => _sessions.any(
+        (Session item) =>
+            item.sessionId != _currentSessionId && item.revokedAt == null,
+      );
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -150,6 +155,74 @@ class _SessionsPageState extends State<SessionsPage> {
     );
   }
 
+  Future<void> _revokeOthers() async {
+    final List<Session> others = _sessions
+        .where(
+          (Session item) =>
+              item.sessionId != _currentSessionId && item.revokedAt == null,
+        )
+        .toList();
+    if (others.isEmpty) {
+      return;
+    }
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('撤销其他登录会话'),
+        content: Text('将撤销 ${others.length} 个其他设备的登录状态，这些设备需要重新登录。'),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('sessions-revoke-others-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('sessions-revoke-others-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('全部撤销'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    setState(() {
+      _revoking.addAll(others.map((Session item) => item.sessionId));
+      _error = null;
+    });
+    final List<String> failed = <String>[];
+    for (final Session item in others) {
+      final Result<void> result =
+          await widget.session.client.auth.revokeSession(item.sessionId);
+      if (!mounted) {
+        return;
+      }
+      if (result is ResultSuccess<void>) {
+        _sessions.removeWhere(
+          (Session current) => current.sessionId == item.sessionId,
+        );
+      } else {
+        failed.add(item.deviceLabel ?? '未知设备');
+      }
+      _revoking.remove(item.sessionId);
+    }
+    setState(() {});
+    final int succeeded = others.length - failed.length;
+    if (failed.isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('已撤销 $succeeded 个其他登录会话')),
+      );
+    } else {
+      setState(() => _error = '${failed.join("、")} 撤销失败');
+      messenger.showSnackBar(
+        SnackBar(content: Text('已撤销 $succeeded 个，${failed.length} 个失败')),
+      );
+    }
+  }
+
   String _format(DateTime? value) {
     if (value == null) {
       return '—';
@@ -166,6 +239,13 @@ class _SessionsPageState extends State<SessionsPage> {
       appBar: AppBar(
         title: const Text('登录会话'),
         actions: <Widget>[
+          if (_hasOtherSessions)
+            IconButton(
+              key: const Key('sessions-revoke-others'),
+              tooltip: '撤销其他会话',
+              onPressed: _loading ? null : () => unawaited(_revokeOthers()),
+              icon: const Icon(Icons.logout),
+            ),
           IconButton(
             key: const Key('sessions-refresh'),
             tooltip: '刷新',
