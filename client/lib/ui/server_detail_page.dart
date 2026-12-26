@@ -23,11 +23,15 @@ class ServerDetailPage extends StatefulWidget {
     required this.session,
     required this.serverId,
     required this.serverName,
+    this.serverStatus,
   });
 
   final AppSessionController session;
   final String serverId;
   final String serverName;
+
+  /// 服务器在线状态；离线时展示提示条，但不把整页判为错误。
+  final ServerStatus? serverStatus;
 
   @override
   State<ServerDetailPage> createState() => _ServerDetailPageState();
@@ -619,9 +623,10 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
       body: ListenableBuilder(
         listenable: _controller,
         builder: (BuildContext context, _) {
+          final ColorScheme colors = Theme.of(context).colorScheme;
           return Column(
             children: <Widget>[
-              if (_server != null || _serverError != null)
+if (_server != null || _serverError != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Card(
@@ -749,6 +754,30 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                   ),
                 ),
               if (_serverBusy) const LinearProgressIndicator(),
+              if (widget.serverStatus == ServerStatus.offline)
+                Container(
+                  key: const Key('server-offline-banner'),
+                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colors.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.cloud_off, color: colors.onErrorContainer),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '主机离线，频道与语音可能不可用',
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: colors.onErrorContainer,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Row(

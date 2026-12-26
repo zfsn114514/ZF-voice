@@ -363,6 +363,22 @@ class ServerSummary {
   }
 }
 
+/// `GET /v1/servers/mine` 列表项：当前用户与某台服务器的归属关系。
+class MyServer {
+  const MyServer({required this.server, required this.role});
+
+  final Server server;
+  final ServerRole role;
+
+  factory MyServer.fromJson(Object? raw, {String path = 'myServer'}) {
+    final JsonMap json = expectJsonMap(raw, path);
+    return MyServer(
+      server: Server.fromJson(json['server'], path: '$path.server'),
+      role: ServerRole.fromWire(readRequiredString(json, 'role', path: path)),
+    );
+  }
+}
+
 class ServerEnrollmentResult {
   const ServerEnrollmentResult({
     required this.server,

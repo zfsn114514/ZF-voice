@@ -1,9 +1,11 @@
 /// 服务器发现、创建与详情控制器（真实调用 `ServersApi`）。
 library;
 
+import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/async_controller.dart';
+import 'package:zfvoice_client/state/view_status.dart';
 
 class ServersController extends AsyncController {
   ServersController(super.session);
@@ -20,7 +22,7 @@ class ServersController extends AsyncController {
   bool get hasMore => _hasMore;
   bool get loadingMore => _loadingMore;
 
-  String _query = '';
+String _query = '';
 
   /// 当前搜索词（已去首尾空白）；只过滤已加载的服务器，不额外请求。
   String get query => _query;
@@ -49,6 +51,17 @@ class ServersController extends AsyncController {
     ];
   }
 
+  /// 当前用户拥有/加入的服务器（离线/隐藏也会返回，与公开发现列表互不干扰）。
+  final List<MyServer> _mineItems = <MyServer>[];
+  List<MyServer> get mineItems => List<MyServer>.unmodifiable(_mineItems);
+
+  ViewStatus _mineStatus = ViewStatus.idle;
+  ViewStatus get mineStatus => _mineStatus;
+
+  AppError? _mineError;
+  AppError? get mineError => _mineError;
+  String? get mineErrorText => _mineError == null ? null : describeError(_mineError!);
+
   Server? _detail;
 
   /// 最近一次成功加载的服务器详情。
@@ -60,9 +73,12 @@ class ServersController extends AsyncController {
 
   Future<void> load() async {
     beginLoading();
-    final Result<Page<ServerSummary>> result =
-        await session.client.servers.discover(limit: pageLimit);
-    result.when(
+    final Future<Result<Page<ServerSummary>>> discoverFuture =
+        session.client.servers.discover(limit: pageLimit);
+    final Future<Result<Page<MyServer>>> mineFuture = session.client.servers.mine();
+
+    final Result<Page<ServerSummary>> discoverResult = await discoverFuture;
+    discoverResult.when(
       success: (Page<ServerSummary> page) {
         _items
           ..clear()
@@ -72,6 +88,34 @@ class ServersController extends AsyncController {
         applyLoaded(isEmpty: _items.isEmpty);
       },
       failure: applyFailure,
+    );
+
+    final Result<Page<MyServer>> mineResult = await mineFuture;
+    mineResult.when(
+      success: (Page<MyServer> page) {
+        _mineItems
+          ..clear()
+          ..addAll(page.items);
+        _applyMineLoaded(isEmpty: _mineItems.isEmpty);
+      },
+      failure: _applyMineFailure,
+    );
+  }
+
+  /// 仅刷新「我的服务器」分区；失败不影响公开发现列表状态。
+  Future<void> loadMine() async {
+    _mineStatus = ViewStatus.loading;
+    _mineError = null;
+    notifyListeners();
+    final Result<Page<MyServer>> result = await session.client.servers.mine();
+    result.when(
+      success: (Page<MyServer> page) {
+        _mineItems
+          ..clear()
+          ..addAll(page.items);
+        _applyMineLoaded(isEmpty: _mineItems.isEmpty);
+      },
+      failure: _applyMineFailure,
     );
   }
 
@@ -137,5 +181,25 @@ class ServersController extends AsyncController {
       failure: applyActionFailure,
     );
     return enrollment;
+  }
+
+  void _applyMineLoaded({required bool isEmpty}) {
+    _mineStatus = isEmpty ? ViewStatus.empty : ViewStatus.ready;
+    _mineError = null;
+    notifyListeners();
+  }
+
+  /// 我的服务器分区失败：独立记录错误；会话失效仍全局清退登录，与其它 API 一致。
+  void _applyMineFailure(AppError error) {
+    _mineError = error;
+    if (isSessionExpired(error)) {
+      _mineStatus = ViewStatus.unauthorized;
+      session.reportUnauthorized();
+    } else if (error.code == ContractErrorCodes.rateLimited) {
+      _mineStatus = ViewStatus.rateLimited;
+    } else {
+      _mineStatus = ViewStatus.error;
+    }
+    notifyListeners();
   }
 }

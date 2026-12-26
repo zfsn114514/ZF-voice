@@ -18,7 +18,7 @@ void main() {
       final Session session = Session.fromJson(loadExampleJson('session'));
       expect(session.sessionId, '019a0000-0000-7000-8000-000000000002');
       expect(session.deviceLabel, 'Windows Desktop');
-      expect(session.expiresAt, DateTime.utc(2026, 12, 26, 8));
+      expect(session.expiresAt, DateTime.utc(2035, 1, 1, 0));
       expect(session.revokedAt, isNull);
 
       final AuthResult auth = AuthResult.fromJson(loadExampleJson('auth'));
@@ -70,6 +70,16 @@ void main() {
       expect(page.items.single.name, "Alice's Voice Server");
       expect(page.nextCursor, isA<String>());
       expect(page.hasMore, isFalse);
+
+      final Page<MyServer> mine = Page<MyServer>.fromJson(
+        loadExampleJson('myServers'),
+        parseItem: (Object? item) => MyServer.fromJson(item),
+      );
+      expect(mine.items.single.server.serverId, '019a0000-0000-7000-8000-000000000003');
+      expect(mine.items.single.server.status, ServerStatus.offline);
+      expect(mine.items.single.server.discoveryVisible, isFalse);
+      expect(mine.items.single.role, ServerRole.owner);
+      expect(mine.hasMore, isFalse);
 
       final ServerEnrollmentResult enrollment =
           ServerEnrollmentResult.fromJson(loadExampleJson('serverEnrollment'));
@@ -287,6 +297,14 @@ void main() {
           parseItem: (Object? item) => ServerSummary.fromJson(item),
         ),
         throwsA(isA<ContractFormatException>()),
+      );
+      expect(
+        () => MyServer.fromJson(<String, Object?>{
+          'server': loadExampleJson('server'),
+        }),
+        throwsA(isA<ContractFormatException>()
+            .having((ContractFormatException e) => e.code, 'code', 'invalid_response')
+            .having((ContractFormatException e) => e.message, 'message', contains('role'))),
       );
     });
 

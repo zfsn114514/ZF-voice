@@ -33,6 +33,7 @@ class ServersPage extends StatelessWidget {
     BuildContext context, {
     required String serverId,
     required String serverName,
+    ServerStatus? serverStatus,
   }) async {
     unawaited(
       recent?.record(serverId: serverId, name: serverName) ??
@@ -44,6 +45,7 @@ class ServersPage extends StatelessWidget {
           session: session,
           serverId: serverId,
           serverName: serverName,
+          serverStatus: serverStatus,
         ),
       ),
     );
@@ -228,7 +230,7 @@ class ServersPage extends StatelessWidget {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      '公开服务器',
+                      '我的服务器',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
@@ -253,6 +255,34 @@ class ServersPage extends StatelessWidget {
               ),
             ),
             if (controller.actionBusy) const LinearProgressIndicator(),
+            SizedBox(
+              height: 132,
+              child: _MineSection(
+                controller: controller,
+                onCreate: () => unawaited(_createServer(context)),
+                onOpen: (MyServer entry) => unawaited(
+                  _openServer(
+                    context,
+                    serverId: entry.server.serverId,
+                    serverName: entry.server.name,
+                    serverStatus: entry.server.status,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '公开服务器（在线）',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             if (recent != null)
               ListenableBuilder(
                 listenable: recent!,
@@ -504,3 +534,235 @@ class _OpenServerDialogState extends State<_OpenServerDialog> {
     );
   }
 }
+/// 「我的服务器」分区：紧凑展示，独立于公开发现列表的加载/错误状态。
+class _MineSection extends StatelessWidget {
+  const _MineSection({
+    required this.controller,
+    required this.onCreate,
+    required this.onOpen,
+  });
+
+  final ServersController controller;
+  final VoidCallback onCreate;
+  final void Function(MyServer entry) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    switch (controller.mineStatus) {
+      case ViewStatus.loading:
+        return const Center(
+          child: SizedBox(
+            height: 20,
+            width: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        );
+      case ViewStatus.error:
+      case ViewStatus.rateLimited:
+      case ViewStatus.unauthorized:
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.error_outline, color: theme.colorScheme.error, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  controller.mineStatus == ViewStatus.unauthorized
+                      ? '登录已失效，请重新登录'
+                      : (controller.mineErrorText ?? '我的服务器加载失败'),
+                  key: const Key('mine-servers-error'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              TextButton(
+                key: const Key('mine-servers-retry'),
+                onPressed: controller.loadMine,
+                child: const Text('重试'),
+              ),
+            ],
+          ),
+        );
+      case ViewStatus.empty:
+      case ViewStatus.idle:
+        return _MineEmpty(onCreate: onCreate);
+      case ViewStatus.ready:
+        return ListView.builder(
+          key: const Key('mine-servers-list'),
+          itemCount: controller.mineItems.length,
+          itemBuilder: (BuildContext context, int index) {
+            final MyServer entry = controller.mineItems[index];
+            return ListTile(
+              key: Key('mine-server-${entry.server.serverId}'),
+              dense: true,
+              title: Text(entry.server.name),
+              subtitle: Text(
+                <String>[
+                  if (entry.server.region != null) entry.server.region!,
+                  '在线 ${entry.server.onlineUserCount}',
+                  _roleLabel(entry.role),
+                ].join(' · '),
+              ),
+              trailing: _MineTrailing(
+                role: entry.role,
+                status: entry.server.status,
+              ),
+              onTap: () => onOpen(entry),
+            );
+          },
+        );
+    }
+  }
+}
+
+/// 「我的服务器」空态：文案 + 复用现有创建流程的按钮。
+class _MineEmpty extends StatelessWidget {
+  const _MineEmpty({required this.onCreate});
+
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: <Widget>[
+          const Expanded(
+            child: Text(
+              '暂无自己拥有或加入的服务器',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.tonalIcon(
+            key: const Key('create-server-empty'),
+            onPressed: onCreate,
+            icon: const Icon(Icons.add),
+            label: const Text('创建服务器'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MineTrailing extends StatelessWidget {
+  const _MineTrailing({required this.role, required this.status});
+
+  final ServerRole role;
+  final ServerStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        _RoleChip(role: role),
+        _StatusBadge(status: status),
+        Icon(Icons.chevron_right, color: theme.colorScheme.onSurfaceVariant),
+      ],
+    );
+  }
+}
+
+class _RoleChip extends StatelessWidget {
+  const _RoleChip({required this.role});
+
+  final ServerRole role;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final (String text, Color background, Color foreground) = switch (role) {
+      ServerRole.owner => (
+          '服主',
+          theme.colorScheme.primaryContainer,
+          theme.colorScheme.onPrimaryContainer,
+        ),
+      ServerRole.admin => (
+          '管理员',
+          theme.colorScheme.tertiaryContainer,
+          theme.colorScheme.onTertiaryContainer,
+        ),
+      ServerRole.member => (
+          '成员',
+          theme.colorScheme.surfaceContainerHighest,
+          theme.colorScheme.onSurfaceVariant,
+        ),
+      ServerRole.guest => (
+          '访客',
+          theme.colorScheme.surfaceContainerHighest,
+          theme.colorScheme.onSurfaceVariant,
+        ),
+      ServerRole.unknown => (
+          '未知',
+          theme.colorScheme.surfaceContainerHighest,
+          theme.colorScheme.onSurfaceVariant,
+        ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.labelSmall?.copyWith(color: foreground),
+      ),
+    );
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.status});
+
+  final ServerStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final (String text, Color background, Color foreground) = switch (status) {
+      ServerStatus.online => (
+          '在线',
+          theme.colorScheme.primaryContainer,
+          theme.colorScheme.onPrimaryContainer,
+        ),
+      ServerStatus.offline => (
+          '主机离线',
+          theme.colorScheme.errorContainer,
+          theme.colorScheme.onErrorContainer,
+        ),
+      ServerStatus.unknown => (
+          '状态未知',
+          theme.colorScheme.surfaceContainerHighest,
+          theme.colorScheme.onSurfaceVariant,
+        ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.labelSmall?.copyWith(color: foreground),
+      ),
+    );
+  }
+}
+
+String _roleLabel(ServerRole role) => switch (role) {
+      ServerRole.owner => '服主',
+      ServerRole.admin => '管理员',
+      ServerRole.member => '成员',
+      ServerRole.guest => '访客',
+      ServerRole.unknown => '未知',
+    };

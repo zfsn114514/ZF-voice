@@ -13,6 +13,9 @@ void main() {
       final ServersController controller = ServersController(
         await loggedInController(
           onSend: (ApiHttpRequest request) {
+            if (request.uri.path == '/v1/servers/mine') {
+              return jsonResponse(pageBody(<Object?>[]));
+            }
             final String? cursor = request.uri.queryParameters['cursor'];
             cursors.add(cursor ?? '<first>');
             if (cursor == null) {
@@ -83,7 +86,7 @@ void main() {
       expect(controller.errorText, contains('请在 12 秒后重试'));
     });
 
-    test('搜索按名称与区域过滤，清空后恢复全部', () async {
+test('搜索按名称与区域过滤，清空后恢复全部', () async {
       final Map<String, Object?> first = loadExampleJson('serverSummary');
       final Map<String, Object?> second = Map<String, Object?>.from(first)
         ..['serverId'] = '019a0000-0000-7000-8000-000000000009'
@@ -108,6 +111,134 @@ void main() {
       controller.setQuery('  ');
       expect(controller.visibleItems, hasLength(2));
       expect(controller.query, isEmpty);
+    });
+
+    group('mine（我的服务器）', () {
+      Map<String, Object?> mineItem({String role = 'owner', String status = 'online'}) {
+        final Map<String, Object?> server = Map<String, Object?>.from(
+          loadExampleJson('server'),
+        );
+        server['status'] = status;
+        return <String, Object?>{'server': server, 'role': role};
+      }
+
+      SendHandler router({
+        Map<String, Object?>? mineBody,
+        int mineStatus = 200,
+        String? mineError,
+        int discoverStatus = 200,
+      }) {
+        return (ApiHttpRequest request) {
+          final String path = request.uri.path;
+          if (path == '/v1/servers/mine') {
+            if (mineError != null) {
+              return errorResponse(mineError, 'mine failed', statusCode: mineStatus);
+            }
+            return jsonResponse(mineBody!, statusCode: mineStatus);
+          }
+          if (path == '/v1/servers') {
+            return jsonResponse(pageBody(<Object?>[]), statusCode: discoverStatus);
+          }
+          return errorResponse('not_found', 'unexpected path $path', statusCode: 404);
+        };
+      }
+
+      test('成功返回我的服务器并解析角色与离线状态', () async {
+        final ServersController controller = ServersController(
+          await loggedInController(
+            onSend: router(
+              mineBody: pageBody(<Object?>[
+                mineItem(role: 'admin', status: 'offline'),
+              ]),
+            ),
+          ),
+        );
+
+        await controller.load();
+
+        expect(controller.mineItems, hasLength(1));
+        expect(controller.mineStatus, ViewStatus.ready);
+        expect(controller.mineItems.first.role, ServerRole.admin);
+        expect(controller.mineItems.first.server.status, ServerStatus.offline);
+        // 公开发现列表独立成功，不受 mine 影响。
+        expect(controller.status, ViewStatus.empty);
+      });
+
+      test('mine 空列表进入 empty 状态', () async {
+        final ServersController controller = ServersController(
+          await loggedInController(
+            onSend: router(mineBody: pageBody(<Object?>[])),
+          ),
+        );
+
+        await controller.load();
+
+        expect(controller.mineStatus, ViewStatus.empty);
+        expect(controller.mineItems, isEmpty);
+      });
+
+      test('mine 失败不把公开发现列表变为错误态', () async {
+        final ServersController controller = ServersController(
+          await loggedInController(
+            onSend: router(
+              mineError: 'service_unavailable',
+              mineStatus: 503,
+            ),
+          ),
+        );
+
+        await controller.load();
+
+        expect(controller.mineStatus, ViewStatus.error);
+        expect(controller.mineErrorText, contains('mine failed'));
+        expect(controller.status, ViewStatus.empty);
+      });
+
+      test('mine 返回 401 时标记 unauthorized 并清空本地会话', () async {
+        final ServersController controller = ServersController(
+          await loggedInController(
+            onSend: router(
+              mineError: 'unauthorized',
+              mineStatus: 401,
+            ),
+          ),
+        );
+
+        await controller.load();
+
+        expect(controller.mineStatus, ViewStatus.unauthorized);
+        expect(controller.session.isAuthenticated, isFalse);
+      });
+
+      test('loadMine 单独刷新我的服务器', () async {
+        bool first = true;
+        final ServersController controller = ServersController(
+          await loggedInController(
+            onSend: (ApiHttpRequest request) {
+              if (request.uri.path == '/v1/servers/mine') {
+                if (first) {
+                  first = false;
+                  return errorResponse(
+                    'service_unavailable',
+                    'mine failed',
+                    statusCode: 503,
+                  );
+                }
+                return jsonResponse(pageBody(<Object?>[mineItem()]));
+              }
+              return jsonResponse(pageBody(<Object?>[]));
+            },
+          ),
+        );
+
+        await controller.load();
+        expect(controller.mineStatus, ViewStatus.error);
+
+        await controller.loadMine();
+
+        expect(controller.mineStatus, ViewStatus.ready);
+        expect(controller.mineItems, hasLength(1));
+      });
     });
 
     test('创建服务器返回一次性注册结果', () async {

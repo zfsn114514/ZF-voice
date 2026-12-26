@@ -14,7 +14,7 @@
     "deviceLabel": "Windows Desktop",
     "createdAt": "2026-12-25T08:00:00.000000000Z",
     "lastSeenAt": "2026-12-25T08:05:00.000000000Z",
-    "expiresAt": "2026-12-26T08:00:00Z",
+    "expiresAt": "2035-01-01T00:00:00Z",
     "revokedAt": null
   },
   "sessionToken": "opaque-session-token-example-0123456789abcdef",

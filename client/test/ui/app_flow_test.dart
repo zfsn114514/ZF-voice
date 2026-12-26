@@ -21,8 +21,11 @@ SendHandler router({
     if (path == '/v1/auth/login') {
       return jsonResponse(loadExampleJson('auth'));
     }
-    if (path == '/v1/auth/logout') {
+if (path == '/v1/auth/logout') {
       return jsonResponse(<String, Object?>{});
+    }
+    if (path == '/v1/servers/mine') {
+      return jsonResponse(pageBody(<Object?>[]));
     }
     if (path == '/v1/servers' && request.method == 'GET') {
       return jsonResponse(

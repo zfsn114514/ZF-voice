@@ -1,4 +1,4 @@
-/// 服务器注册、发现、心跳、成员与审核 API（`docs/contracts/paths/servers.yaml`，15 个端点）。
+/// 服务器注册、发现、心跳、成员与审核 API（`docs/contracts/paths/servers.yaml`，16 个端点）。
 library;
 
 import 'package:zfvoice_client/core/result.dart';
@@ -26,6 +26,23 @@ class ServersApi {
         raw,
         parseItem: (Object? item) => ServerSummary.fromJson(item, path: 'servers[]'),
         path: 'servers',
+      ),
+    );
+  }
+
+  /// `GET /v1/servers/mine`：当前用户拥有/加入的服务器（忽略心跳与
+  /// discovery_visible，离线或隐藏的服务器也会返回；`server.status` 为真实在线状态）。
+  Future<Result<Page<MyServer>>> mine() {
+    return _call<Page<MyServer>>(
+      () => const ApiRequestSpec(
+        method: 'GET',
+        path: '/v1/servers/mine',
+        auth: AuthRequirement.required,
+      ),
+      (Object? raw) => Page<MyServer>.fromJson(
+        raw,
+        parseItem: (Object? item) => MyServer.fromJson(item, path: 'mine[]'),
+        path: 'mine',
       ),
     );
   }

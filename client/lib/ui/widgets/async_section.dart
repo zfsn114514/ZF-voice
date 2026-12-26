@@ -13,6 +13,7 @@ class AsyncSection extends StatelessWidget {
     required this.onRetry,
     required this.emptyText,
     required this.child,
+    this.emptyChild,
   });
 
   final ViewStatus status;
@@ -20,6 +21,9 @@ class AsyncSection extends StatelessWidget {
   final VoidCallback onRetry;
   final String emptyText;
   final Widget child;
+
+  /// 空态可选自定义内容（为空时仅展示 [emptyText]）。
+  final Widget? emptyChild;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +39,9 @@ class AsyncSection extends StatelessWidget {
           ),
         );
       case ViewStatus.empty:
+        if (emptyChild != null) {
+          return Center(child: emptyChild);
+        }
         return Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
