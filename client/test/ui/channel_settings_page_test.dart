@@ -328,4 +328,59 @@ void main() {
     expect(find.textContaining('只有服主或管理员'), findsOneWidget);
     expect(find.byKey(const Key('channel-settings-name')), findsOneWidget);
   });
+
+  testWidgets('可从服务器成员选择白名单用户并保存', (WidgetTester tester) async {
+    Map<String, Object?>? putBody;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/channels/$kChannelId/whitelist' &&
+            request.method == 'GET') {
+          return jsonResponse(<String, Object?>{
+            'channelId': kChannelId,
+            'userIds': <String>[],
+          });
+        }
+        if (request.uri.path ==
+                '/v1/servers/019a0000-0000-7000-8000-000000000003/members' &&
+            request.method == 'GET') {
+          return jsonResponse(pageBody(<Object?>[
+            <String, Object?>{
+              'serverId': '019a0000-0000-7000-8000-000000000003',
+              'userId': kUserOne,
+              'role': 'member',
+              'nickname': 'Carol',
+              'joinedAt': '2026-12-25T08:00:00.000000000Z',
+              'mutedUntil': null,
+              'bannedUntil': null,
+            },
+          ]));
+        }
+        if (request.uri.path == '/v1/channels/$kChannelId/whitelist' &&
+            request.method == 'PUT') {
+          putBody = decodeJsonBody(request);
+          return jsonResponse(<String, Object?>{
+            'channelId': kChannelId,
+            'userIds': <String>[kUserOne],
+          });
+        }
+        return errorResponse('not_found', 'unexpected path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await pumpSettings(tester, session: session, value: channel());
+    await tester.tap(find.byKey(const Key('whitelist-pick-member')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Carol'), findsOneWidget);
+    await tester.tap(find.byKey(Key('whitelist-member-$kUserOne')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(Key('whitelist-remove-$kUserOne')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('whitelist-save')));
+    await tester.pumpAndSettle();
+
+    expect(putBody!['userIds'], <String>[kUserOne]);
+  });
 }

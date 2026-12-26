@@ -106,12 +106,16 @@ class _ChannelPageState extends State<ChannelPage> {
 
   /// 消息按“最新在前”排列；在顶部时新消息自动回到最新，翻阅历史时只累计未读提示。
   void _onChatChanged() {
+    final bool grew = _chat.messages.length > _unread.knownCount;
     final bool atTop =
         !_messagesScroll.hasClients || _messagesScroll.offset <= 24;
     final bool shouldScroll = _unread.onMessagesChanged(
       count: _chat.messages.length,
       atTop: atTop,
     );
+    if (!grew) {
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;

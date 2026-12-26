@@ -6,7 +6,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Page;
 
 import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
@@ -61,6 +61,7 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
 
   bool _loadingWhitelist = true;
   bool _savingWhitelist = false;
+  bool _pickerBusy = false;
   String? _whitelistError;
   final List<String> _userIds = <String>[];
 
@@ -221,6 +222,84 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
     setState(() {
       _userIds.add(id);
       _whitelistInput.clear();
+      _whitelistError = null;
+    });
+  }
+
+  /// 从服务器成员中选择白名单用户，避免手动抄写 UUID。
+  Future<void> _pickWhitelistMember() async {
+    if (_pickerBusy) {
+      return;
+    }
+    setState(() => _pickerBusy = true);
+    final Result<Page<Member>> result =
+        await widget.session.client.servers.listMembers(
+      widget.channel.serverId,
+      limit: 100,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _pickerBusy = false);
+    final Page<Member>? page = result.valueOrNull;
+    if (page == null) {
+      result.when(
+        success: (_) {},
+        failure: (AppError error) => ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('加载成员失败：${error.safeMessage}')),
+        ),
+      );
+      return;
+    }
+    final List<Member> candidates = <Member>[
+      for (final Member member in page.items)
+        if (!_userIds.contains(member.userId)) member,
+    ];
+    final Member? picked = await showDialog<Member>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('选择成员'),
+        content: SizedBox(
+          width: 380,
+          height: 380,
+          child: candidates.isEmpty
+              ? const Center(
+                  child: Text(
+                    '没有可添加的成员',
+                    key: Key('whitelist-picker-empty'),
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: candidates.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    final Member member = candidates[index];
+                    return ListTile(
+                      key: Key('whitelist-member-${member.userId}'),
+                      title: Text(member.nickname ?? member.userId),
+                      subtitle: Text(
+                        member.userId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => Navigator.of(dialogContext).pop(member),
+                    );
+                  },
+                ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('whitelist-picker-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _userIds.add(picked.userId);
       _whitelistError = null;
     });
   }
@@ -468,6 +547,25 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
                                 child: const Text('添加'),
                               ),
                             ],
+                          ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              key: const Key('whitelist-pick-member'),
+                              onPressed: _pickerBusy
+                                  ? null
+                                  : () => unawaited(_pickWhitelistMember()),
+                              icon: _pickerBusy
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.person_add_alt, size: 18),
+                              label: const Text('从成员选择'),
+                            ),
                           ),
                         ],
                         if (_whitelistError != null)
