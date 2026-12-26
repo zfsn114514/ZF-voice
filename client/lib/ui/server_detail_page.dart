@@ -679,6 +679,45 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                                 ),
                                 Row(
                                   children: <Widget>[
+                                    Text(
+                                      '服务器 ID',
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: SelectableText(
+                                        widget.serverId,
+                                        key: const Key('server-id'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              fontFamily: 'monospace',
+                                            ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      key: const Key('copy-server-id'),
+                                      tooltip: '复制服务器 ID',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(text: widget.serverId),
+                                        );
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text('服务器 ID 已复制'),
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.copy, size: 18),
+                                    ),
+                                  ],
+                                ),
+                                Row(
+                                  children: <Widget>[
                                     TextButton.icon(
                                       key: const Key('server-edit'),
                                       onPressed: _serverBusy

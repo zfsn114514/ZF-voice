@@ -54,6 +54,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('server-id')), findsOneWidget);
+    expect(find.text(kServerId), findsOneWidget);
+    await tester.tap(find.byKey(const Key('copy-server-id')));
+    await tester.pumpAndSettle();
+    expect(find.text('服务器 ID 已复制'), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('create-channel-button')));
     await tester.pumpAndSettle();
 
