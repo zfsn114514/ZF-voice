@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/features/servers/recent_servers_store.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/servers_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
@@ -17,10 +18,34 @@ class ServersPage extends StatelessWidget {
     super.key,
     required this.session,
     required this.controller,
+    this.recent,
   });
 
   final AppSessionController session;
   final ServersController controller;
+
+  /// 最近访问服务器；为 null 时不展示该区域。
+  final RecentServersController? recent;
+
+  Future<void> _openServer(
+    BuildContext context, {
+    required String serverId,
+    required String serverName,
+  }) async {
+    unawaited(
+      recent?.record(serverId: serverId, name: serverName) ??
+          Future<void>.value(),
+    );
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServerDetailPage(
+          session: session,
+          serverId: serverId,
+          serverName: serverName,
+        ),
+      ),
+    );
+  }
 
   Future<void> _createServer(BuildContext context) async {
     final TextEditingController name = TextEditingController();
@@ -145,6 +170,60 @@ class ServersPage extends StatelessWidget {
             ),
             if (controller.actionBusy)
               const LinearProgressIndicator(),
+            if (recent != null)
+              ListenableBuilder(
+                listenable: recent!,
+                builder: (BuildContext context, _) {
+                  final List<RecentServer> items = recent!.items;
+                  if (items.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Text(
+                              '最近访问',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const Spacer(),
+                            TextButton(
+                              key: const Key('recent-servers-clear'),
+                              onPressed: () => unawaited(recent!.clear()),
+                              child: const Text('清空'),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: <Widget>[
+                            for (final RecentServer server in items)
+                              InputChip(
+                                key: Key('recent-server-${server.serverId}'),
+                                avatar: const Icon(Icons.history, size: 16),
+                                label: Text(server.name),
+                                onPressed: () => unawaited(
+                                  _openServer(
+                                    context,
+                                    serverId: server.serverId,
+                                    serverName: server.name,
+                                  ),
+                                ),
+                                onDeleted: () => unawaited(
+                                  recent!.remove(server.serverId),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: TextField(
@@ -229,13 +308,11 @@ class ServersPage extends StatelessWidget {
                             ),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => ServerDetailPage(
-                                    session: session,
-                                    serverId: server.serverId,
-                                    serverName: server.name,
-                                  ),
+                              unawaited(
+                                _openServer(
+                                  context,
+                                  serverId: server.serverId,
+                                  serverName: server.name,
                                 ),
                               );
                             },

@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/features/servers/recent_servers_store.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/state/livestreams_controller.dart';
@@ -19,10 +20,18 @@ import 'package:zfvoice_client/ui/servers_page.dart';
 const double kWideLayoutBreakpoint = 900;
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.session, this.appearance});
+  const HomeShell({
+    super.key,
+    required this.session,
+    this.appearance,
+    this.recentServersStore,
+  });
 
   final AppSessionController session;
   final AppearanceController? appearance;
+
+  /// 最近访问服务器的存储；测试可注入内存实现。
+  final RecentServersStore? recentServersStore;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -33,6 +42,9 @@ class _HomeShellState extends State<HomeShell> {
   late final LivestreamsController _livestreams =
       LivestreamsController(widget.session);
   late final ProfileController _profile = ProfileController(widget.session);
+  late final RecentServersController _recent = RecentServersController(
+    widget.recentServersStore ?? FileRecentServersStore(),
+  );
 
   int _index = 0;
 
@@ -42,6 +54,7 @@ class _HomeShellState extends State<HomeShell> {
     unawaited(_servers.load());
     unawaited(_livestreams.load());
     unawaited(_profile.load());
+    unawaited(_recent.load());
   }
 
   @override
@@ -49,13 +62,18 @@ class _HomeShellState extends State<HomeShell> {
     _servers.dispose();
     _livestreams.dispose();
     _profile.dispose();
+    _recent.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final List<Widget> pages = <Widget>[
-      ServersPage(session: widget.session, controller: _servers),
+      ServersPage(
+        session: widget.session,
+        controller: _servers,
+        recent: _recent,
+      ),
       LivestreamsPage(session: widget.session, controller: _livestreams),
       ProfilePage(
         session: widget.session,
