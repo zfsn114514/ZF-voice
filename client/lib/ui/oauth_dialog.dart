@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/core/runtime_config.dart';
+import 'package:zfvoice_client/core/url_opener.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
@@ -20,20 +21,28 @@ class OAuthDialog extends StatefulWidget {
     super.key,
     required this.client,
     required this.session,
+    this.urlOpener,
   });
 
   final ControlPlaneClient client;
   final AppSessionController session;
 
+  /// 测试注入的浏览器打开器；生产使用系统默认浏览器。
+  final UrlOpener? urlOpener;
+
   static Future<bool?> show(
     BuildContext context, {
     required ControlPlaneClient client,
     required AppSessionController session,
+    UrlOpener? urlOpener,
   }) {
     return showDialog<bool>(
       context: context,
-      builder: (BuildContext context) =>
-          OAuthDialog(client: client, session: session),
+      builder: (BuildContext context) => OAuthDialog(
+        client: client,
+        session: session,
+        urlOpener: urlOpener,
+      ),
     );
   }
 
@@ -99,6 +108,30 @@ class _OAuthDialogState extends State<OAuthDialog> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('授权链接已复制，请在浏览器中打开')),
+    );
+  }
+
+  /// 桌面端直接把授权链接交给系统默认浏览器；移动端提示复制。
+  Future<void> _openAuthorizationUrl() async {
+    final String? url = _start?.authorizationUrl;
+    if (url == null) {
+      return;
+    }
+    final UrlOpener opener = widget.urlOpener ?? UrlOpener();
+    if (!opener.isSupported) {
+      await _copyAuthorizationUrl();
+      return;
+    }
+    final bool opened = await opener.open(url);
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          opened ? '已在系统浏览器打开授权页' : '无法自动打开浏览器，请复制链接手动打开',
+        ),
+      ),
     );
   }
 
@@ -216,12 +249,27 @@ class _OAuthDialogState extends State<OAuthDialog> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 6),
-                OutlinedButton.icon(
-                  key: const Key('oauth-copy-url'),
-                  onPressed:
-                      _busy ? null : () => unawaited(_copyAuthorizationUrl()),
-                  icon: const Icon(Icons.copy),
-                  label: const Text('复制授权链接'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    OutlinedButton.icon(
+                      key: const Key('oauth-open-browser'),
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_openAuthorizationUrl()),
+                      icon: const Icon(Icons.open_in_browser),
+                      label: const Text('在浏览器打开'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('oauth-copy-url'),
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_copyAuthorizationUrl()),
+                      icon: const Icon(Icons.copy),
+                      label: const Text('复制授权链接'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 TextField(

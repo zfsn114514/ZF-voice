@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zfvoice_client/core/url_opener.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/ui/oauth_dialog.dart';
@@ -47,6 +48,7 @@ SendHandler _router({required bool requiresLink}) {
 Future<AppSessionController> _pumpDialog(
   WidgetTester tester, {
   required bool requiresLink,
+  UrlOpener? urlOpener,
 }) async {
   final ControlPlaneClient client = buildTestClient(
     onSend: _router(requiresLink: requiresLink),
@@ -65,6 +67,7 @@ Future<AppSessionController> _pumpDialog(
               context,
               client: client,
               session: session,
+              urlOpener: urlOpener,
             ),
             child: const Text('OAuth'),
           ),
@@ -131,5 +134,28 @@ void main() {
 
     expect(find.byKey(const Key('oauth-error')), findsOneWidget);
     expect(find.byKey(const Key('oauth-authorization-url')), findsNothing);
+  });
+
+  testWidgets('可在系统浏览器中打开授权链接', (WidgetTester tester) async {
+    final List<String> opened = <String>[];
+    final UrlOpener opener = UrlOpener(
+      platformOverride: 'windows',
+      starter: (String executable, List<String> arguments) async {
+        opened.add(arguments.last);
+        return true;
+      },
+    );
+    await _pumpDialog(tester, requiresLink: false, urlOpener: opener);
+
+    await tester.enterText(find.byKey(const Key('oauth-redirect')), _redirect);
+    await tester.tap(find.byKey(const Key('oauth-start')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('oauth-open-browser')));
+    await tester.pumpAndSettle();
+
+    expect(opened, hasLength(1));
+    expect(opened.single, startsWith('https://'));
+    expect(find.text('已在系统浏览器打开授权页'), findsOneWidget);
   });
 }
