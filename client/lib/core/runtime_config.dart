@@ -12,7 +12,12 @@ abstract final class RuntimeConfig {
   /// 控制平面基址的编译期注入键。
   static const String baseUrlDefineName = 'ZFVOICE_API_BASE_URL';
 
+  /// OAuth 回调地址的编译期注入键；必须与第三方平台登记的 https 地址一致。
+  static const String oauthRedirectDefineName = 'ZFVOICE_OAUTH_REDIRECT_URI';
+
   static const String _rawBaseUrl = String.fromEnvironment(baseUrlDefineName);
+  static const String _rawOAuthRedirect =
+      String.fromEnvironment(oauthRedirectDefineName);
 
   /// 编译期注入的控制平面基址；未注入或为空白时返回 null。
   static String? get injectedBaseUrl {
@@ -20,6 +25,13 @@ abstract final class RuntimeConfig {
     return trimmed.isEmpty ? null : trimmed;
   }
 
+  /// 编译期注入的 OAuth 回调地址；未注入或为空白时返回 null。
+  static String? get oauthRedirectUri {
+    final String trimmed = _rawOAuthRedirect.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
   /// 本地开发可用的基址格式提示（仅文案，不用于自动连接）。
-  static const String baseUrlHint = 'https://<你的控制平面域名> 或 http://127.0.0.1:<端口>';
+  static const String baseUrlHint =
+      'https://<你的控制平面域名> 或 http://127.0.0.1:<端口>';
 }

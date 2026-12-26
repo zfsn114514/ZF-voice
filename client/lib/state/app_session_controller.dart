@@ -35,7 +35,8 @@ class AppSessionController extends ChangeNotifier {
   bool get isAuthenticated => session != null;
 
   /// 登录；成功返回 true。
-  Future<bool> login({required String username, required String password}) async {
+  Future<bool> login(
+      {required String username, required String password}) async {
     _begin();
     final Result<AuthResult> result = await _client.auth.login(
       LoginRequest(username: username, password: password),
@@ -77,6 +78,13 @@ class AppSessionController extends ChangeNotifier {
       return;
     }
     unawaited(_clearSession());
+  }
+
+  /// OAuth 回调已由 `OAuthApi` 写入会话后，通知界面刷新登录态。
+  void refreshSession() {
+    _busy = false;
+    _error = null;
+    notifyListeners();
   }
 
   /// 清除最近一次错误（例如切换登录/注册表单时）。

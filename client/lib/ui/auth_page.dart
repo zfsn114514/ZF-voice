@@ -1,4 +1,4 @@
-/// 登录 / 注册页。OAuth 仅提供说明入口，不伪造登录。
+/// 登录 / 注册页。OAuth 使用浏览器授权 + 手动回调 URL，不接触第三方密码。
 library;
 
 import 'dart:async';
@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'package:zfvoice_client/features/control_plane/contract.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/ui/oauth_dialog.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key, required this.session});
@@ -91,7 +92,8 @@ class _AuthPageState extends State<AuthPage> {
                           enabled: !busy,
                           decoration: InputDecoration(
                             labelText: '显示名',
-                            helperText: '1..${Contract.maxDisplayNameLength} 个字符',
+                            helperText:
+                                '1..${Contract.maxDisplayNameLength} 个字符',
                           ),
                         ),
                       ],
@@ -149,19 +151,21 @@ class _AuthPageState extends State<AuthPage> {
                       ),
                       const Divider(height: 32),
                       ListTile(
+                        key: const Key('oauth-entry'),
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.open_in_browser),
                         title: const Text('第三方登录（OAuth）'),
-                        subtitle: const Text(
-                          '需要系统浏览器与回调接入，尚未实现；此处不会发起任何登录。',
-                        ),
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('OAuth 尚未接入：需要系统浏览器与回调处理'),
-                            ),
-                          );
-                        },
+                        subtitle:
+                            const Text('Google / GitHub / Steam，使用浏览器完成授权'),
+                        onTap: busy
+                            ? null
+                            : () => unawaited(
+                                  OAuthDialog.show(
+                                    context,
+                                    client: widget.session.client,
+                                    session: widget.session,
+                                  ),
+                                ),
                       ),
                     ],
                   );
