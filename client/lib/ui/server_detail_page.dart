@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/errors.dart';
+import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/channels_controller.dart';
@@ -34,10 +36,184 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
   late final ChannelsController _controller =
       ChannelsController(widget.session);
 
+  Server? _server;
+  String? _serverError;
+  bool _serverBusy = false;
+
   @override
   void initState() {
     super.initState();
     unawaited(_controller.load(widget.serverId));
+    unawaited(_loadServer());
+  }
+
+  Future<void> _loadServer() async {
+    final Result<Server> result =
+        await widget.session.client.servers.get(widget.serverId);
+    if (!mounted) {
+      return;
+    }
+    result.when(
+      success: (Server server) => setState(() {
+        _server = server;
+        _serverError = null;
+      }),
+      failure: (AppError error) => setState(() {
+        _serverError = describeError(error);
+      }),
+    );
+  }
+
+  Future<void> _editServer() async {
+    final Server? server = _server;
+    if (server == null) {
+      return;
+    }
+    final TextEditingController name = TextEditingController(text: server.name);
+    final TextEditingController description =
+        TextEditingController(text: server.description ?? '');
+    final TextEditingController region =
+        TextEditingController(text: server.region ?? '');
+    bool discoveryVisible = server.discoveryVisible;
+    final bool? save = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) => AlertDialog(
+          title: const Text('编辑服务器'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextField(
+                  key: const Key('server-edit-name'),
+                  controller: name,
+                  decoration: const InputDecoration(labelText: '名称（1..64）'),
+                ),
+                TextField(
+                  key: const Key('server-edit-description'),
+                  controller: description,
+                  decoration: const InputDecoration(labelText: '简介（≤500）'),
+                ),
+                TextField(
+                  key: const Key('server-edit-region'),
+                  controller: region,
+                  decoration: const InputDecoration(labelText: '区域（≤32）'),
+                ),
+                SwitchListTile(
+                  key: const Key('server-edit-discovery'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('在发现列表展示'),
+                  value: discoveryVisible,
+                  onChanged: (bool value) =>
+                      setState(() => discoveryVisible = value),
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('server-edit-save'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final String nextName = name.text.trim();
+    final String nextDescription = description.text.trim();
+    final String nextRegion = region.text.trim();
+    // 对话框退场动画期间仍可能重建 TextField，故这里不立即 dispose 控制器；
+    // 它们随本次调用结束被 GC 回收（与创建服务器对话框的处理一致）。
+    if (save != true || !mounted) {
+      return;
+    }
+    setState(() => _serverBusy = true);
+    final Result<Server> result = await widget.session.client.servers.update(
+      widget.serverId,
+      UpdateServerRequest(
+        name: nextName,
+        description: nextDescription,
+        region: Present<String?>(nextRegion.isEmpty ? null : nextRegion),
+        discoveryVisible: discoveryVisible,
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _serverBusy = false);
+    result.when(
+      success: (Server updated) {
+        setState(() {
+          _server = updated;
+          _serverError = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('服务器信息已更新')),
+        );
+      },
+      failure: (AppError error) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(describeError(error))),
+        );
+      },
+    );
+  }
+
+  Future<void> _deleteServer() async {
+    final Server? server = _server;
+    if (server == null) {
+      return;
+    }
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('删除服务器'),
+        content: Text(
+          '将删除「${server.name}」及其频道、消息与成员关系，操作不可撤销。'
+          '请输入服务器名称确认：',
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('server-delete-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('server-delete-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _serverBusy = true);
+    final Result<void> result =
+        await widget.session.client.servers.delete(widget.serverId);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _serverBusy = false);
+    result.when(
+      success: (void _) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('服务器已删除')),
+        );
+        Navigator.of(context).pop(true);
+      },
+      failure: (AppError error) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(describeError(error))),
+        );
+      },
+    );
   }
 
   @override
@@ -219,6 +395,95 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
         builder: (BuildContext context, _) {
           return Column(
             children: <Widget>[
+              if (_server != null || _serverError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      child: _server == null
+                          ? Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    _serverError ?? '无法加载服务器信息',
+                                    key: const Key('server-info-error'),
+                                    style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.error,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  key: const Key('server-info-retry'),
+                                  tooltip: '重试',
+                                  onPressed: () => unawaited(_loadServer()),
+                                  icon: const Icon(Icons.refresh),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  _server!.name,
+                                  key: const Key('server-info-name'),
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _server!.description?.isNotEmpty == true
+                                      ? _server!.description!
+                                      : '暂无简介',
+                                  key: const Key('server-info-description'),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  <String>[
+                                    if (_server!.region != null)
+                                      _server!.region!,
+                                    _server!.status.wireValue,
+                                    '在线 ${_server!.onlineUserCount}',
+                                    if (!_server!.discoveryVisible) '未公开',
+                                  ].join(' · '),
+                                  key: const Key('server-info-meta'),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                Row(
+                                  children: <Widget>[
+                                    TextButton.icon(
+                                      key: const Key('server-edit'),
+                                      onPressed: _serverBusy
+                                          ? null
+                                          : () => unawaited(_editServer()),
+                                      icon: const Icon(Icons.edit_outlined),
+                                      label: const Text('编辑'),
+                                    ),
+                                    TextButton.icon(
+                                      key: const Key('server-delete'),
+                                      onPressed: _serverBusy
+                                          ? null
+                                          : () => unawaited(_deleteServer()),
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.redAccent,
+                                      ),
+                                      label: const Text(
+                                        '删除',
+                                        style:
+                                            TextStyle(color: Colors.redAccent),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              if (_serverBusy) const LinearProgressIndicator(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Row(

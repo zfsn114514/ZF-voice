@@ -36,8 +36,8 @@ class ServersPage extends StatelessWidget {
       recent?.record(serverId: serverId, name: serverName) ??
           Future<void>.value(),
     );
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final bool? deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => ServerDetailPage(
           session: session,
           serverId: serverId,
@@ -45,6 +45,14 @@ class ServersPage extends StatelessWidget {
         ),
       ),
     );
+    if (!context.mounted) {
+      return;
+    }
+    // 详情页可能修改或删除服务器：返回后刷新列表；仅删除时清理最近访问。
+    await controller.load();
+    if (deleted == true) {
+      await recent?.remove(serverId);
+    }
   }
 
   Future<void> _createServer(BuildContext context) async {

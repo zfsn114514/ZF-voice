@@ -25,6 +25,12 @@ SendHandler router({
         statusCode: serversStatus,
       );
     }
+    if (path == '/v1/servers/$kServerId') {
+      if (request.method == 'DELETE') {
+        return jsonResponse(<String, Object?>{});
+      }
+      return jsonResponse(loadExampleJson('server'));
+    }
     if (path == '/v1/servers/$kServerId/channels') {
       return jsonResponse(pageBody(<Object?>[loadExampleJson('channel')]));
     }
@@ -272,6 +278,55 @@ void main() {
     await tester.enterText(find.byKey(const Key('servers-search')), 'alice');
     await tester.pumpAndSettle();
     expect(find.text("Alice's Voice Server"), findsOneWidget);
+  });
+
+  testWidgets('服务器详情展示信息并可编辑与删除', (WidgetTester tester) async {
+    int patches = 0;
+    int deletes = 0;
+    final ControlPlaneClient client = buildTestClient(
+      onSend: (ApiHttpRequest request) {
+        final String path = request.uri.path;
+        if (path == '/v1/servers/$kServerId' &&
+            request.method == 'PATCH') {
+          patches++;
+          return jsonResponse(loadExampleJson('server'));
+        }
+        if (path == '/v1/servers/$kServerId' &&
+            request.method == 'DELETE') {
+          deletes++;
+          return jsonResponse(<String, Object?>{});
+        }
+        return router()(request);
+      },
+    );
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('server-info-name')), findsOneWidget);
+    expect(find.byKey(const Key('server-info-meta')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('server-edit')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('server-edit-description')),
+      '新的简介',
+    );
+    await tester.tap(find.byKey(const Key('server-edit-save')));
+    await tester.pumpAndSettle();
+    expect(patches, 1);
+    expect(find.text('服务器信息已更新'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('server-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('server-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(deletes, 1);
+    expect(find.byKey(const Key('channels-search')), findsNothing);
   });
 
   testWidgets('登录失效后回到登录页', (WidgetTester tester) async {
