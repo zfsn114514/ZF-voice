@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zfvoice_client/app.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
@@ -213,6 +214,46 @@ void main() {
       ),
       findsWidgets,
     );
+  });
+
+  testWidgets('长按消息可复制正文', (WidgetTester tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('general'));
+    await tester.pumpAndSettle();
+
+    final Finder messageTile = find.byType(ListTile).first;
+    expect(messageTile, findsOneWidget);
+    await tester.longPress(messageTile);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('message-copy')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('message-copy')));
+    await tester.pumpAndSettle();
+
+    expect(copied, isNotNull);
+    expect(copied, isNotEmpty);
+    expect(find.text('消息已复制'), findsOneWidget);
   });
 
   testWidgets('服务器列表可搜索并提示无匹配', (WidgetTester tester) async {

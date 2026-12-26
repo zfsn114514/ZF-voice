@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:zfvoice_client/core/byte_format.dart';
 import 'package:zfvoice_client/core/time_format.dart';
@@ -259,6 +260,54 @@ class _ChannelPageState extends State<ChannelPage> {
     }
   }
 
+  /// 长按消息：复制正文或删除。
+  Future<void> _showMessageMenu(ChatMessage message) async {
+    final String? action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (BuildContext sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              key: const Key('message-copy'),
+              leading: const Icon(Icons.copy_all_outlined),
+              title: const Text('复制消息'),
+              onTap: () => Navigator.of(sheetContext).pop('copy'),
+            ),
+            ListTile(
+              key: const Key('message-menu-delete'),
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('删除消息'),
+              onTap: () => Navigator.of(sheetContext).pop('delete'),
+            ),
+            ListTile(
+              key: const Key('message-menu-cancel'),
+              leading: const Icon(Icons.close),
+              title: const Text('取消'),
+              onTap: () => Navigator.of(sheetContext).pop(),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    if (action == 'copy') {
+      await Clipboard.setData(ClipboardData(text: message.content));
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('消息已复制')),
+      );
+      return;
+    }
+    if (action == 'delete' && !_chat.actionBusy) {
+      await _chat.delete(message.messageId);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final Channel channel = widget.channel;
@@ -368,6 +417,7 @@ class _ChannelPageState extends State<ChannelPage> {
                       final ChatMessage message = _chat.messages[index];
                       return ListTile(
                         key: Key('message-${message.messageId}'),
+                        onLongPress: () => unawaited(_showMessageMenu(message)),
                         title: Row(
                           children: <Widget>[
                             Flexible(
