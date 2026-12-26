@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -477,6 +478,61 @@ void main() {
         File('${downloads.path}${Platform.pathSeparator}done.txt.part')
             .existsSync(),
         isFalse,
+      );
+    });
+
+    test('断点续传后取消下载：保留 .part 供下次继续', () async {
+      final List<int> payload = List<int>.generate(12, (int i) => 65 + i);
+      final String hash =
+          await sha256HexOfStream(Stream<List<int>>.value(payload));
+      final Map<String, Object?> attachment = deletableAttachment()
+        ..['filename'] = 'cancel-me.txt'
+        ..['sizeBytes'] = payload.length
+        ..['sha256Hex'] = hash;
+      final Directory downloads = Directory('${tempDir.path}/downloads');
+      final StreamController<List<int>> body = StreamController<List<int>>();
+      final FakeTransport hostTransport = FakeTransport(
+        onSend: (_) => jsonResponse(loadExampleJson('uploadSession')),
+        onOpen: (_) => ApiHttpStreamResponse(
+          statusCode: 200,
+          headers: <String, String>{'content-type': 'text/plain'},
+          body: body.stream,
+          cancel: () async {},
+        ),
+      );
+      final AttachmentController controller = AttachmentController(
+        await loggedInController(
+          onSend: (_) => jsonResponse(attachment),
+        ),
+        transport: hostTransport,
+        downloadDirectoryProvider: () async => downloads,
+      );
+
+      final Future<String?> pending = controller.download(kAttachmentId);
+      body.add(payload.sublist(0, 4));
+      for (int i = 0; i < 20 && controller.downloadedBytes < 4; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(controller.downloadedBytes, 4);
+      expect(controller.downloading, isTrue);
+
+      controller.cancelDownload();
+      expect(controller.downloadCancelRequested, isTrue);
+      body.add(payload.sublist(4, 8));
+      await body.close();
+
+      final String? path = await pending;
+
+      expect(path, isNull);
+      expect(controller.lastDownloadCancelled, isTrue);
+      expect(controller.downloading, isFalse);
+      expect(controller.actionBusy, isFalse);
+      expect(controller.errorText, isNull, reason: '取消不是错误');
+      expect(
+        File('${downloads.path}${Platform.pathSeparator}cancel-me.txt.part')
+            .existsSync(),
+        isTrue,
+        reason: '保留断点文件以便续传',
       );
     });
 

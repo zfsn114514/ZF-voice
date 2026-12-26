@@ -176,12 +176,51 @@ class AttachmentController extends AsyncController {
   int _downloadTotalBytes = 0;
   String? _lastDownloadPath;
 
+  bool _cancelDownloadRequested = false;
+  bool _lastDownloadCancelled = false;
+  DateTime? _downloadStartedAt;
+  int _downloadBaseBytes = 0;
+  double? _downloadBytesPerSecond;
+
   bool get downloading => _downloading;
   int get downloadedBytes => _downloadedBytes;
   int get downloadTotalBytes => _downloadTotalBytes;
   double get downloadProgress => _downloadTotalBytes <= 0
       ? 0
       : (_downloadedBytes / _downloadTotalBytes).clamp(0.0, 1.0);
+
+  /// 已请求取消当前下载；界面据此把按钮置为“取消中…”。
+  bool get downloadCancelRequested => _cancelDownloadRequested;
+
+  /// 最近一次下载是否被用户取消（`.part` 已保留，可续传）。
+  bool get lastDownloadCancelled => _lastDownloadCancelled;
+
+  /// 当前平均下载速率（字节/秒）；不足 0.5 秒或尚未收到数据时为 null。
+  double? get downloadBytesPerSecond => _downloadBytesPerSecond;
+
+  /// 预计剩余时间；缺少速率信息时为 null。
+  Duration? get downloadEta {
+    final double? speed = _downloadBytesPerSecond;
+    if (speed == null || speed <= 0) {
+      return null;
+    }
+    final int remaining = _downloadTotalBytes - _downloadedBytes;
+    if (remaining <= 0) {
+      return null;
+    }
+    return Duration(milliseconds: (remaining / speed * 1000).round());
+  }
+
+  /// 请求取消当前下载：保留 `.part` 文件，下次下载同一附件时续传。
+  ///
+  /// 传输循环在下一个数据块检查标志位；未在下载时调用无副作用。
+  void cancelDownload() {
+    if (!_downloading || _cancelDownloadRequested) {
+      return;
+    }
+    _cancelDownloadRequested = true;
+    notifyListeners();
+  }
 
   /// 最近一次成功下载落盘的绝对路径。
   String? get lastDownloadPath => _lastDownloadPath;
@@ -417,6 +456,11 @@ class AttachmentController extends AsyncController {
     _downloading = true;
     _downloadedBytes = 0;
     _downloadTotalBytes = attachment.sizeBytes;
+    _cancelDownloadRequested = false;
+    _lastDownloadCancelled = false;
+    _downloadBytesPerSecond = null;
+    _downloadStartedAt = null;
+    _downloadBaseBytes = 0;
     notifyListeners();
 
     HostDataClient? host;
@@ -494,20 +538,34 @@ class AttachmentController extends AsyncController {
         offset = 0;
       }
       _downloadedBytes = offset;
+      _downloadBaseBytes = offset;
+      _downloadStartedAt = DateTime.now();
       notifyListeners();
 
       sink = part.openWrite(
         mode: append ? FileMode.append : FileMode.write,
       );
       await for (final List<int> chunk in response.body) {
+        if (_cancelDownloadRequested) {
+          break;
+        }
         sink.add(chunk);
         offset += chunk.length;
         _downloadedBytes = offset;
+        _updateDownloadSpeed(offset);
         notifyListeners();
       }
       await sink.flush();
       await sink.close();
       sink = null;
+
+      if (_cancelDownloadRequested) {
+        // 保留 `.part`：下次下载同一附件时从断点继续。
+        _lastDownloadCancelled = true;
+        _downloadBytesPerSecond = null;
+        endAction();
+        return null;
+      }
 
       final int actualSize = await part.length();
       if (actualSize != attachment.sizeBytes) {
@@ -654,6 +712,24 @@ class AttachmentController extends AsyncController {
     } finally {
       host.close();
     }
+  }
+
+  /// 依据已接收字节与起始时间估算平均速率（不足 0.5 秒不估算）。
+  void _updateDownloadSpeed(int bytes) {
+    final DateTime? started = _downloadStartedAt;
+    if (started == null) {
+      return;
+    }
+    final double seconds =
+        DateTime.now().difference(started).inMilliseconds / 1000.0;
+    if (seconds < 0.5) {
+      return;
+    }
+    final int delta = bytes - _downloadBaseBytes;
+    if (delta <= 0) {
+      return;
+    }
+    _downloadBytesPerSecond = delta / seconds;
   }
 
   static Future<Uint8List> _readLimited(

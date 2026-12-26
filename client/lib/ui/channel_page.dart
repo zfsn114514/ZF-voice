@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/byte_format.dart';
 import 'package:zfvoice_client/core/time_format.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/livekit_voice_gateway.dart';
@@ -446,6 +447,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 onPreview: () => unawaited(_preview()),
                 onDownload: () => unawaited(_download()),
                 onDelete: () => unawaited(_delete()),
+                onCancelDownload: _attachments.cancelDownload,
               ),
               SafeArea(
                 top: false,
@@ -495,6 +497,7 @@ class _AttachmentBar extends StatelessWidget {
     required this.onPreview,
     required this.onDownload,
     required this.onDelete,
+    required this.onCancelDownload,
   });
 
   final AttachmentController attachments;
@@ -504,6 +507,7 @@ class _AttachmentBar extends StatelessWidget {
   final VoidCallback onPreview;
   final VoidCallback onDownload;
   final VoidCallback onDelete;
+  final VoidCallback onCancelDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -551,13 +555,35 @@ class _AttachmentBar extends StatelessWidget {
                   : attachments.downloadProgress,
             ),
             const SizedBox(height: 4),
-            Text(
-              '已下载 ${attachments.downloadedBytes} / '
-              '${attachments.downloadTotalBytes} 字节',
-              key: const Key('attachment-download-progress'),
-              style: Theme.of(context).textTheme.bodySmall,
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    '已下载 ${formatBytes(attachments.downloadedBytes)} / '
+                    '${formatBytes(attachments.downloadTotalBytes)}'
+                    '${attachments.downloadBytesPerSecond == null ? '' : ' · ${formatRate(attachments.downloadBytesPerSecond!)}'}'
+                    '${attachments.downloadEta == null ? '' : ' · ${formatEta(attachments.downloadEta!)}'}',
+                    key: const Key('attachment-download-progress'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                TextButton(
+                  key: const Key('cancel-download-button'),
+                  onPressed: attachments.downloadCancelRequested
+                      ? null
+                      : onCancelDownload,
+                  child: Text(
+                      attachments.downloadCancelRequested ? '取消中…' : '取消下载'),
+                ),
+              ],
             ),
           ],
+          if (!attachments.downloading && attachments.lastDownloadCancelled)
+            Text(
+              '下载已取消，已下载部分已保留，下次下载同一附件将从断点续传。',
+              key: const Key('attachment-download-cancelled'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           if (attachments.errorText != null)
             Text(
               attachments.errorText!,

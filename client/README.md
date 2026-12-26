@@ -17,7 +17,7 @@
   - `sha256.dart`：纯 Dart FIPS 180-4 SHA-256（支持流式与任意分片）。
 - `lib/state/`：`AppSessionController`（登录/注册/退出/登录失效）与统一 `AsyncController`（`loading/ready/empty/error/unauthorized/rateLimited`），以及服务器、频道、聊天、附件、直播、资料控制器。
 - `lib/ui/`：配置引导页、登录/注册页、响应式主界面（宽屏 `NavigationRail` + 内容区，窄屏 `NavigationBar`）、帮助页、独立设置页、服务器发现/创建、服务器详情与频道、频道聊天与附件、直播广场、个人资料；`placeholder_pages.dart` 保留未知路由占位页。
-- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、控制器单元测试与 Widget 流程测试，共 285 项。
+- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、控制器单元测试与 Widget 流程测试，共 288 项。
 
 ## 运行方式
 
@@ -55,7 +55,7 @@ Android 仅作为客户端平台。Windows 除客户端外，还将提供独立�
 ## 环境要求与验证状态
 
 - Flutter SDK 3.24.5（Dart 3.5.4）。
-- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（285 项全部通过）。
+- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（288 项全部通过）。
 - **Android**：`flutter build apk --debug` 已真实构建成功（`build/app/outputs/flutter-apk/app-debug.apk`）。构建需要 `ANDROID_HOME` 指向可用 SDK 且使用 JDK 17–20（默认 JDK 25 与 Gradle 8.3 不兼容会失败）。APK 尚未在真机或模拟器安装运行。
 - **Windows**：`flutter build windows --debug` **未通过**。`flutter doctor -v` 报告 Visual Studio 生成工具 2022 安装不完整，缺少可用 C++ 工具链；未安装任何工具链，Windows 构建与平台 smoke 验证仍未完成。
 - 构建产物不提交仓库；CI 状态以 GitHub Actions 实际结果为准。
