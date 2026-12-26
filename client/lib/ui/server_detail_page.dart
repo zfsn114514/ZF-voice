@@ -11,6 +11,7 @@ import 'package:zfvoice_client/state/channels_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
 import 'package:zfvoice_client/ui/channel_page.dart';
 import 'package:zfvoice_client/ui/channel_settings_page.dart';
+import 'package:zfvoice_client/ui/server_members_page.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
 
 class ServerDetailPage extends StatefulWidget {
@@ -182,6 +183,20 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
       appBar: AppBar(
         title: Text(widget.serverName),
         actions: <Widget>[
+          IconButton(
+            key: const Key('server-members-button'),
+            tooltip: '成员管理',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ServerMembersPage(
+                  session: widget.session,
+                  serverId: widget.serverId,
+                  serverName: widget.serverName,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.people_outline),
+          ),
           IconButton(
             key: const Key('host-enrollment-note'),
             tooltip: '主机注册说明',

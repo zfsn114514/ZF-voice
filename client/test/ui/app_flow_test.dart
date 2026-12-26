@@ -27,6 +27,9 @@ SendHandler router({
     if (path == '/v1/servers/$kServerId/channels') {
       return jsonResponse(pageBody(<Object?>[loadExampleJson('channel')]));
     }
+    if (path == '/v1/servers/$kServerId/members') {
+      return jsonResponse(pageBody(<Object?>[loadExampleJson('member')]));
+    }
     if (path == '/v1/channels/$kChannelId/whitelist') {
       return jsonResponse(<String, Object?>{
         'channelId': kChannelId,
@@ -178,6 +181,24 @@ void main() {
     expect(find.byKey(const Key('channel-settings-page')), findsOneWidget);
     expect(find.text('基本设置'), findsOneWidget);
     expect(find.text('白名单'), findsOneWidget);
+  });
+
+  testWidgets('服务器详情可打开成员管理页', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('server-members-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('server-members-page')), findsOneWidget);
+    expect(find.text('成员管理'), findsOneWidget);
+    expect(find.text('Alice'), findsOneWidget);
   });
 
   testWidgets('帮助入口只在点击后打开帮助页', (WidgetTester tester) async {
