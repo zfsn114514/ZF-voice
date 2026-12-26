@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/errors.dart';
+import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/servers/recent_servers_store.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
@@ -53,6 +55,21 @@ class ServersPage extends StatelessWidget {
     if (deleted == true) {
       await recent?.remove(serverId);
     }
+  }
+
+  Future<void> _openServerById(BuildContext context) async {
+    final Server? server = await showDialog<Server>(
+      context: context,
+      builder: (_) => _OpenServerDialog(session: session),
+    );
+    if (server == null || !context.mounted) {
+      return;
+    }
+    await _openServer(
+      context,
+      serverId: server.serverId,
+      serverName: server.name,
+    );
   }
 
   Future<void> _createServer(BuildContext context) async {
@@ -215,6 +232,15 @@ class ServersPage extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
+                  IconButton(
+                    key: const Key('open-server-by-id'),
+                    tooltip: '通过 ID 打开',
+                    onPressed: controller.actionBusy
+                        ? null
+                        : () => unawaited(_openServerById(context)),
+                    icon: const Icon(Icons.travel_explore),
+                  ),
+                  const SizedBox(width: 4),
                   FilledButton.tonalIcon(
                     key: const Key('create-server-button'),
                     onPressed: controller.actionBusy
@@ -384,6 +410,97 @@ class ServersPage extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// 输入服务器 UUIDv7 后读取公开元数据并打开详情。
+class _OpenServerDialog extends StatefulWidget {
+  const _OpenServerDialog({required this.session});
+
+  final AppSessionController session;
+
+  @override
+  State<_OpenServerDialog> createState() => _OpenServerDialogState();
+}
+
+class _OpenServerDialogState extends State<_OpenServerDialog> {
+  String _value = '';
+  String? _error;
+  bool _busy = false;
+
+  Future<void> _submit() async {
+    if (_busy) {
+      return;
+    }
+    final String id = _value.trim();
+    if (!isUuidV7(id)) {
+      setState(() => _error = '请输入有效的服务器 UUIDv7');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final Result<Server> result = await widget.session.client.servers.get(id);
+    if (!mounted) {
+      return;
+    }
+    result.when(
+      success: (Server server) => Navigator.of(context).pop(server),
+      failure: (AppError error) => setState(() {
+        _busy = false;
+        _error = error.message;
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('通过服务器 ID 打开'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text('非公开服务器不会出现在发现列表，可通过服务器 UUIDv7 直接打开。'),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('open-server-id-input'),
+            autofocus: true,
+            enabled: !_busy,
+            textInputAction: TextInputAction.done,
+            onChanged: (String value) => setState(() => _value = value),
+            onSubmitted: (_) => unawaited(_submit()),
+            decoration: const InputDecoration(
+              labelText: '服务器 ID',
+              hintText: '019a0000-0000-7000-8000-000000000003',
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _error!,
+                key: const Key('open-server-id-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (_busy) const LinearProgressIndicator(),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          key: const Key('open-server-id-cancel'),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('open-server-id-confirm'),
+          onPressed: _busy ? null : () => unawaited(_submit()),
+          child: const Text('打开'),
+        ),
+      ],
     );
   }
 }

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/servers_controller.dart';
+import 'package:zfvoice_client/ui/server_detail_page.dart';
 import 'package:zfvoice_client/ui/servers_page.dart';
 
 import '../state/controller_test_support.dart';
@@ -87,5 +88,65 @@ void main() {
     expect(find.byKey(const Key('server-create-confirm')), findsOneWidget);
     expect(find.byKey(const Key('server-create-error')), findsOneWidget);
     expect(find.byKey(const Key('server-name')), findsOneWidget);
+  });
+
+  testWidgets('通过服务器 ID 打开非公开服务器详情', (WidgetTester tester) async {
+    final Map<String, Object?> server = loadExampleJson('server');
+    final String serverId = server['serverId']! as String;
+    int detailLoads = 0;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        final String path = request.uri.path;
+        if (path == '/v1/servers') {
+          return jsonResponse(pageBody(<Object?>[]));
+        }
+        if (path == '/v1/servers/$serverId') {
+          detailLoads++;
+          return jsonResponse(server);
+        }
+        if (path == '/v1/servers/$serverId/channels') {
+          return jsonResponse(pageBody(<Object?>[]));
+        }
+        return errorResponse(
+          'not_found',
+          'unexpected $path',
+          statusCode: 404,
+        );
+      },
+    );
+    addTearDown(session.dispose);
+    final ServersController controller = ServersController(session);
+    await controller.load();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ServersPage(session: session, controller: controller),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('open-server-by-id')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('open-server-id-input')),
+      'not-a-uuid',
+    );
+    await tester.tap(find.byKey(const Key('open-server-id-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入有效的服务器 UUIDv7'), findsOneWidget);
+    expect(detailLoads, 0);
+
+    await tester.enterText(
+      find.byKey(const Key('open-server-id-input')),
+      serverId,
+    );
+    await tester.tap(find.byKey(const Key('open-server-id-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(detailLoads, greaterThanOrEqualTo(1));
+    expect(find.byType(ServerDetailPage), findsOneWidget);
   });
 }
