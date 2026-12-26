@@ -17,6 +17,7 @@ class ZFMessageBubble extends StatelessWidget {
     this.hasAttachment = false,
     this.attachmentLabel,
     this.presence = ZFPresence.offline,
+    this.onAttachmentTap,
   });
 
   final String senderName;
@@ -26,6 +27,7 @@ class ZFMessageBubble extends StatelessWidget {
   final bool hasAttachment;
   final String? attachmentLabel;
   final ZFPresence presence;
+  final VoidCallback? onAttachmentTap;
 
   @override
   Widget build(BuildContext context) {
@@ -68,15 +70,18 @@ class ZFMessageBubble extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       if (hasAttachment)
-                        Row(
-                          children: <Widget>[
-                            const Icon(Icons.attachment, size: 14, color: ZFColors.muted),
-                            const SizedBox(width: ZFSpacing.xs),
-                            Text(
-                              attachmentLabel ?? '附件',
-                              style: TextStyle(fontSize: ZFText.caption, color: accent),
-                            ),
-                          ],
+                        InkWell(
+                          onTap: onAttachmentTap,
+                          child: Row(
+                            children: <Widget>[
+                              const Icon(Icons.attachment, size: 14, color: ZFColors.muted),
+                              const SizedBox(width: ZFSpacing.xs),
+                              Text(
+                                attachmentLabel ?? '附件',
+                                style: TextStyle(fontSize: ZFText.caption, color: accent),
+                              ),
+                            ],
+                          ),
                         ),
                       if (body.isNotEmpty)
                         Text(body, style: TextStyle(fontSize: ZFText.bodySm, color: p.textPrimary)),

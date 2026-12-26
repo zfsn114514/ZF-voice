@@ -23,6 +23,7 @@ import '../features/bootstrap/bootstrap_controller.dart';
 import '../features/channels/channel_models.dart';
 import '../features/channels/channels_api.dart';
 import '../features/channels/channels_controller.dart';
+import '../features/chat/chat_view.dart';
 import '../features/room/room_controller.dart';
 import '../features/room/room_panel.dart';
 
@@ -478,7 +479,11 @@ class _AppShellState extends State<AppShell> {
     if (room != null) return RoomPanel(room: room);
     return _panePlaceholder(p, Icons.room, '房间');
   }
-  Widget _chatPane(ZFPalette p) => _panePlaceholder(p, Icons.chat_bubble_outline, '聊天');
+  Widget _chatPane(ZFPalette p) {
+    final RoomController? room = widget.roomController;
+    if (room != null) return ChatView(room: room, auth: widget.auth);
+    return _panePlaceholder(p, Icons.chat_bubble_outline, '聊天');
+  }
   Widget _profilePane(ZFPalette p) => _panePlaceholder(p, Icons.person_outline, '我的');
 
   Widget _panePlaceholder(ZFPalette p, IconData icon, String text) => Center(
@@ -504,7 +509,13 @@ class _AppShellState extends State<AppShell> {
       final (IconData icon, String label) = items[i];
       children.add(Expanded(
         child: InkWell(
-          onTap: () => setState(() => _tab = i),
+          onTap: () {
+            setState(() => _tab = i);
+            final RoomController? room = widget.roomController;
+            if (room != null) {
+              room.chat.markActiveChannel(i == 2 ? room.activeChannelId : null);
+            }
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: ZFSpacing.sm),
             child: Column(

@@ -25,6 +25,7 @@ import '../features/bootstrap/bootstrap_controller.dart';
 import '../features/channels/channel_models.dart';
 import '../features/channels/channels_api.dart';
 import '../features/channels/channels_controller.dart';
+import '../features/chat/file_message_cache.dart';
 import '../features/room/rejoin_store.dart';
 import '../features/room/room_api.dart';
 import '../features/room/room_controller.dart';
@@ -97,6 +98,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       gateway: LiveKitVoiceGateway(),
       settingsStore: FileVoiceSettingsStore(),
       rejoinStore: FileRejoinStore(),
+      messageCache: FileMessageCache(),
     );
     _backgroundController = VideoBackgroundController();
     _auth.addListener(_onAuthChanged);

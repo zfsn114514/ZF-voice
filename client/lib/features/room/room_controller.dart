@@ -13,6 +13,8 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../../core/errors.dart';
 import '../auth/auth_controller.dart';
+import '../chat/chat_controller.dart';
+import '../chat/message_cache.dart';
 import '../voice/voice_failure_mapping.dart';
 import '../voice/voice_gateway.dart';
 import '../voice/voice_models.dart';
@@ -30,6 +32,7 @@ class RoomController extends ChangeNotifier {
     VoiceSettingsStore? settingsStore,
     RejoinStore? rejoinStore,
     VoiceSoundPlayer? soundPlayer,
+    MessageCache? messageCache,
     Duration connectTimeout = const Duration(seconds: 25),
   })  : _auth = auth,
         _roomApi = roomApi,
@@ -37,6 +40,7 @@ class RoomController extends ChangeNotifier {
         _settingsStore = settingsStore,
         _rejoinStore = rejoinStore,
         _soundPlayer = soundPlayer,
+        _chat = ChatController(cache: messageCache ?? InMemoryMessageCache()),
         _connectTimeout = connectTimeout {
     _subscription = _gateway.events.listen(_onGatewayEvent);
     _soundTracker = VoicePresenceSoundTracker(_soundPlayer ?? SilentVoiceSoundPlayer());
@@ -50,6 +54,7 @@ class RoomController extends ChangeNotifier {
   final VoiceSettingsStore? _settingsStore;
   final RejoinStore? _rejoinStore;
   final VoiceSoundPlayer? _soundPlayer;
+  final ChatController _chat;
   final Duration _connectTimeout;
 
   StreamSubscription<VoiceGatewayEvent>? _subscription;
@@ -93,6 +98,11 @@ class RoomController extends ChangeNotifier {
   RejoinPreference _preference = const RejoinPreference();
   bool _preferenceDirty = false;
 
+  bool _screenShareEnabled = false;
+  Object? _localShareTrack;
+  VoiceScreenShareQuality _shareQuality = VoiceScreenShareQuality.p1080;
+  final Map<String, Object?> _remoteShares = <String, Object?>{};
+
   Future<void> _settingsReady = Future<void>.value();
   Future<void> _rejoinReady = Future<void>.value();
 
@@ -128,6 +138,16 @@ class RoomController extends ChangeNotifier {
   VoiceActivationMode get mode => _mode;
   double get noiseGateThreshold => _noiseGateThreshold;
   RejoinPreference get preference => _preference;
+
+  /// 聊天控制器（DO WebSocket 收发、本地 200 条落盘、未读、成员与管理员操作）。
+  ChatController get chat => _chat;
+
+  bool get screenShareEnabled => _screenShareEnabled;
+  Object? get localShareTrack => _localShareTrack;
+  VoiceScreenShareQuality get shareQuality => _shareQuality;
+  bool get supportsScreenShare => _gateway.supportsScreenShare;
+  Map<String, Object?> get remoteShares =>
+      Map<String, Object?>.unmodifiable(_remoteShares);
 
   double participantVolume(String identity) =>
       _participantVolumes[identity] ?? 1.0;
@@ -209,6 +229,13 @@ class RoomController extends ChangeNotifier {
       _failureKind = null;
       _joining = false;
       await _persistPreference(lastChannelId: channelId);
+      if (joinResult.hasChatSocket) {
+        await _chat.attach(
+          channelId: channelId,
+          wsUrl: joinResult.wsUrl!,
+          selfId: _auth.user?.id,
+        );
+      }
       _notify();
       return true;
     } on TimeoutException {
@@ -251,6 +278,10 @@ class RoomController extends ChangeNotifier {
       _selectedAudioInputId = null;
       _selectedAudioOutputId = null;
       _resetPtt();
+      await _chat.detach();
+      _screenShareEnabled = false;
+      _localShareTrack = null;
+      _remoteShares.clear();
       await _persistPreference(lastChannelId: null);
       _notify();
     }
@@ -571,6 +602,31 @@ class RoomController extends ChangeNotifier {
     _notify();
   }
 
+  // ── 屏幕共享 ────────────────────────────────────────────────────────────
+
+  /// 开始/停止本机屏幕共享；档位由 [shareQuality] 决定。
+  Future<bool> toggleScreenShare() async {
+    if (_disposed || !isInRoom) return false;
+    final bool desired = !_screenShareEnabled;
+    try {
+      await _gateway.setScreenShareEnabled(desired, options: _shareQuality.options);
+      _screenShareEnabled = desired;
+      _errorText = null;
+      _notify();
+      return true;
+    } on Object catch (error) {
+      _errorText = describeVoiceFailure(error);
+      _notify();
+      return false;
+    }
+  }
+
+  /// 选择共享分辨率/帧率/码率档位；仅在下次开启共享时生效。
+  void setShareQuality(VoiceScreenShareQuality quality) {
+    _shareQuality = quality;
+    _notify();
+  }
+
   // ── 事件归约 ───────────────────────────────────────────────────────────
 
   void _onGatewayEvent(VoiceGatewayEvent event) {
@@ -619,9 +675,14 @@ class RoomController extends ChangeNotifier {
       case VoiceDataReceivedEvent():
         break;
       case VoiceScreenShareChangedEvent():
-        break;
+        _screenShareEnabled = event.enabled;
+        _localShareTrack = event.enabled ? event.track : null;
       case VoiceRemoteScreenShareEvent():
-        break;
+        if (event.enabled) {
+          _remoteShares[event.identity] = event.track;
+        } else {
+          _remoteShares.remove(event.identity);
+        }
       case VoiceRemoteCameraEvent():
         break;
     }
@@ -879,6 +940,7 @@ class RoomController extends ChangeNotifier {
     unawaited(_subscription?.cancel());
     _subscription = null;
     unawaited(_gateway.dispose());
+    _chat.dispose();
     super.dispose();
   }
 }

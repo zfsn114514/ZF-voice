@@ -31,6 +31,9 @@ abstract final class AppConfig {
   /// 本地聊天缓存上限：每频道 200 条（spec 2.7 / FR-08）。
   static const int messageCacheLimitPerChannel = 200;
 
+  /// 输入框字数上限：2000 字（spec AC-16；服务端历史更短，本地上限以需求为准）。
+  static const int maxMessageChars = 2000;
+
   /// 默认 Windows 管理命名管道端点（ADR-0001）。
   /// 仅供后续受保护 IPC 实现使用；当前客户端尚未连接该管道。
   static const String defaultWindowsPipeName = r'\\.\pipe\ZFVoiceHost.Mgmt.v1';

@@ -25,6 +25,11 @@ class StoredMessage {
     this.kind = MessageKind.text,
     this.body = '',
     this.fileId,
+    this.color = '',
+    this.avatarUrl,
+    this.fileName,
+    this.fileSize,
+    this.fileType,
   });
 
   final String channelId;
@@ -34,6 +39,11 @@ class StoredMessage {
   final MessageKind kind;
   final String body;
   final String? fileId;
+  final String color;
+  final String? avatarUrl;
+  final String? fileName;
+  final int? fileSize;
+  final String? fileType;
   final int createdAt;
 
   factory StoredMessage.fromJson(Map<String, Object?> json) => StoredMessage(
@@ -44,6 +54,11 @@ class StoredMessage {
         kind: _kindFromJson(json['kind']),
         body: json['body']?.toString() ?? '',
         fileId: json['fileId']?.toString(),
+        color: json['color']?.toString() ?? '',
+        avatarUrl: json['avatarUrl']?.toString(),
+        fileName: json['fileName']?.toString(),
+        fileSize: json['fileSize'] is int ? json['fileSize'] as int : null,
+        fileType: json['fileType']?.toString(),
         createdAt: json['createdAt'] is int ? json['createdAt'] as int : 0,
       );
 
@@ -55,6 +70,11 @@ class StoredMessage {
         'kind': kind.name,
         'body': body,
         'fileId': fileId,
+        'color': color,
+        'avatarUrl': avatarUrl,
+        'fileName': fileName,
+        'fileSize': fileSize,
+        'fileType': fileType,
         'createdAt': createdAt,
       };
 }

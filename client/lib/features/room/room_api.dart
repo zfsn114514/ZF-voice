@@ -25,6 +25,7 @@ class JoinResult {
     this.serverId,
     this.iceServers = const <IceServer>[],
     this.notice,
+    this.wsUrl,
   });
 
   /// LiveKit 房间名（与频道 ID 一致）。
@@ -39,8 +40,14 @@ class JoinResult {
   final List<IceServer> iceServers;
   final String? notice;
 
+  /// 房间聊天 WebSocket 完整地址（含 ticket）；为空表示站点未下发，不自己拼头。
+  final String? wsUrl;
+
   /// 是否具备 LiveKit 连接所需的地址与令牌。
   bool get hasLivekit => url != null && url!.isNotEmpty && token != null && token!.isNotEmpty;
+
+  /// 是否具备聊天信令连接所需地址。
+  bool get hasChatSocket => wsUrl != null && wsUrl!.isNotEmpty;
 }
 
 class RoomApi {
@@ -90,6 +97,7 @@ class RoomApi {
       }
     }
     final String transport = decoded['transport']?.toString() ?? 'mesh';
+    final String? wsUrl = _resolveWsUrl(decoded['wsUrl']?.toString(), decoded['ticket']?.toString(), channelId);
     return JoinResult(
       channelId: channelId,
       transport: transport,
@@ -98,7 +106,23 @@ class RoomApi {
       serverId: serverId,
       iceServers: ice,
       notice: decoded['notice']?.toString(),
+      wsUrl: wsUrl,
     );
+  }
+
+  String? _resolveWsUrl(String? wsUrl, String? ticket, String channelId) {
+    if (wsUrl != null && wsUrl.isNotEmpty) return wsUrl;
+    if (ticket == null || ticket.isEmpty) return null;
+    final Uri? base = Uri.tryParse(siteBaseUrl);
+    if (base == null || base.host.isEmpty) return null;
+    final String scheme = base.scheme == 'https' ? 'wss' : 'ws';
+    return Uri(
+      scheme: scheme,
+      host: base.host,
+      port: base.hasPort ? base.port : null,
+      path: '/api/voice/room/$channelId/ws',
+      queryParameters: <String, String>{'ticket': ticket},
+    ).toString();
   }
 
   /// POST /api/voice/rtc/livekit-token：备用 LiveKit 令牌补发。

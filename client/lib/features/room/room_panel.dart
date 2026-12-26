@@ -13,6 +13,7 @@ import '../../design/components/tiles.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../voice/voice_models.dart';
+import '../voice/voice_screen_view.dart';
 import 'room_controller.dart';
 import 'voice_gate.dart';
 
@@ -160,6 +161,8 @@ class _Connected extends StatelessWidget {
         children: <Widget>[
           _StatusRow(room: room),
           const SizedBox(height: ZFSpacing.md),
+          _ShareStage(room: room),
+          const SizedBox(height: ZFSpacing.md),
           Expanded(child: _MemberList(room: room)),
           const SizedBox(height: ZFSpacing.md),
           _Controls(room: room, capturingKey: capturingKey, onCaptureKey: onCaptureKey),
@@ -197,6 +200,76 @@ class _StatusRow extends StatelessWidget {
         ),
         Text(quality, style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
       ],
+    );
+  }
+}
+
+class _ShareStage extends StatelessWidget {
+  const _ShareStage({required this.room});
+
+  final RoomController room;
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, Object?> remote = room.remoteShares;
+    final Object? track = room.screenShareEnabled
+        ? room.localShareTrack
+        : (remote.isEmpty ? null : remote.values.first);
+    if (track == null && !room.screenShareEnabled && remote.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final String label = room.screenShareEnabled
+        ? '正在共享本机屏幕'
+        : '${remote.keys.first} 正在共享屏幕';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Stack(
+          alignment: Alignment.bottomRight,
+          children: <Widget>[
+            VoiceScreenView(track: track),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                IconButton(
+                  tooltip: '全屏',
+                  onPressed: () => _openFullscreen(context, track, label),
+                  icon: const Icon(Icons.fullscreen, size: 18, color: Colors.white),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: ZFSpacing.xs),
+        Row(
+          children: <Widget>[
+            Expanded(child: Text(label, style: const TextStyle(fontSize: ZFText.caption))),
+            Text(room.shareQuality.label,
+                style: TextStyle(fontSize: ZFText.caption, color: ZFPaletteExtension.of(context).palette.textSecondary)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void _openFullscreen(BuildContext context, Object? track, String label) {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          title: Text(label, style: const TextStyle(fontSize: ZFText.bodySm)),
+          actions: <Widget>[
+            IconButton(
+              tooltip: '关闭',
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+        body: Center(child: VoiceScreenView(track: track)),
+      ),
     );
   }
 }
@@ -293,6 +366,26 @@ class _Controls extends StatelessWidget {
               onPressed: room.leave,
             ),
           ],
+        ),
+        const SizedBox(height: ZFSpacing.sm),
+        Row(
+          children: <Widget>[
+            ZFButton(
+              label: room.screenShareEnabled ? '停止共享' : '共享屏幕',
+              icon: room.screenShareEnabled ? Icons.stop_screen_share : Icons.screen_share,
+              variant: room.screenShareEnabled ? ZFButtonVariant.subtle : ZFButtonVariant.primary,
+              onPressed: room.supportsScreenShare ? room.toggleScreenShare : null,
+            ),
+            const SizedBox(width: ZFSpacing.sm),
+            Expanded(
+              child: _ShareQualityDropdown(room: room),
+            ),
+          ],
+        ),
+        const Padding(
+          padding: EdgeInsets.only(top: ZFSpacing.xs),
+          child: Text('注：当前保证麦克风声音上行；系统声音随屏幕共享上行取决于采集平台支持。',
+              style: TextStyle(fontSize: ZFText.caption, color: ZFColors.muted)),
         ),
         const SizedBox(height: ZFSpacing.sm),
         Row(
@@ -401,6 +494,33 @@ class _Controls extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _ShareQualityDropdown extends StatelessWidget {
+  const _ShareQualityDropdown({required this.room});
+
+  final RoomController room;
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButton<VoiceScreenShareQuality>(
+      value: room.shareQuality,
+      isExpanded: true,
+      underline: const SizedBox.shrink(),
+      hint: const Text('共享档位', style: TextStyle(fontSize: ZFText.caption)),
+      items: <DropdownMenuItem<VoiceScreenShareQuality>>[
+        for (final VoiceScreenShareQuality q in VoiceScreenShareQuality.values)
+          DropdownMenuItem<VoiceScreenShareQuality>(
+            value: q,
+            child: Text('${q.label} · ${q.maxBitrate ~/ 1000} kbps',
+                style: const TextStyle(fontSize: ZFText.caption)),
+          ),
+      ],
+      onChanged: (VoiceScreenShareQuality? q) {
+        if (q != null) room.setShareQuality(q);
+      },
     );
   }
 }
