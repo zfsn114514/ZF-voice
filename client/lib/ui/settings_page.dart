@@ -8,12 +8,15 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:zfvoice_client/core/app_info.dart';
+import 'package:zfvoice_client/core/time_format.dart';
 import 'package:zfvoice_client/core/url_opener.dart';
 import 'package:zfvoice_client/features/update/update_checker.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
+import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/ui/help_page.dart';
 
@@ -25,7 +28,11 @@ class SettingsPage extends StatefulWidget {
     this.backgroundPreviewBuilder,
     this.updateChecker,
     this.urlOpener,
+    this.session,
   });
+
+  /// 用于“诊断信息”卡片；为空时不显示。
+  final AppSessionController? session;
 
   /// 测试注入；生产默认写入应用支持目录。
   final VoiceSettingsStore? store;
@@ -296,6 +303,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         _buildUpdateCard(context, colors),
                         const SizedBox(height: 14),
                       ],
+                      if (widget.session != null) ...<Widget>[
+                        _buildDiagnosticsCard(context, colors),
+                        const SizedBox(height: 14),
+                      ],
                       Text(
                         '输入/输出设备、降噪与回声消除等选项需要本地音频轨道，'
                         '请在语音房间的音频设置中调整。',
@@ -309,6 +320,74 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
+    );
+  }
+
+  /// 汇总版本、API 基址与会话到期时间，便于用户反馈问题时一次复制。
+  Widget _buildDiagnosticsCard(BuildContext context, ColorScheme colors) {
+    final AppSessionController session = widget.session!;
+    final DateTime? expiresAt = session.session?.session.expiresAt;
+    final String apiBase = session.client.baseUrl.toString();
+    final String expiresText =
+        expiresAt == null ? '未登录' : formatDateTime(expiresAt);
+
+    String describe() {
+      return <String>[
+        'ZFVoice $kAppVersion',
+        '协议 v$kProtocolMajorVersion',
+        'API $apiBase',
+        '会话到期 $expiresText',
+      ].join('\n');
+    }
+
+    return _SettingsCard(
+      title: '诊断信息',
+      children: <Widget>[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.info_outline),
+          title: const Text('客户端版本'),
+          subtitle: Text(
+            '$kAppVersion · 协议 v$kProtocolMajorVersion',
+            key: const Key('settings-diagnostics-version'),
+          ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.dns_outlined),
+          title: const Text('API 基址'),
+          subtitle: Text(
+            apiBase,
+            key: const Key('settings-diagnostics-api'),
+          ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.schedule_outlined),
+          title: const Text('会话到期'),
+          subtitle: Text(
+            expiresText,
+            key: const Key('settings-diagnostics-expiry'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: FilledButton.tonalIcon(
+            key: const Key('settings-copy-diagnostics'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: describe()));
+              if (!context.mounted) {
+                return;
+              }
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('诊断信息已复制')),
+              );
+            },
+            icon: const Icon(Icons.copy_all_outlined),
+            label: const Text('复制诊断信息'),
+          ),
+        ),
+      ],
     );
   }
 

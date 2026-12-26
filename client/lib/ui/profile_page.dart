@@ -172,6 +172,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   MaterialPageRoute<void>(
                     builder: (BuildContext context) => SettingsPage(
                       appearance: widget.appearance,
+                      session: widget.session,
                       updateChecker: UpdateChecker(
                         transport: IoApiTransport(),
                       ),

@@ -3,19 +3,21 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zfvoice_client/core/url_opener.dart';
 import 'package:zfvoice_client/features/control_plane/api_transport.dart';
+import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/update/update_checker.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
+import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/ui/settings_page.dart';
 
-import '../features/control_plane/test_support.dart';
+import '../state/controller_test_support.dart';
 
 /// 背景缩略图占位，避免在测试里触发真实图片解码。
 Widget _fakePreview(String path) {
@@ -64,6 +66,7 @@ Future<void> _pump(
   Widget Function(String path)? previewBuilder,
   UpdateChecker? updateChecker,
   UrlOpener? urlOpener,
+  AppSessionController? session,
 }) async {
   tester.view.physicalSize = const Size(900, 1400);
   tester.view.devicePixelRatio = 1;
@@ -78,6 +81,7 @@ Future<void> _pump(
         backgroundPreviewBuilder: previewBuilder,
         updateChecker: updateChecker,
         urlOpener: urlOpener,
+        session: session,
       ),
     ),
   );
@@ -395,5 +399,57 @@ void main() {
     expect(find.text('发现新版本 1.0.0'), findsOneWidget);
     expect(find.byKey(const Key('settings-update-incompatible')), findsOneWidget);
     expect(find.byKey(const Key('settings-update-download')), findsNothing);
+  });
+
+  testWidgets('诊断信息展示版本、API 基址与会话到期并可复制', (WidgetTester tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) => jsonResponse(<String, Object?>{}),
+    );
+    addTearDown(session.dispose);
+    await _pump(tester, _MemoryStore(), session: session);
+
+    expect(
+      find.byKey(const Key('settings-diagnostics-version')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('settings-diagnostics-api')))
+          .data,
+      contains('https://'),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('settings-diagnostics-expiry')))
+          .data,
+      isNot('未登录'),
+    );
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-copy-diagnostics')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('settings-copy-diagnostics')));
+    await tester.pumpAndSettle();
+
+    expect(copied, contains('ZFVoice'));
+    expect(copied, contains('API '));
+    expect(find.text('诊断信息已复制'), findsOneWidget);
   });
 }
