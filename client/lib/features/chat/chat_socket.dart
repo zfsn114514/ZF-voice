@@ -62,7 +62,9 @@ class IOChatTransport implements ChatTransport {
       );
     }
     final Completer<void> done = Completer<void>();
-    socket.done.whenComplete(done.complete);
+    socket.done.whenComplete(() {
+      if (!done.isCompleted) done.complete();
+    });
     return IOChatTransport._(socket, done);
   }
 

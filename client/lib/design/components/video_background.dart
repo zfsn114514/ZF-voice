@@ -1,14 +1,15 @@
 /// 视频/图片背景（spec FR-12 / AC-23）：失焦或最小化时暂停，回前台恢复。
 ///
 /// 播放控制抽象为 [VideoBackgroundController]，便于单元测试验证暂停/恢复逻辑；
-/// 具体原生播放器接入（Windows media_kit / Android video_player）在 M6 落地，
-/// 当前图层先支持静态图/GIF。
+/// 视频图层由 [BackgroundVideo]（media_kit）承载，静态图/GIF 走 [Image.file]。
 library;
 
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import 'background_video.dart';
 
 /// 背景播放状态控制器：监听应用生命周期，前台恢复、后台暂停。
 class VideoBackgroundController extends ChangeNotifier {
@@ -47,21 +48,31 @@ class ZFVideoBackground extends StatelessWidget {
   const ZFVideoBackground({
     super.key,
     this.imagePath,
+    this.videoPath,
+    this.paused = false,
     this.opacity = AppearanceOpacity.defaultValue,
     this.blur = 0,
     this.maskOpacity = 0.55,
     this.videoChild,
   });
 
-  /// 本地图片/GIF 路径；视频背景由 [videoChild] 提供。
+  /// 本地图片/GIF 路径。
   final String? imagePath;
+
+  /// 本地视频背景路径；优先于图片/GIF。
+  final String? videoPath;
+
+  /// 是否暂停播放（失焦 / 最小化）。
+  final bool paused;
   final double opacity;
   final double blur;
   final double maskOpacity;
   final Widget? videoChild;
 
   bool get _hasSource =>
-      videoChild != null || (imagePath != null && imagePath!.isNotEmpty);
+      videoChild != null ||
+      (videoPath != null && videoPath!.trim().isNotEmpty) ||
+      (imagePath != null && imagePath!.isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +97,9 @@ class ZFVideoBackground extends StatelessWidget {
 
   Widget _source() {
     if (videoChild != null) return videoChild!;
+    if (videoPath != null && videoPath!.trim().isNotEmpty) {
+      return BackgroundVideo(path: videoPath!, paused: paused);
+    }
     final File file = File(imagePath!);
     return Image.file(
       file,

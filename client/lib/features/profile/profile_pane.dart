@@ -99,7 +99,7 @@ class _ProfilePaneState extends State<ProfilePane> {
     if (file == null) return;
     await widget.appearance.setBackgroundVideoPath(file.path);
     if (mounted) {
-      ZFToast.show(context, '视频背景已记录；播放需对应平台播放器支持');
+      ZFToast.show(context, '视频背景已设置');
     }
   }
 

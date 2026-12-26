@@ -22,18 +22,29 @@ dependencies:
   path_provider: 2.1.5
   # 加入/离开提示音本地播放；5.2.1 为兼容 Flutter 3.24 的最后一个 5.x 版本。
   audioplayers: 5.2.1
-  # 令牌只进系统安全存储（Windows Credential Manager / Android Keystore），9.2.2 兼容 Dart 3.5。
+  # 令牌存储：Android 走 flutter_secure_storage；Windows 运行时改由 win32 FFI
+  # 凭据管理器实现（见 token_store.dart），该插件在 Windows 侧仅参与编译。
+  # 9.2.2 兼容 Dart 3.5。
   flutter_secure_storage: 9.2.2
   # 无边框窗口与标题栏拖动/最小化/关闭；0.3.9 兼容 Flutter 3.24。
   window_manager: 0.3.9
+  # Windows 凭据管理器纯 FFI 调用（win32）；纯 Dart，无 CMake 编译单元。
+  win32: 5.10.1
+  ffi: 2.1.3
   # 头像本地解码/居中裁方形/缩放 256（纯 Dart，无原生依赖）。
   image: 4.5.4
+  # 视频背景播放（Windows 捆绑 mpv 原生库，不依赖 ATL；Android/iOS 走 media_kit 原生）。
+  media_kit: 1.2.6
+  media_kit_video: 2.0.1
+  media_kit_libs_windows_video: 1.0.11
   # 本地选图（Windows/Android），不提供 URL 输入。
   file_selector: 1.0.3
   # 社交登录拉起系统默认浏览器。
   url_launcher: 6.3.1
   # 与现有 dart:io 传输并存；新架构 API 客户端可注入该包打桩。
   http: 1.7.0
+  # 纯 Dart HS256：集成测试本地签发 LiveKit 校验令牌用。
+  crypto: 3.0.8
 
 dev_dependencies:
   flutter_test:

@@ -280,12 +280,17 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
           fit: StackFit.expand,
           children: <Widget>[
             ListenableBuilder(
-              listenable: _appearance,
-              builder: (BuildContext context, _) => ZFVideoBackground(
-                imagePath: _appearance.backgroundPath,
-                opacity: _appearance.backgroundOpacity,
-                blur: _appearance.backgroundBlur,
-                maskOpacity: _appearance.backgroundMask,
+              listenable: _backgroundController,
+              builder: (BuildContext context, _) => ListenableBuilder(
+                listenable: _appearance,
+                builder: (BuildContext context, _) => ZFVideoBackground(
+                  imagePath: _appearance.backgroundPath,
+                  videoPath: _appearance.backgroundVideoPath,
+                  paused: _backgroundController.paused,
+                  opacity: _appearance.backgroundOpacity,
+                  blur: _appearance.backgroundBlur,
+                  maskOpacity: _appearance.backgroundMask,
+                ),
               ),
             ),
             AppShell(
