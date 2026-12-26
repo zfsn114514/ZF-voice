@@ -45,6 +45,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool _passwordBusy = false;
   String? _passwordError;
+  bool _deleteBusy = false;
+  String? _deleteError;
   String? _formError;
   String? _avatarError;
 
@@ -135,6 +137,73 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
     );
+  }
+
+  Future<void> _deleteAccount() async {
+    final String username = widget.session.session?.user.username ?? '';
+    String typed = '';
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setDialogState) {
+          final bool matches = typed.trim() == username;
+          return AlertDialog(
+            title: const Text('删除账户'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('账户资料、第三方绑定与所有登录会话将被清除，且无法恢复。'),
+                const SizedBox(height: 12),
+                Text('请输入用户名「$username」确认：'),
+                TextField(
+                  key: const Key('delete-account-confirm-input'),
+                  autofocus: true,
+                  onChanged: (String value) =>
+                      setDialogState(() => typed = value),
+                  decoration: const InputDecoration(hintText: '用户名'),
+                ),
+              ],
+            ),
+            actions: <Widget>[
+              TextButton(
+                key: const Key('delete-account-cancel'),
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const Key('delete-account-confirm'),
+                onPressed: matches
+                    ? () => Navigator.of(dialogContext).pop(true)
+                    : null,
+                child: const Text('永久删除'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _deleteBusy = true;
+      _deleteError = null;
+    });
+    final Result<void> result =
+        await widget.session.client.auth.deleteAccount();
+    if (!mounted) {
+      return;
+    }
+    if (result is ResultSuccess<void>) {
+      widget.session.refreshSession();
+      return;
+    }
+    setState(() {
+      _deleteBusy = false;
+      _deleteError =
+          result is ResultFailure<void> ? result.error.message : '删除账户失败';
+    });
   }
 
   Future<void> _changePassword() async {
@@ -384,6 +453,39 @@ class _ProfilePageState extends State<ProfilePage> {
                     _passwordBusy ? null : () => unawaited(_changePassword()),
                 child: Text(_passwordBusy ? '正在修改…' : '修改密码'),
               ),
+              const Divider(height: 40),
+              Text(
+                '危险操作',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '删除账户后无法恢复，所有登录会话与第三方绑定都会失效。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('profile-delete-account'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+                onPressed:
+                    _deleteBusy ? null : () => unawaited(_deleteAccount()),
+                icon: const Icon(Icons.delete_forever_outlined),
+                label: Text(_deleteBusy ? '正在删除…' : '删除账户'),
+              ),
+              if (_deleteError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _deleteError!,
+                    key: const Key('profile-delete-error'),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
             ],
           ),
         );

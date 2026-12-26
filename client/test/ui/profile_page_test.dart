@@ -14,10 +14,16 @@ void main() {
   Future<(ProfileController, List<ApiHttpRequest>)> pumpProfile(
     WidgetTester tester, {
     ApiHttpResponse Function(ApiHttpRequest request)? onPassword,
+    ApiHttpResponse Function(ApiHttpRequest request)? onDelete,
   }) async {
     final List<ApiHttpRequest> requests = <ApiHttpRequest>[];
     final AppSessionController session = await loggedInController(
       onSend: (ApiHttpRequest request) {
+        if (request.uri.path.endsWith('/v1/account')) {
+          requests.add(request);
+          return onDelete?.call(request) ??
+              jsonResponse(<String, Object?>{}, statusCode: 204);
+        }
         if (request.uri.path.endsWith('/v1/auth/password')) {
           requests.add(request);
           return onPassword?.call(request) ?? jsonResponse(<String, Object?>{});
@@ -161,5 +167,71 @@ void main() {
     expect(find.byKey(const Key('profile-form-error')), findsOneWidget);
     expect(find.text('显示名不能为空'), findsOneWidget);
     expect(find.text('资料已更新'), findsNothing);
+  });
+
+  testWidgets('删除账户需输入用户名确认并清除本地会话', (WidgetTester tester) async {
+    final (ProfileController controller, List<ApiHttpRequest> requests) =
+        await pumpProfile(tester);
+    final String username = controller.session.session!.user.username;
+    expect(username, isNotEmpty);
+
+    await tester.ensureVisible(find.byKey(const Key('profile-delete-account')));
+    await tester.tap(find.byKey(const Key('profile-delete-account')));
+    await tester.pumpAndSettle();
+
+    FilledButton confirm() => tester.widget<FilledButton>(
+          find.byKey(const Key('delete-account-confirm')),
+        );
+    expect(confirm().onPressed, isNull);
+
+    await tester.enterText(
+      find.byKey(const Key('delete-account-confirm-input')),
+      'wrong-user',
+    );
+    await tester.pump();
+    expect(confirm().onPressed, isNull);
+
+    await tester.enterText(
+      find.byKey(const Key('delete-account-confirm-input')),
+      username,
+    );
+    await tester.pump();
+    expect(confirm().onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('delete-account-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(requests, hasLength(1));
+    expect(requests.single.method, 'DELETE');
+    expect(requests.single.uri.path, '/v1/account');
+    expect(controller.session.session, isNull);
+  });
+
+  testWidgets('删除账户失败时保留登录并提示错误', (WidgetTester tester) async {
+    final (ProfileController controller, List<ApiHttpRequest> requests) =
+        await pumpProfile(
+      tester,
+      onDelete: (ApiHttpRequest request) => errorResponse(
+        'conflict',
+        '账户存在未转移的服务器，暂不能删除',
+        statusCode: 409,
+      ),
+    );
+    final String username = controller.session.session!.user.username;
+
+    await tester.ensureVisible(find.byKey(const Key('profile-delete-account')));
+    await tester.tap(find.byKey(const Key('profile-delete-account')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('delete-account-confirm-input')),
+      username,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('delete-account-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(requests, hasLength(1));
+    expect(controller.session.session, isNotNull);
+    expect(find.byKey(const Key('profile-delete-error')), findsOneWidget);
+    expect(find.text('账户存在未转移的服务器，暂不能删除'), findsOneWidget);
   });
 }
