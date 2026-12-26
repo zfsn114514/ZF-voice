@@ -63,13 +63,28 @@ class LivestreamsPage extends StatelessWidget {
               Text('开播时间：${formatDateTime(detail.startedAt!)}'),
             const SizedBox(height: 8),
             Text(
-              canWatch
-                  ? '可以以观众身份进入，仅接收画面与声音，不会发布麦克风。'
-                  : '当前状态不可观看，直播开播后可进入。',
+              canWatch ? '可以以观众身份进入，仅接收画面与声音，不会发布麦克风。' : '当前状态不可观看，直播开播后可进入。',
             ),
           ],
         ),
         actions: <Widget>[
+          TextButton(
+            key: const Key('livestream-review-server'),
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              unawaited(
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => LivestreamRequestsPage(
+                      session: session,
+                      initialServerId: detail.serverId,
+                    ),
+                  ),
+                ),
+              );
+            },
+            child: const Text('审批此服务器'),
+          ),
           if (canWatch)
             TextButton(
               key: const Key('livestream-end'),
@@ -218,7 +233,9 @@ class LivestreamsPage extends StatelessWidget {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('申请已提交：${created.requestId}（${created.status.wireValue}）')),
+      SnackBar(
+          content:
+              Text('申请已提交：${created.requestId}（${created.status.wireValue}）')),
     );
   }
 
