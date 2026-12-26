@@ -226,6 +226,8 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
     final TextEditingController name = TextEditingController();
     final TextEditingController topic = TextEditingController();
     final TextEditingController password = TextEditingController();
+    final TextEditingController maxMembers = TextEditingController();
+    String? maxMembersError;
     ChannelVisibility visibility = ChannelVisibility.public;
     final Channel? created = await showDialog<Channel>(
       context: context,
@@ -275,6 +277,15 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                     labelText: '频道密码（可选，8..128）',
                   ),
                 ),
+                TextField(
+                  key: const Key('channel-max-members'),
+                  controller: maxMembers,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: '人数上限（可选，正整数）',
+                    errorText: maxMembersError,
+                  ),
+                ),
               ],
             ),
           ),
@@ -286,6 +297,13 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
             FilledButton(
               key: const Key('channel-create-confirm'),
               onPressed: () async {
+                final String maxText = maxMembers.text.trim();
+                final int? limit =
+                    maxText.isEmpty ? null : int.tryParse(maxText);
+                if (maxText.isNotEmpty && (limit == null || limit < 1)) {
+                  setState(() => maxMembersError = '人数上限需为正整数');
+                  return;
+                }
                 final Channel? result = await _controller.create(
                   serverId: widget.serverId,
                   name: name.text.trim(),
@@ -293,6 +311,7 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                   visibility: visibility,
                   password: password.text,
                   whitelistEnabled: visibility == ChannelVisibility.private,
+                  maxMembers: limit,
                 );
                 if (dialogContext.mounted) {
                   Navigator.of(dialogContext).pop(result);
@@ -598,11 +617,13 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
                                   PopupMenuButton<String>(
-                                    key: Key('channel-menu-${channel.channelId}'),
+                                    key: Key(
+                                        'channel-menu-${channel.channelId}'),
                                     tooltip: '频道设置',
                                     onSelected: (String value) {
                                       if (value == 'settings') {
-                                        unawaited(_openChannelSettings(channel));
+                                        unawaited(
+                                            _openChannelSettings(channel));
                                       }
                                     },
                                     itemBuilder: (BuildContext context) =>

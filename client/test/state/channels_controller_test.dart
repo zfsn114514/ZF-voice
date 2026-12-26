@@ -157,4 +157,37 @@ void main() {
     controller.setQuery('');
     expect(controller.visibleItems, hasLength(2));
   });
+
+  test('创建频道携带可选人数上限', () async {
+    Map<String, Object?>? body;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/servers/$kServerId/channels' &&
+            request.method == 'POST') {
+          body = decodeJsonBody(request);
+          return jsonResponse(<String, Object?>{
+            ..._channelJson(),
+            'name': '限量频道',
+            'maxMembers': 25,
+          });
+        }
+        return errorResponse('not_found', 'unexpected path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    final ChannelsController controller = ChannelsController(session);
+    addTearDown(controller.dispose);
+
+    final Channel? created = await controller.create(
+      serverId: kServerId,
+      name: '限量频道',
+      visibility: ChannelVisibility.public,
+      maxMembers: 25,
+    );
+
+    expect(created, isNotNull);
+    expect(body!['maxMembers'], 25);
+    expect(controller.items.single.maxMembers, 25);
+  });
 }

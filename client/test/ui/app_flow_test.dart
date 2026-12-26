@@ -421,6 +421,11 @@ void main() {
 
     expect(find.byKey(const Key('channel-settings-page')), findsOneWidget);
     expect(find.text('基本设置'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('白名单'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('白名单'), findsOneWidget);
   });
 

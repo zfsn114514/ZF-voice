@@ -50,6 +50,9 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
   late final TextEditingController _topic =
       TextEditingController(text: widget.channel.topic ?? '');
   final TextEditingController _password = TextEditingController();
+  late final TextEditingController _maxMembers = TextEditingController(
+    text: widget.channel.maxMembers?.toString() ?? '',
+  );
   final TextEditingController _whitelistInput = TextEditingController();
 
   late ChannelVisibility _visibility = widget.channel.visibility;
@@ -80,6 +83,7 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
     _name.dispose();
     _topic.dispose();
     _password.dispose();
+    _maxMembers.dispose();
     _whitelistInput.dispose();
     super.dispose();
   }
@@ -131,6 +135,12 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
       setState(() => _error = '频道密码需为 8..128 个字符，留空表示不修改');
       return;
     }
+    final String maxText = _maxMembers.text.trim();
+    final int? maxMembers = maxText.isEmpty ? null : int.tryParse(maxText);
+    if (maxText.isNotEmpty && (maxMembers == null || maxMembers < 1)) {
+      setState(() => _error = '人数上限需为正整数，留空表示不限制');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -142,6 +152,7 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
         topic: topic.isEmpty ? null : topic,
         visibility: _visibility,
         whitelistEnabled: _whitelistEnabled,
+        maxMembers: Present<int?>(maxMembers),
         password: _clearPassword
             ? const Present<String?>(null)
             : (_password.text.isEmpty
@@ -380,6 +391,15 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
                           maxLines: 2,
                           decoration: const InputDecoration(
                             labelText: '主题（可选，≤280；留空保持不变）',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('channel-settings-max-members'),
+                          controller: _maxMembers,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: '人数上限（可选，正整数；留空不限制）',
                           ),
                         ),
                         const SizedBox(height: 12),

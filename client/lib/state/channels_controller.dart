@@ -105,6 +105,7 @@ class ChannelsController extends AsyncController {
     required ChannelVisibility visibility,
     String? password,
     bool? whitelistEnabled,
+    int? maxMembers,
   }) async {
     beginAction();
     final Result<Channel> result = await session.client.channels.create(
@@ -117,6 +118,7 @@ class ChannelsController extends AsyncController {
             ? null
             : Present<String?>(password),
         whitelistEnabled: whitelistEnabled,
+        maxMembers: maxMembers == null ? null : Present<int?>(maxMembers),
       ),
     );
     Channel? channel;

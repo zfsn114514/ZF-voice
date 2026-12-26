@@ -120,6 +120,10 @@ void main() {
       find.byKey(const Key('channel-settings-name')),
       'renamed',
     );
+    await tester.enterText(
+      find.byKey(const Key('channel-settings-max-members')),
+      '25',
+    );
     await tester.tap(find.byKey(const Key('channel-settings-visibility')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('公开').last);
@@ -134,6 +138,7 @@ void main() {
     expect(patchBody!['visibility'], 'public');
     expect(patchBody!.containsKey('password'), isTrue);
     expect(patchBody!['password'], isNull);
+    expect(patchBody!['maxMembers'], 25);
   });
 
   testWidgets('白名单加载、添加、移除并覆盖保存', (WidgetTester tester) async {
