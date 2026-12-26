@@ -59,52 +59,102 @@ class ServersPage extends StatelessWidget {
     final TextEditingController name = TextEditingController();
     final TextEditingController description = TextEditingController();
     final TextEditingController region = TextEditingController();
-    final ServerEnrollmentResult? enrollment = await showDialog<ServerEnrollmentResult>(
+    String? nameError;
+    String? formError;
+    final ServerEnrollmentResult? enrollment =
+        await showDialog<ServerEnrollmentResult>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('创建服务器'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              TextField(
-                key: const Key('server-name'),
-                controller: name,
-                decoration: const InputDecoration(labelText: '名称（1..64）'),
-              ),
-              TextField(
-                key: const Key('server-description'),
-                controller: description,
-                decoration: const InputDecoration(labelText: '简介（可选，≤500）'),
-              ),
-              TextField(
-                key: const Key('server-region'),
-                controller: region,
-                decoration: const InputDecoration(labelText: '区域（可选，≤32）'),
-              ),
-            ],
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) => AlertDialog(
+          title: const Text('创建服务器'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextField(
+                  key: const Key('server-name'),
+                  controller: name,
+                  onChanged: (_) {
+                    if (nameError != null) {
+                      setState(() => nameError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: '名称（1..64）',
+                    errorText: nameError,
+                  ),
+                ),
+                TextField(
+                  key: const Key('server-description'),
+                  controller: description,
+                  decoration: const InputDecoration(labelText: '简介（可选，≤500）'),
+                ),
+                TextField(
+                  key: const Key('server-region'),
+                  controller: region,
+                  decoration: const InputDecoration(labelText: '区域（可选，≤32）'),
+                ),
+                if (formError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      formError!,
+                      key: const Key('server-create-error'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const Key('server-create-confirm'),
-            onPressed: () async {
-              final ServerEnrollmentResult? result = await controller.create(
-                name: name.text.trim(),
-                description: description.text.trim(),
-                region: region.text.trim(),
-              );
-              if (dialogContext.mounted) {
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('server-create-confirm'),
+              onPressed: () async {
+                final String nameText = name.text.trim();
+                final String descriptionText = description.text.trim();
+                final String regionText = region.text.trim();
+                String? localNameError;
+                String? localFormError;
+                if (nameText.isEmpty || nameText.length > 64) {
+                  localNameError = '服务器名称需为 1..64 个字符';
+                } else if (descriptionText.length > 500) {
+                  localFormError = '简介不能超过 500 个字符';
+                } else if (regionText.length > 32) {
+                  localFormError = '区域不能超过 32 个字符';
+                }
+                if (localNameError != null || localFormError != null) {
+                  setState(() {
+                    nameError = localNameError;
+                    formError = localFormError;
+                  });
+                  return;
+                }
+                final ServerEnrollmentResult? result = await controller.create(
+                  name: nameText,
+                  description: descriptionText,
+                  region: regionText,
+                );
+                if (!dialogContext.mounted) {
+                  return;
+                }
+                if (result == null) {
+                  setState(
+                    () => formError = controller.errorText ?? '创建服务器失败',
+                  );
+                  return;
+                }
                 Navigator.of(dialogContext).pop(result);
-              }
-            },
-            child: const Text('创建'),
-          ),
-        ],
+              },
+              child: const Text('创建'),
+            ),
+          ],
+        ),
       ),
     );
     name.dispose();
@@ -176,8 +226,7 @@ class ServersPage extends StatelessWidget {
                 ],
               ),
             ),
-            if (controller.actionBusy)
-              const LinearProgressIndicator(),
+            if (controller.actionBusy) const LinearProgressIndicator(),
             if (recent != null)
               ListenableBuilder(
                 listenable: recent!,
