@@ -262,11 +262,20 @@ void main() {
     });
 
     test('登录自动保存会话，后续请求携带 Bearer；幂等键为 UUIDv7', () async {
+      final Map<String, Object?> auth = loadExampleJson('auth');
+      // 示例会话的到期时间是固定日期，这里改成未来 1 小时，避免测试随时间失效。
+      final Map<String, Object?> session =
+          Map<String, Object?>.from(auth['session']! as Map)
+            ..['expiresAt'] = DateTime.now()
+                .toUtc()
+                .add(const Duration(hours: 1))
+                .toIso8601String();
+      auth['session'] = session;
       final FakeTransport transport = FakeTransport(
         onSend: (ApiHttpRequest request) {
           final String key = _routeKey(request);
           if (key == 'POST /v1/auth/login') {
-            return jsonResponse(loadExampleJson('auth'));
+            return jsonResponse(auth);
           }
           if (key == 'GET /v1/auth/me') {
             return jsonResponse(loadExampleJson('user'));

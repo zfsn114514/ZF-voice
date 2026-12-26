@@ -280,7 +280,7 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
 
 - [~] **H-03 安装包与发布流水线**
   - 目标：提供 Windows 安装/卸载包、Android 分发产物和版本化 Release。
-  - 当前已有：`scripts/build_release.ps1` 执行 analyze/test（可跳过）→ `flutter build apk --release`，复制到 `build/release/zfvoice-<version>.apk` 并生成 `.sha256`；Windows 安装包、签名与自动发布仍未完成。
+  - 当前已有：`scripts/build_release.ps1` 执行 analyze/test（可跳过）→ `flutter build apk --release`，复制到 `build/release/zfvoice-<version>.apk` 并生成 `.sha256`；已验证可产出 release APK（0.1.0+1，42.2 MB）；Windows 安装包、签名与自动发布仍未完成。
   - 验收：干净系统安装、升级、卸载、数据保留、权限提升、杀毒软件误报风险和签名状态有记录。
 
 - [ ] **H-04 发布候选版本端到端验收**
