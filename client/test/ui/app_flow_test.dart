@@ -215,6 +215,24 @@ void main() {
     );
   });
 
+  testWidgets('服务器列表可搜索并提示无匹配', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    expect(find.text("Alice's Voice Server"), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('servers-search')), '不存在');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('servers-no-match')), findsOneWidget);
+    expect(find.text("Alice's Voice Server"), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('servers-search')), 'alice');
+    await tester.pumpAndSettle();
+    expect(find.text("Alice's Voice Server"), findsOneWidget);
+  });
+
   testWidgets('登录失效后回到登录页', (WidgetTester tester) async {
     final InMemorySessionStore store = InMemorySessionStore();
     await seedSession(store);

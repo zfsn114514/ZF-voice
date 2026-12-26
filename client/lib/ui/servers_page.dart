@@ -145,6 +145,19 @@ class ServersPage extends StatelessWidget {
             ),
             if (controller.actionBusy)
               const LinearProgressIndicator(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: TextField(
+                key: const Key('servers-search'),
+                onChanged: controller.setQuery,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: '搜索服务器名称或区域',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
             if (controller.errorText != null &&
                 controller.status == ViewStatus.ready)
               Padding(
@@ -161,49 +174,74 @@ class ServersPage extends StatelessWidget {
                 errorText: controller.errorText,
                 onRetry: () => unawaited(controller.load()),
                 emptyText: '暂无公开服务器',
-                child: ListView.builder(
-                  itemCount: controller.items.length + 1,
-                  itemBuilder: (BuildContext context, int index) {
-                    if (index == controller.items.length) {
-                      if (!controller.hasMore) {
-                        return const SizedBox(height: 24);
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: OutlinedButton(
-                          key: const Key('servers-load-more'),
-                          onPressed: controller.loadingMore
-                              ? null
-                              : () => unawaited(controller.loadMore()),
-                          child: controller.loadingMore
-                              ? const Text('加载中…')
-                              : const Text('加载更多'),
-                        ),
-                      );
-                    }
-                    final ServerSummary server = controller.items[index];
-                    return ListTile(
-                      key: Key('server-${server.serverId}'),
-                      title: Text(server.name),
-                      subtitle: Text(
-                        <String>[
-                          if (server.region != null) server.region!,
-                          '在线 ${server.onlineUserCount}',
-                          server.status.wireValue,
-                        ].join(' · '),
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ServerDetailPage(
-                              session: session,
-                              serverId: server.serverId,
-                              serverName: server.name,
+                child: Builder(
+                  builder: (BuildContext context) {
+                    final List<ServerSummary> visible = controller.visibleItems;
+                    if (visible.isEmpty) {
+                      return ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: const <Widget>[
+                          Padding(
+                            padding: EdgeInsets.symmetric(vertical: 32),
+                            child: Center(
+                              child: Text(
+                                '没有匹配的服务器',
+                                key: Key('servers-no-match'),
+                              ),
                             ),
                           ),
-                        );
-                      },
+                        ],
+                      );
+                    }
+                    return RefreshIndicator(
+                      onRefresh: () => controller.load(),
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: visible.length + 1,
+                        itemBuilder: (BuildContext context, int index) {
+                          if (index == visible.length) {
+                            if (!controller.hasMore) {
+                              return const SizedBox(height: 24);
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: OutlinedButton(
+                                key: const Key('servers-load-more'),
+                                onPressed: controller.loadingMore
+                                    ? null
+                                    : () => unawaited(controller.loadMore()),
+                                child: controller.loadingMore
+                                    ? const Text('加载中…')
+                                    : const Text('加载更多'),
+                              ),
+                            );
+                          }
+                          final ServerSummary server = visible[index];
+                          return ListTile(
+                            key: Key('server-${server.serverId}'),
+                            title: Text(server.name),
+                            subtitle: Text(
+                              <String>[
+                                if (server.region != null) server.region!,
+                                '在线 ${server.onlineUserCount}',
+                                server.status.wireValue,
+                              ].join(' · '),
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ServerDetailPage(
+                                    session: session,
+                                    serverId: server.serverId,
+                                    serverName: server.name,
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
                     );
                   },
                 ),

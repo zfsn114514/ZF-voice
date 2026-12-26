@@ -83,6 +83,33 @@ void main() {
       expect(controller.errorText, contains('请在 12 秒后重试'));
     });
 
+    test('搜索按名称与区域过滤，清空后恢复全部', () async {
+      final Map<String, Object?> first = loadExampleJson('serverSummary');
+      final Map<String, Object?> second = Map<String, Object?>.from(first)
+        ..['serverId'] = '019a0000-0000-7000-8000-000000000009'
+        ..['name'] = '柏林语音站'
+        ..['region'] = 'eu-central';
+      final ServersController controller = ServersController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) => jsonResponse(
+            pageBody(<Object?>[first, second]),
+          ),
+        ),
+      );
+      await controller.load();
+
+      controller.setQuery('柏林');
+      expect(controller.visibleItems, hasLength(1));
+      expect(controller.visibleItems.single.name, '柏林语音站');
+
+      controller.setQuery('eu-');
+      expect(controller.visibleItems, hasLength(1));
+
+      controller.setQuery('  ');
+      expect(controller.visibleItems, hasLength(2));
+      expect(controller.query, isEmpty);
+    });
+
     test('创建服务器返回一次性注册结果', () async {
       final ServersController controller = ServersController(
         await loggedInController(

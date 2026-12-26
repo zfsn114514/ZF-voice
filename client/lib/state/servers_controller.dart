@@ -20,6 +20,35 @@ class ServersController extends AsyncController {
   bool get hasMore => _hasMore;
   bool get loadingMore => _loadingMore;
 
+  String _query = '';
+
+  /// 当前搜索词（已去首尾空白）；只过滤已加载的服务器，不额外请求。
+  String get query => _query;
+
+  /// 更新搜索词；相同值不触发通知。
+  void setQuery(String value) {
+    final String next = value.trim();
+    if (next == _query) {
+      return;
+    }
+    _query = next;
+    notifyListeners();
+  }
+
+  /// 按名称或区域过滤后的服务器列表。
+  List<ServerSummary> get visibleItems {
+    if (_query.isEmpty) {
+      return items;
+    }
+    final String needle = _query.toLowerCase();
+    return <ServerSummary>[
+      for (final ServerSummary server in _items)
+        if (server.name.toLowerCase().contains(needle) ||
+            (server.region?.toLowerCase().contains(needle) ?? false))
+          server,
+    ];
+  }
+
   Server? _detail;
 
   /// 最近一次成功加载的服务器详情。
