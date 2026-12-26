@@ -275,6 +275,79 @@ class _ServerMembersPageState extends State<ServerMembersPage> {
     );
   }
 
+  /// 查看成员的公开资料；不展示登录邮箱等私有字段。
+  Future<void> _showProfile(Member member) async {
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        key: const Key('member-profile-dialog'),
+        title: const Text('成员资料'),
+        content: SizedBox(
+          width: 420,
+          child: FutureBuilder<Result<UserProfile>>(
+            future: widget.session.client.profile.get(member.userId),
+            builder: (
+              BuildContext context,
+              AsyncSnapshot<Result<UserProfile>> snapshot,
+            ) {
+              if (!snapshot.hasData) {
+                return const SizedBox(
+                  height: 96,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              final Result<UserProfile> result = snapshot.data!;
+              if (result is ResultFailure<UserProfile>) {
+                return Text(
+                  '加载资料失败：${result.error.safeMessage}',
+                  key: const Key('member-profile-error'),
+                );
+              }
+              final UserProfile profile =
+                  (result as ResultSuccess<UserProfile>).value;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    profile.displayName,
+                    key: const Key('member-profile-name'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '用户 ID：${profile.userId}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (profile.statusMessage != null) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Text('状态：${profile.statusMessage}'),
+                  ],
+                  if (profile.bio != null) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Text(profile.bio!),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    '资料版本：${profile.version}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('member-profile-close'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
@@ -428,6 +501,7 @@ class _ServerMembersPageState extends State<ServerMembersPage> {
                             _MemberTile(
                               member: member,
                               busy: _busy,
+                              onTap: () => unawaited(_showProfile(member)),
                               onAction: (_MemberAction action) =>
                                   unawaited(_perform(action, member)),
                             ),
@@ -455,11 +529,13 @@ class _MemberTile extends StatelessWidget {
   const _MemberTile({
     required this.member,
     required this.busy,
+    required this.onTap,
     required this.onAction,
   });
 
   final Member member;
   final bool busy;
+  final VoidCallback onTap;
   final ValueChanged<_MemberAction> onAction;
 
   bool get _muted =>
@@ -483,6 +559,7 @@ class _MemberTile extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
+        onTap: onTap,
         leading: const CircleAvatar(child: Icon(Icons.person_outline)),
         title: Text(member.nickname ?? member.userId),
         subtitle: Column(

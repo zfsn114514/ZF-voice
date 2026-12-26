@@ -109,6 +109,33 @@ void main() {
     expect(find.byKey(const Key('member-menu-$kAdmin')), findsOneWidget);
   });
 
+  testWidgets('点击成员查看公开资料', (WidgetTester tester) async {
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/servers/$kServerId/members') {
+          return jsonResponse(pageBody(members()));
+        }
+        if (request.uri.path == '/v1/users/$kOwner/profile') {
+          return jsonResponse(loadExampleJson('profile'));
+        }
+        return errorResponse('not_found', 'unexpected path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await pumpMembers(tester, session: session);
+    await tester.tap(find.text('Alice'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('member-profile-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('member-profile-name')), findsOneWidget);
+    expect(find.text('Voice community owner'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('member-profile-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('member-profile-dialog')), findsNothing);
+  });
+
   testWidgets('设为管理员提交 PATCH 并更新角色', (WidgetTester tester) async {
     Map<String, Object?>? patchBody;
     final AppSessionController session = await loggedInController(
