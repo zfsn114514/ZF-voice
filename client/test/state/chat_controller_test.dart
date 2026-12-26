@@ -49,10 +49,13 @@ void main() {
 
       final ChatMessage? first = await controller.send('重试内容');
       expect(first, isNull);
-      expect(controller.status, ViewStatus.error);
+      expect(controller.status, isNot(ViewStatus.error), reason: '发送失败不应把列表打成整页错误态');
+      expect(controller.errorText, isNotNull);
+      expect(controller.pendingContent, '重试内容');
 
       final ChatMessage? second = await controller.send('重试内容');
       expect(second, isNotNull);
+      expect(controller.pendingContent, isNull, reason: '成功后不再保留待重试内容');
       expect(keys[0], keys[1]);
 
       await controller.send('另一条内容');

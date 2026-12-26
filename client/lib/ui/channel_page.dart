@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/time_format.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/livekit_voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
@@ -244,6 +245,19 @@ class _ChannelPageState extends State<ChannelPage> {
     }
   }
 
+  /// 重发上一条失败消息，复用同一幂等键，成功后清空输入框。
+  Future<void> _retrySend() async {
+    final String? content = _chat.pendingContent;
+    if (content == null) {
+      return;
+    }
+    final ChatMessage? sent = await _chat.send(content);
+    if (sent != null) {
+      _messageInput.clear();
+      unawaited(_voice.announceChatUpdate(sent.messageId));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final Channel channel = widget.channel;
@@ -344,19 +358,41 @@ class _ChannelPageState extends State<ChannelPage> {
                             onPressed: _chat.loadingMore
                                 ? null
                                 : () => unawaited(_chat.loadMore()),
-                            child: const Text('加载更早消息'),
+                            child: Text(
+                              _chat.loadingMore ? '加载中…' : '加载更早消息',
+                            ),
                           ),
                         );
                       }
                       final ChatMessage message = _chat.messages[index];
                       return ListTile(
                         key: Key('message-${message.messageId}'),
-                        title:
-                            Text(message.senderDisplayName ?? message.senderId),
+                        title: Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                message.senderDisplayName ?? message.senderId,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              formatClock(message.createdAt),
+                              key: Key('message-time-${message.messageId}'),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(message.content),
+                            if (message.editedAt != null)
+                              Text(
+                                '已编辑',
+                                key: Key('message-edited-${message.messageId}'),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                             if (message.attachmentIds.isNotEmpty)
                               Text(
                                 '附件：${message.attachmentIds.join(", ")}',
@@ -381,11 +417,25 @@ class _ChannelPageState extends State<ChannelPage> {
               if (_chat.errorText != null && _chat.status == ViewStatus.ready)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    _chat.errorText!,
-                    key: const Key('chat-action-error'),
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          _chat.errorText!,
+                          key: const Key('chat-action-error'),
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error),
+                        ),
+                      ),
+                      if (_chat.pendingContent != null)
+                        TextButton(
+                          key: const Key('retry-send-button'),
+                          onPressed: _chat.actionBusy
+                              ? null
+                              : () => unawaited(_retrySend()),
+                          child: const Text('重试发送'),
+                        ),
+                    ],
                   ),
                 ),
               _AttachmentBar(

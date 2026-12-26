@@ -75,6 +75,20 @@ abstract class AsyncController extends ChangeNotifier {
     applyFailure(error);
   }
 
+  /// 写操作失败但不改变列表/详情状态。
+  ///
+  /// 适用于“发送失败”“删除失败”这类局部失败：用户仍应看到已加载的列表，
+  /// 错误以行内提示呈现，而不是整页错误态。会话失效仍会切到未授权。
+  void applyActionError(AppError error) {
+    _actionBusy = false;
+    _error = error;
+    if (isSessionExpired(error)) {
+      _status = ViewStatus.unauthorized;
+      session.reportUnauthorized();
+    }
+    _notify();
+  }
+
   void reset() {
     _status = ViewStatus.idle;
     _error = null;

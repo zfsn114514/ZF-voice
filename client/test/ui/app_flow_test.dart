@@ -143,6 +143,78 @@ void main() {
     expect(find.text("Alice's Voice Server"), findsOneWidget);
   });
 
+  testWidgets('发送失败保留输入并可就地重试', (WidgetTester tester) async {
+    bool failNextPost = true;
+    final List<String?> keys = <String?>[];
+    final ControlPlaneClient client = buildTestClient(
+      onSend: (ApiHttpRequest request) {
+        final bool isPost = request.uri.path == '/v1/channels/$kChannelId/messages'
+            && request.method == 'POST';
+        if (isPost) {
+          keys.add(request.headers[ContractHeaders.idempotencyKey]);
+          if (failNextPost) {
+            failNextPost = false;
+            return errorResponse(
+              'service_unavailable',
+              'post failed',
+              statusCode: 503,
+            );
+          }
+        }
+        return router()(request);
+      },
+    );
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('general'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('message-input')), '离线草稿');
+    await tester.tap(find.byKey(const Key('send-message-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('chat-action-error')), findsOneWidget);
+    expect(find.text('离线草稿'), findsOneWidget, reason: '失败时不清空输入框');
+
+    await tester.tap(find.byKey(const Key('retry-send-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('chat-action-error')), findsNothing);
+    expect(find.byKey(const Key('retry-send-button')), findsNothing);
+    expect(find.text('离线草稿'), findsNothing, reason: '重试成功后输入框被清空');
+    expect(keys, hasLength(2));
+    expect(keys[0], keys[1], reason: '重试复用同一幂等键');
+  });
+
+  testWidgets('消息列表展示发送时间', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('general'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byWidgetPredicate(
+        (Widget widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>)
+                .value
+                .startsWith('message-time-'),
+      ),
+      findsWidgets,
+    );
+  });
+
   testWidgets('登录失效后回到登录页', (WidgetTester tester) async {
     final InMemorySessionStore store = InMemorySessionStore();
     await seedSession(store);

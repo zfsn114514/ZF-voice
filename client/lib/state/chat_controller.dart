@@ -28,6 +28,12 @@ class ChatController extends AsyncController {
   /// 最近一次发送实际使用的幂等键（用于测试与诊断，不含任何凭据）。
   String? get lastIdempotencyKey => _pendingIdempotencyKey;
 
+  /// 发送失败后仍待重试的内容；成功后清空。
+  ///
+  /// 发送失败时保留内容与幂等键，界面据此提供“重试发送”，重试不会产生
+  /// 重复消息。
+  String? get pendingContent => _pendingContent;
+
   /// 下一条待发送消息绑定的附件 ID（v1 最多 1 个）。
   String? _pendingAttachmentId;
   String? get pendingAttachmentId => _pendingAttachmentId;
@@ -147,7 +153,8 @@ class ChatController extends AsyncController {
         _pendingAttachmentId = null;
         endAction();
       },
-      failure: applyActionFailure,
+      // 发送失败保留已加载的消息列表，仅行内提示并提供重试。
+      failure: applyActionError,
     );
     return message;
   }
