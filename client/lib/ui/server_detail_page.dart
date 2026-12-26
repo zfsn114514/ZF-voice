@@ -75,6 +75,8 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
     final TextEditingController region =
         TextEditingController(text: server.region ?? '');
     bool discoveryVisible = server.discoveryVisible;
+    String? nameError;
+    String? formError;
     final bool? save = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => StatefulBuilder(
@@ -87,7 +89,15 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                 TextField(
                   key: const Key('server-edit-name'),
                   controller: name,
-                  decoration: const InputDecoration(labelText: '名称（1..64）'),
+                  onChanged: (_) {
+                    if (nameError != null) {
+                      setState(() => nameError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: '名称（1..64）',
+                    errorText: nameError,
+                  ),
                 ),
                 TextField(
                   key: const Key('server-edit-description'),
@@ -107,6 +117,17 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                   onChanged: (bool value) =>
                       setState(() => discoveryVisible = value),
                 ),
+                if (formError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      formError!,
+                      key: const Key('server-edit-error'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -117,7 +138,28 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
             ),
             FilledButton(
               key: const Key('server-edit-save'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
+              onPressed: () {
+                final String nextName = name.text.trim();
+                final String nextDescription = description.text.trim();
+                final String nextRegion = region.text.trim();
+                String? localNameError;
+                String? localFormError;
+                if (nextName.isEmpty || nextName.length > 64) {
+                  localNameError = '服务器名称需为 1..64 个字符';
+                } else if (nextDescription.length > 500) {
+                  localFormError = '简介不能超过 500 个字符';
+                } else if (nextRegion.length > 32) {
+                  localFormError = '区域不能超过 32 个字符';
+                }
+                if (localNameError != null || localFormError != null) {
+                  setState(() {
+                    nameError = localNameError;
+                    formError = localFormError;
+                  });
+                  return;
+                }
+                Navigator.of(dialogContext).pop(true);
+              },
               child: const Text('保存'),
             ),
           ],

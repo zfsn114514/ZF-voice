@@ -89,4 +89,71 @@ void main() {
     expect(find.byKey(const Key('channel-create-error')), findsOneWidget);
     expect(find.byKey(const Key('channel-name')), findsOneWidget);
   });
+
+  testWidgets('编辑服务器本地校验名称、简介与区域', (WidgetTester tester) async {
+    final List<ApiHttpRequest> updates = <ApiHttpRequest>[];
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        final String path = request.uri.path;
+        if (path == '/v1/servers/$kServerId') {
+          if (request.method == 'PATCH') {
+            updates.add(request);
+          }
+          return jsonResponse(loadExampleJson('server'));
+        }
+        if (path == '/v1/servers/$kServerId/channels') {
+          return jsonResponse(pageBody(<Object?>[]));
+        }
+        return errorResponse('not_found', 'unexpected $path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ServerDetailPage(
+          session: session,
+          serverId: kServerId,
+          serverName: "Alice's Voice Server",
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('server-edit')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('server-edit-name')), '');
+    await tester.tap(find.byKey(const Key('server-edit-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('服务器名称需为 1..64 个字符'), findsOneWidget);
+    expect(find.byKey(const Key('server-edit-save')), findsOneWidget);
+    expect(updates, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('server-edit-name')),
+      'Renamed Server',
+    );
+    await tester.enterText(
+      find.byKey(const Key('server-edit-description')),
+      'x' * 501,
+    );
+    await tester.tap(find.byKey(const Key('server-edit-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('简介不能超过 500 个字符'), findsOneWidget);
+    expect(updates, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('server-edit-description')),
+      'ok',
+    );
+    await tester.enterText(
+      find.byKey(const Key('server-edit-region')),
+      'r' * 33,
+    );
+    await tester.tap(find.byKey(const Key('server-edit-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('区域不能超过 32 个字符'), findsOneWidget);
+    expect(updates, isEmpty);
+  });
 }
