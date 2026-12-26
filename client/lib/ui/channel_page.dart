@@ -22,6 +22,7 @@ import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/attachment_controller.dart';
 import 'package:zfvoice_client/state/channels_controller.dart';
 import 'package:zfvoice_client/state/chat_controller.dart';
+import 'package:zfvoice_client/state/chat_unread_tracker.dart';
 import 'package:zfvoice_client/state/view_status.dart';
 import 'package:zfvoice_client/state/voice_room_controller.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
@@ -80,15 +81,16 @@ class _ChannelPageState extends State<ChannelPage> {
   final TextEditingController _filePath = TextEditingController();
   final TextEditingController _attachmentId = TextEditingController();
   final ScrollController _messagesScroll = ScrollController();
+  final ChatUnreadTracker _unread = ChatUnreadTracker();
   StreamSubscription<void>? _chatUpdatesSubscription;
   Timer? _chatRefreshTimer;
-  int _knownMessageCount = 0;
 
   @override
   void initState() {
     super.initState();
     _voice.addListener(_onVoiceChanged);
     _chat.addListener(_onChatChanged);
+    _messagesScroll.addListener(_onMessagesScroll);
     _chatUpdatesSubscription = _voice.chatUpdates.listen((_) {
       _chatRefreshTimer?.cancel();
       _chatRefreshTimer = Timer(
@@ -99,15 +101,20 @@ class _ChannelPageState extends State<ChannelPage> {
     unawaited(_chat.load());
   }
 
-  /// 消息按“最新在前”排列；有新消息（含首次加载）时回到顶部保持最新可见。
+  /// 消息按“最新在前”排列；在顶部时新消息自动回到最新，翻阅历史时只累计未读提示。
   void _onChatChanged() {
-    final int count = _chat.messages.length;
-    if (count <= _knownMessageCount) {
-      return;
-    }
-    _knownMessageCount = count;
+    final bool atTop =
+        !_messagesScroll.hasClients || _messagesScroll.offset <= 24;
+    final bool shouldScroll = _unread.onMessagesChanged(
+      count: _chat.messages.length,
+      atTop: atTop,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_messagesScroll.hasClients) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {});
+      if (!shouldScroll || !_messagesScroll.hasClients) {
         return;
       }
       unawaited(
@@ -120,10 +127,38 @@ class _ChannelPageState extends State<ChannelPage> {
     });
   }
 
+  /// 回到底部（最新消息）即视为已读。
+  void _onMessagesScroll() {
+    if (_unread.unread == 0) {
+      return;
+    }
+    if (!_messagesScroll.hasClients || _messagesScroll.offset <= 24) {
+      _unread.markRead();
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
+  void _jumpToLatest() {
+    _unread.markRead();
+    setState(() {});
+    if (_messagesScroll.hasClients) {
+      unawaited(
+        _messagesScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _chatRefreshTimer?.cancel();
     _chat.removeListener(_onChatChanged);
+    _messagesScroll.removeListener(_onMessagesScroll);
     _messagesScroll.dispose();
     unawaited(_chatUpdatesSubscription?.cancel());
     _voice.removeListener(_onVoiceChanged);
@@ -277,6 +312,7 @@ class _ChannelPageState extends State<ChannelPage> {
     final ChatMessage? sent = await _chat.send(content);
     if (sent != null) {
       _messageInput.clear();
+      _jumpToLatest();
       unawaited(_voice.announceChatUpdate(sent.messageId));
     }
   }
@@ -290,6 +326,7 @@ class _ChannelPageState extends State<ChannelPage> {
     final ChatMessage? sent = await _chat.send(content);
     if (sent != null) {
       _messageInput.clear();
+      _jumpToLatest();
       unawaited(_voice.announceChatUpdate(sent.messageId));
     }
   }
@@ -488,82 +525,109 @@ class _ChannelPageState extends State<ChannelPage> {
                 )),
               ),
               Expanded(
-                child: AsyncSection(
-                  status: _chat.status,
-                  errorText: _chat.errorText,
-                  onRetry: () => unawaited(_chat.load()),
-                  emptyText: '暂无消息',
-                  child: ListView.builder(
-                    key: const Key('messages-list'),
-                    controller: _messagesScroll,
-                    itemCount: _chat.messages.length + 1,
-                    itemBuilder: (BuildContext context, int index) {
-                      if (index == _chat.messages.length) {
-                        if (!_chat.hasMore) {
-                          return const SizedBox(height: 16);
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: OutlinedButton(
-                            key: const Key('messages-load-more'),
-                            onPressed: _chat.loadingMore
-                                ? null
-                                : () => unawaited(_chat.loadMore()),
-                            child: Text(
-                              _chat.loadingMore ? '加载中…' : '加载更早消息',
-                            ),
+                child: Stack(
+                  children: <Widget>[
+                    Positioned.fill(
+                      child: AsyncSection(
+                        status: _chat.status,
+                        errorText: _chat.errorText,
+                        onRetry: () => unawaited(_chat.load()),
+                        emptyText: '暂无消息',
+                        child: ListView.builder(
+                          key: const Key('messages-list'),
+                          controller: _messagesScroll,
+                          itemCount: _chat.messages.length + 1,
+                          itemBuilder: (BuildContext context, int index) {
+                            if (index == _chat.messages.length) {
+                              if (!_chat.hasMore) {
+                                return const SizedBox(height: 16);
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: OutlinedButton(
+                                  key: const Key('messages-load-more'),
+                                  onPressed: _chat.loadingMore
+                                      ? null
+                                      : () => unawaited(_chat.loadMore()),
+                                  child: Text(
+                                    _chat.loadingMore ? '加载中…' : '加载更早消息',
+                                  ),
+                                ),
+                              );
+                            }
+                            final ChatMessage message = _chat.messages[index];
+                            return ListTile(
+                              key: Key('message-${message.messageId}'),
+                              onLongPress: () =>
+                                  unawaited(_showMessageMenu(message)),
+                              title: Row(
+                                children: <Widget>[
+                                  Flexible(
+                                    child: Text(
+                                      message.senderDisplayName ??
+                                          message.senderId,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    formatClock(message.createdAt),
+                                    key: Key(
+                                        'message-time-${message.messageId}'),
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(message.content),
+                                  if (message.editedAt != null)
+                                    Text(
+                                      '已编辑',
+                                      key: Key(
+                                          'message-edited-${message.messageId}'),
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                  if (message.attachmentIds.isNotEmpty)
+                                    Text(
+                                      '附件：${message.attachmentIds.join(", ")}',
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
+                              trailing: IconButton(
+                                key: Key('delete-${message.messageId}'),
+                                tooltip: '删除消息',
+                                onPressed: _chat.actionBusy
+                                    ? null
+                                    : () => unawaited(
+                                        _chat.delete(message.messageId)),
+                                icon: const Icon(Icons.delete_outline),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    if (_unread.unread > 0)
+                      Positioned(
+                        top: 8,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: FilledButton.tonalIcon(
+                            key: const Key('chat-unread-button'),
+                            onPressed: _jumpToLatest,
+                            icon: const Icon(Icons.arrow_upward, size: 18),
+                            label: Text('${_unread.unread} 条新消息'),
                           ),
-                        );
-                      }
-                      final ChatMessage message = _chat.messages[index];
-                      return ListTile(
-                        key: Key('message-${message.messageId}'),
-                        onLongPress: () => unawaited(_showMessageMenu(message)),
-                        title: Row(
-                          children: <Widget>[
-                            Flexible(
-                              child: Text(
-                                message.senderDisplayName ?? message.senderId,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              formatClock(message.createdAt),
-                              key: Key('message-time-${message.messageId}'),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
                         ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(message.content),
-                            if (message.editedAt != null)
-                              Text(
-                                '已编辑',
-                                key: Key('message-edited-${message.messageId}'),
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            if (message.attachmentIds.isNotEmpty)
-                              Text(
-                                '附件：${message.attachmentIds.join(", ")}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                          ],
-                        ),
-                        trailing: IconButton(
-                          key: Key('delete-${message.messageId}'),
-                          tooltip: '删除消息',
-                          onPressed: _chat.actionBusy
-                              ? null
-                              : () =>
-                                  unawaited(_chat.delete(message.messageId)),
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                      );
-                    },
-                  ),
+                      ),
+                  ],
                 ),
               ),
               if (_chat.errorText != null && _chat.status == ViewStatus.ready)
@@ -611,6 +675,7 @@ class _ChannelPageState extends State<ChannelPage> {
                           key: const Key('message-input'),
                           controller: _messageInput,
                           maxLength: Contract.maxMessageLength,
+                          textInputAction: TextInputAction.send,
                           decoration: InputDecoration(
                             labelText: '消息（≤${Contract.maxMessageLength} 字符）',
                             helperText: _chat.pendingAttachmentId == null
