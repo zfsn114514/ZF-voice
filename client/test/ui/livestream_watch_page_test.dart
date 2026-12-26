@@ -170,4 +170,51 @@ void main() {
     expect(find.byKey(const Key('livestream-watch-video')), findsOneWidget);
     expect(gateway.connects, hasLength(1));
   });
+
+  testWidgets('可举报直播且理由必填', (WidgetTester tester) async {
+    final FakeVoiceGateway gateway = FakeVoiceGateway();
+    final List<Map<String, Object?>> reports = <Map<String, Object?>>[];
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path.endsWith('/viewer-token')) {
+          return jsonResponse(loadExampleJson('livekitToken'));
+        }
+        if (request.uri.path.endsWith('/reports') && request.method == 'POST') {
+          reports.add(decodeJsonBody(request));
+          return jsonResponse(loadExampleJson('livestreamReport'));
+        }
+        return errorResponse('not_found', 'unexpected ${request.uri.path}',
+            statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(MaterialApp(
+      home: LivestreamWatchPage(
+        session: session,
+        livestream: livestreamFromExample(),
+        voiceGateway: () => gateway,
+        heartbeatEnabled: false,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('livestream-watch-report')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('livestream-report-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('请填写举报理由'), findsOneWidget);
+    expect(reports, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('livestream-report-reason')),
+      '画面含违规内容',
+    );
+    await tester.tap(find.byKey(const Key('livestream-report-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(reports.single['reason'], '画面含违规内容');
+    expect(find.text('举报已提交，管理员会尽快处理'), findsOneWidget);
+  });
 }

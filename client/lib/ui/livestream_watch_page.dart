@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/livekit_voice_gateway.dart';
@@ -13,6 +14,7 @@ import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_screen_view.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/state/view_status.dart';
 import 'package:zfvoice_client/state/voice_room_controller.dart';
 
 class LivestreamWatchPage extends StatefulWidget {
@@ -83,6 +85,78 @@ class _LivestreamWatchPageState extends State<LivestreamWatchPage> {
 
   Future<void> _join() async {
     await _voice.joinLivestream(_livestream.livestreamId);
+  }
+
+  /// 举报当前直播：理由必填，提交成功后由管理员审核。
+  Future<void> _reportLivestream() async {
+    final TextEditingController reason = TextEditingController();
+    String? errorText;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setDialogState) =>
+            AlertDialog(
+          title: const Text('举报直播'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text('请填写违规原因，管理员会据此审核处理。'),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('livestream-report-reason'),
+                controller: reason,
+                maxLines: 3,
+                maxLength: Contract.maxReportReasonLength,
+                decoration: InputDecoration(
+                  hintText: '例如：画面含违规内容',
+                  errorText: errorText,
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              key: const Key('livestream-report-cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('livestream-report-confirm'),
+              onPressed: () {
+                if (reason.text.trim().isEmpty) {
+                  setDialogState(() => errorText = '请填写举报理由');
+                  return;
+                }
+                Navigator.of(dialogContext).pop(true);
+              },
+              child: const Text('提交举报'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final String value = reason.text.trim();
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final Result<LivestreamReport> result =
+        await widget.session.client.livestreams.report(
+      _livestream.livestreamId,
+      ReportLivestreamRequest(reason: value),
+    );
+    if (!mounted) {
+      return;
+    }
+    result.when(
+      success: (_) => messenger.showSnackBar(
+        const SnackBar(content: Text('举报已提交，管理员会尽快处理')),
+      ),
+      failure: (AppError error) => messenger.showSnackBar(
+        SnackBar(content: Text('举报失败：${describeError(error)}')),
+      ),
+    );
   }
 
   Future<void> _leaveAndClose() async {
@@ -191,6 +265,12 @@ class _LivestreamWatchPageState extends State<LivestreamWatchPage> {
       appBar: AppBar(
         title: Text(_livestream.title, overflow: TextOverflow.ellipsis),
         actions: <Widget>[
+          IconButton(
+            key: const Key('livestream-watch-report'),
+            tooltip: '举报直播',
+            onPressed: () => unawaited(_reportLivestream()),
+            icon: const Icon(Icons.flag_outlined),
+          ),
           IconButton(
             key: const Key('livestream-watch-mute'),
             tooltip: _muted ? '取消静音' : '静音',
