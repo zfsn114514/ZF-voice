@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/core/runtime_config.dart';
 import 'package:zfvoice_client/core/url_opener.dart';
@@ -22,6 +23,8 @@ class OAuthDialog extends StatefulWidget {
     required this.client,
     required this.session,
     this.urlOpener,
+    this.linkMode = false,
+    this.initialProvider = OAuthProvider.github,
   });
 
   final ControlPlaneClient client;
@@ -30,11 +33,17 @@ class OAuthDialog extends StatefulWidget {
   /// 测试注入的浏览器打开器；生产使用系统默认浏览器。
   final UrlOpener? urlOpener;
 
+  /// true 时把回调得到的 linkToken 直接提交为当前账户的第三方绑定。
+  final bool linkMode;
+  final OAuthProvider initialProvider;
+
   static Future<bool?> show(
     BuildContext context, {
     required ControlPlaneClient client,
     required AppSessionController session,
     UrlOpener? urlOpener,
+    bool linkMode = false,
+    OAuthProvider initialProvider = OAuthProvider.github,
   }) {
     return showDialog<bool>(
       context: context,
@@ -42,6 +51,8 @@ class OAuthDialog extends StatefulWidget {
         client: client,
         session: session,
         urlOpener: urlOpener,
+        linkMode: linkMode,
+        initialProvider: initialProvider,
       ),
     );
   }
@@ -56,7 +67,7 @@ class _OAuthDialogState extends State<OAuthDialog> {
   );
   final TextEditingController _callbackUrl = TextEditingController();
 
-  OAuthProvider _provider = OAuthProvider.github;
+  late OAuthProvider _provider = widget.initialProvider;
   OAuthStartResult? _start;
   bool _busy = false;
   String? _error;
@@ -165,6 +176,32 @@ class _OAuthDialogState extends State<OAuthDialog> {
     }
     final OAuthCallbackResult value =
         (result as ResultSuccess<OAuthCallbackResult>).value;
+    if (widget.linkMode) {
+      final String? linkToken = value.linkToken;
+      if (linkToken == null || linkToken.isEmpty) {
+        setState(() {
+          _busy = false;
+          _error = '未获得关联令牌，请确认已登录当前账户后重试';
+        });
+        return;
+      }
+      final Result<User> linkResult = await widget.client.oauth.confirmLink(
+        OAuthLinkRequest(linkToken: linkToken),
+      );
+      if (!mounted) {
+        return;
+      }
+      linkResult.when(
+        success: (User _) => Navigator.of(context).pop(true),
+        failure: (AppError error) {
+          setState(() {
+            _busy = false;
+            _error = describeError(error);
+          });
+        },
+      );
+      return;
+    }
     if (value.requiresLinkConfirmation) {
       setState(() {
         _busy = false;
@@ -182,7 +219,7 @@ class _OAuthDialogState extends State<OAuthDialog> {
     final ColorScheme colors = Theme.of(context).colorScheme;
     return AlertDialog(
       key: const Key('oauth-dialog'),
-      title: const Text('第三方登录'),
+      title: Text(widget.linkMode ? '关联第三方账号' : '第三方登录'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -191,8 +228,11 @@ class _OAuthDialogState extends State<OAuthDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                '客户端不会接触第三方密码。请复制授权链接到浏览器完成授权，'
-                '再把浏览器地址栏中的完整回调 URL 粘贴回来。',
+                widget.linkMode
+                    ? '客户端不会接触第三方密码。请完成授权并粘贴回调 URL，'
+                        '客户端会把该第三方身份关联到当前账户。'
+                    : '客户端不会接触第三方密码。请复制授权链接到浏览器完成授权，'
+                        '再把浏览器地址栏中的完整回调 URL 粘贴回来。',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       height: 1.4,

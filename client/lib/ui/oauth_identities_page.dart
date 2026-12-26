@@ -9,6 +9,7 @@ import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/ui/oauth_dialog.dart';
 
 class OAuthIdentitiesPage extends StatefulWidget {
   const OAuthIdentitiesPage({super.key, required this.session});
@@ -171,12 +172,33 @@ class _OAuthIdentitiesPageState extends State<OAuthIdentitiesPage> {
     );
   }
 
+  Future<void> _link() async {
+    final bool? linked = await OAuthDialog.show(
+      context,
+      client: widget.session.client,
+      session: widget.session,
+      linkMode: true,
+    );
+    if (linked == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已关联第三方账号')),
+      );
+      await _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('第三方账号'),
         actions: <Widget>[
+          IconButton(
+            key: const Key('identities-link'),
+            tooltip: '关联账号',
+            onPressed: _loading ? null : () => unawaited(_link()),
+            icon: const Icon(Icons.add_link),
+          ),
           IconButton(
             key: const Key('identities-refresh'),
             tooltip: '刷新',
