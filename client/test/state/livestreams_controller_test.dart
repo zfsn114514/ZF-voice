@@ -41,4 +41,51 @@ void main() {
     controller.setQuery('  ');
     expect(controller.visibleItems, hasLength(2));
   });
+
+  test('结束直播成功清空详情，失败保留详情与错误文案', () async {
+    final Map<String, Object?> livestream = loadExampleJson('livestream');
+    bool fail = true;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        final String path = request.uri.path;
+        if (path.endsWith('/end') && request.method == 'POST') {
+          if (fail) {
+            return errorResponse('forbidden', '只有主播或管理员可以结束直播',
+                statusCode: 403);
+          }
+          return jsonResponse(<String, Object?>{});
+        }
+        if (path.endsWith('/livestreams/${livestream['livestreamId']}')) {
+          return jsonResponse(livestream);
+        }
+        return jsonResponse(<String, Object?>{
+          'items': <Object?>[livestream],
+          'nextCursor': null,
+          'hasMore': false,
+        });
+      },
+    );
+    addTearDown(session.dispose);
+
+    final LivestreamsController controller = LivestreamsController(session);
+    addTearDown(controller.dispose);
+    await controller.load();
+    final Livestream? detail = await controller.loadDetail(
+      livestream['livestreamId']! as String,
+    );
+    expect(detail, isNotNull);
+    expect(controller.detail, isNotNull);
+
+    final bool denied =
+        await controller.endLivestream(livestream['livestreamId']! as String);
+    expect(denied, isFalse);
+    expect(controller.detail, isNotNull);
+    expect(controller.errorText, contains('只有主播或管理员'));
+
+    fail = false;
+    final bool ok =
+        await controller.endLivestream(livestream['livestreamId']! as String);
+    expect(ok, isTrue);
+    expect(controller.detail, isNull);
+  });
 }

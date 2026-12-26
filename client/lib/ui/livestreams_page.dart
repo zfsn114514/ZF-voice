@@ -69,6 +69,14 @@ class LivestreamsPage extends StatelessWidget {
           ],
         ),
         actions: <Widget>[
+          if (canWatch)
+            TextButton(
+              key: const Key('livestream-end'),
+              onPressed: () => unawaited(
+                _endLivestream(context, dialogContext, detail),
+              ),
+              child: const Text('结束直播'),
+            ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('关闭'),
@@ -86,6 +94,51 @@ class LivestreamsPage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// 结束直播：二次确认后调用接口，关闭详情并刷新广场。
+  Future<void> _endLivestream(
+    BuildContext context,
+    BuildContext dialogContext,
+    Livestream detail,
+  ) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext confirmContext) => AlertDialog(
+        title: const Text('结束直播'),
+        content: Text('确定结束「${detail.title}」吗？观众将立即断开观看。'),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('livestream-end-cancel'),
+            onPressed: () => Navigator.of(confirmContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('livestream-end-confirm'),
+            onPressed: () => Navigator.of(confirmContext).pop(true),
+            child: const Text('结束直播'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) {
+      return;
+    }
+    final bool ok = await controller.endLivestream(detail.livestreamId);
+    if (!context.mounted) {
+      return;
+    }
+    if (dialogContext.mounted) {
+      Navigator.of(dialogContext).pop();
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? '直播已结束' : (controller.errorText ?? '结束直播失败')),
+      ),
+    );
+    if (ok) {
+      unawaited(controller.load());
+    }
   }
 
   Future<void> _openWatch(BuildContext context, Livestream detail) async {

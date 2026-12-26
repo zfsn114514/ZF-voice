@@ -128,4 +128,21 @@ class LivestreamsController extends AsyncController {
     );
     return created;
   }
+
+  /// 结束直播（服务端校验主播/管理员权限）。
+  Future<bool> endLivestream(String livestreamId) async {
+    beginAction();
+    final Result<void> result =
+        await session.client.livestreams.end(livestreamId);
+    bool ok = false;
+    result.when(
+      success: (void _) {
+        ok = true;
+        _detail = null;
+        endAction();
+      },
+      failure: applyActionFailure,
+    );
+    return ok;
+  }
 }
