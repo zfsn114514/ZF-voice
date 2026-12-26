@@ -13,6 +13,7 @@ import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/state/profile_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
+import 'package:zfvoice_client/ui/oauth_identities_page.dart';
 import 'package:zfvoice_client/ui/settings_page.dart';
 import 'package:zfvoice_client/ui/sessions_page.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
@@ -330,6 +331,18 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 icon: const Icon(Icons.devices_outlined),
                 label: const Text('管理登录会话'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('open-oauth-identities-button'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) =>
+                        OAuthIdentitiesPage(session: widget.session),
+                  ),
+                ),
+                icon: const Icon(Icons.link),
+                label: const Text('第三方账号'),
               ),
               const SizedBox(height: 12),
               TextField(
