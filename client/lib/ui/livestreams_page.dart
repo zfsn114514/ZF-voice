@@ -12,6 +12,7 @@ import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/livestreams_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
+import 'package:zfvoice_client/ui/livestream_requests_page.dart';
 import 'package:zfvoice_client/ui/livestream_watch_page.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
 
@@ -238,6 +239,18 @@ class LivestreamsPage extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
+                  OutlinedButton.icon(
+                    key: const Key('livestream-requests-entry'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            LivestreamRequestsPage(session: session),
+                      ),
+                    ),
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: const Text('审批'),
+                  ),
+                  const SizedBox(width: 8),
                   FilledButton.tonalIcon(
                     key: const Key('request-livestream-button'),
                     onPressed: controller.actionBusy
