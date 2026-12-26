@@ -35,6 +35,7 @@ class AppShell extends StatefulWidget {
     this.bootstrap,
     this.channelsController,
     this.roomController,
+    this.livePane,
     this.onChannelTap,
     this.onOpenPreview,
     this.onDrag,
@@ -49,6 +50,7 @@ class AppShell extends StatefulWidget {
   final BootstrapController? bootstrap;
   final ChannelsController? channelsController;
   final RoomController? roomController;
+  final Widget? livePane;
   final ValueChanged<ChannelSummary>? onChannelTap;
   final VoidCallback? onOpenPreview;
   final VoidCallback? onDrag;
@@ -136,6 +138,7 @@ class _AppShellState extends State<AppShell> {
             0 => _channelSidebar(p, authed),
             1 => _roomPane(p),
             2 => _chatPane(p),
+            3 => widget.livePane ?? _panePlaceholder(p, Icons.video_call_outlined, '直播'),
             _ => _profilePane(p),
           },
         ),
@@ -471,7 +474,8 @@ class _AppShellState extends State<AppShell> {
   Widget _mainPane(ZFPalette p) {
     final RoomController? room = widget.roomController;
     if (room != null) return RoomPanel(room: room);
-    return _panePlaceholder(p, Icons.headset_mic, '进入房间后在这里说话、听声、看共享');
+    return widget.livePane ??
+        _panePlaceholder(p, Icons.headset_mic, '进入房间后在这里说话、听声、看共享');
   }
 
   Widget _roomPane(ZFPalette p) {
@@ -502,7 +506,7 @@ class _AppShellState extends State<AppShell> {
       (Icons.headset, '频道'),
       (Icons.room, '房间'),
       (Icons.chat_bubble_outline, '聊天'),
-      (Icons.person_outline, '我的'),
+      (Icons.video_call_outlined, '直播'),
     ];
     final List<Widget> children = <Widget>[];
     for (int i = 0; i < items.length; i++) {

@@ -2,8 +2,8 @@
 ///
 /// - 列表匿名可读；开播登记 → 201 `{liveId, room}`；
 /// - 主播可发布令牌复用 `/api/voice/rtc/livekit-token`，`channelId` 即 LiveKit 房间名；
-/// - 观看令牌 `canPublish=false / canSubscribe=true`；
-/// - 观众软上限 20 由客户端按 `viewerSoftCap` 做软提示。
+/// - 心跳 `POST /api/voice/live/{id}/heartbeat`，仅主播 / 管理员；
+/// - 观看令牌 `canPublish=false / canSubscribe=true`；观众软上限 20，超限返回 429。
 library;
 
 import 'dart:convert';
@@ -11,32 +11,66 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../core/errors.dart';
+import 'live_policy.dart';
 
-class LiveStreamSummary {
+int _toInt(Object? value) =>
+    value is int ? value : int.tryParse('$value') ?? 0;
+
+class LiveStreamSummary implements LiveStreamSortable {
   const LiveStreamSummary({
     required this.id,
     required this.title,
     this.ownerName,
+    this.ownerId,
+    this.channelId,
     this.viewerCount = 0,
     this.viewerSoftCap = 20,
     this.room,
+    this.cover,
+    this.startedAt = 0,
+    this.isLive = true,
   });
 
   final String id;
   final String title;
   final String? ownerName;
+  final String? ownerId;
+  final String? channelId;
   final int viewerCount;
   final int viewerSoftCap;
   final String? room;
+  final String? cover;
 
-  factory LiveStreamSummary.fromJson(Map<String, Object?> json) => LiveStreamSummary(
-        id: json['id']?.toString() ?? json['liveId']?.toString() ?? '',
-        title: json['title']?.toString() ?? '',
-        ownerName: json['ownerName']?.toString() ?? json['owner']?.toString(),
-        viewerCount: json['viewerCount'] is int ? json['viewerCount'] as int : 0,
-        viewerSoftCap: json['viewerSoftCap'] is int ? json['viewerSoftCap'] as int : 20,
-        room: json['room']?.toString(),
-      );
+  /// 开始时间戳（毫秒）；站点列表按 `started_at` 下发。
+  @override
+  final int startedAt;
+
+  /// 广场排序标记：站点列表只返回直播中，保留字段以兼容带状态的响应。
+  @override
+  final bool isLive;
+
+  factory LiveStreamSummary.fromJson(Map<String, Object?> json) {
+    final String id =
+        json['id']?.toString() ?? json['liveId']?.toString() ?? '';
+    final int startedAt = _toInt(json['startedAt'] ?? json['started_at']);
+    final int viewerCount =
+        _toInt(json['viewerCount'] ?? json['viewerPeak']);
+    final int softCap = _toInt(json['viewerSoftCap']);
+    final Object? status = json['status'];
+    return LiveStreamSummary(
+      id: id,
+      title: json['title']?.toString() ?? '',
+      ownerName: json['ownerName']?.toString() ?? json['owner']?.toString(),
+      ownerId: json['ownerId']?.toString(),
+      channelId: json['channelId']?.toString(),
+      viewerCount: viewerCount,
+      viewerSoftCap: softCap == 0 ? 20 : softCap,
+      room: json['room']?.toString(),
+      cover: json['cover']?.toString(),
+      startedAt: startedAt,
+      isLive: status == null ? true : status.toString() == 'live',
+    );
+  }
 }
 
 class LiveCredentials {
@@ -45,18 +79,21 @@ class LiveCredentials {
     required this.room,
     this.livekitUrl,
     this.subscriber = false,
+    this.viewerCount = 0,
   });
 
   final String token;
   final String room;
   final String? livekitUrl;
   final bool subscriber;
+  final int viewerCount;
 
   factory LiveCredentials.fromJson(Map<String, Object?> json) => LiveCredentials(
         token: json['token']?.toString() ?? '',
         room: json['room']?.toString() ?? '',
         livekitUrl: json['livekitUrl']?.toString(),
         subscriber: json['subscriber'] == true,
+        viewerCount: _toInt(json['viewerCount']),
       );
 }
 
@@ -78,7 +115,13 @@ class LiveApi {
     final Object? decoded = _decode(response);
     Object? list = decoded;
     if (decoded is Map<String, Object?>) {
-      for (final String key in const <String>['streams', 'live', 'items', 'results', 'records']) {
+      for (final String key in const <String>[
+        'streams',
+        'live',
+        'items',
+        'results',
+        'records'
+      ]) {
         if (decoded[key] is List) {
           list = decoded[key];
           break;
@@ -86,10 +129,13 @@ class LiveApi {
       }
     }
     if (list is! List) return const <LiveStreamSummary>[];
-    return list
+    final List<LiveStreamSummary> items = list
         .whereType<Map<Object?, Object?>>()
-        .map((Object? e) => LiveStreamSummary.fromJson(Map<String, Object?>.from(e as Map)))
+        .map((Object? e) =>
+            LiveStreamSummary.fromJson(Map<String, Object?>.from(e as Map)))
         .toList();
+    items.sort(LivePolicy.compareByLiveFirst);
+    return items;
   }
 
   /// POST /api/voice/live {title, channelId?} → 201 `{liveId, room}`。
@@ -116,15 +162,25 @@ class LiveApi {
     return _credentials(response);
   }
 
-  /// 观看令牌：仅订阅。
+  /// 心跳上报：仅主播 / 管理员；401/403 由调用方识别。
+  Future<void> heartbeat(String liveId) async {
+    final http.Response response =
+        await _post('/api/voice/live/$liveId/heartbeat', const <String, Object?>{});
+    _throwIfFailure(response);
+  }
+
+  /// 观看令牌：仅订阅。429 观众上限原样抛给调用方。
   Future<LiveCredentials> watchToken(String liveId) async {
-    final http.Response response = await _post('/api/voice/live/$liveId/token', const <String, Object?>{});
+    final http.Response response =
+        await _post('/api/voice/live/$liveId/token', const <String, Object?>{});
     return _credentials(response);
   }
 
   /// PATCH /api/voice/live/{id} 结束直播（主播/管理员）。
   Future<void> endBroadcast(String liveId) async {
-    await _patch('/api/voice/live/$liveId', const <String, Object?>{});
+    final http.Response response =
+        await _patch('/api/voice/live/$liveId', const <String, Object?>{});
+    _throwIfFailure(response);
   }
 
   Future<http.Response> _get(String path) async {
@@ -167,17 +223,53 @@ class LiveApi {
   }
 
   LiveCredentials _credentials(http.Response response) {
-    if (response.statusCode == 401) {
-      throw const ApiFailure(code: 'unauthorized', message: '登录已失效，请重新登录');
-    }
-    if (response.statusCode >= 400) {
-      throw ApiFailure.fromHttpStatus(response.statusCode, cause: response);
-    }
+    _throwIfFailure(response);
     final Object? decoded = _decode(response);
     if (decoded is! Map<String, Object?>) {
       throw const ApiFailure(code: 'protocol', message: '响应格式有误');
     }
     return LiveCredentials.fromJson(decoded);
+  }
+
+  void _throwIfFailure(http.Response response) {
+    if (response.statusCode == 401) {
+      throw const ApiFailure(code: 'unauthorized', message: '登录已失效，请重新登录');
+    }
+    if (response.statusCode == 403) {
+      throw ApiFailure(
+        code: 'forbidden',
+        message: _serverMessage(response) ?? '没有执行此操作的权限',
+        statusCode: 403,
+        cause: response,
+      );
+    }
+    if (response.statusCode == 429) {
+      throw ApiFailure(
+        code: 'rate_limited',
+        message: _serverMessage(response) ?? LivePolicy.viewerLimitMessage,
+        statusCode: 429,
+        cause: response,
+      );
+    }
+    if (response.statusCode >= 400) {
+      throw ApiFailure.fromHttpStatus(
+        response.statusCode,
+        message: _serverMessage(response),
+        cause: response,
+      );
+    }
+  }
+
+  /// 站点错误信封 `{ok:false, error:"msg"}`；兼容 `message` 字段。
+  String? _serverMessage(http.Response response) {
+    final Object? decoded = _decode(response);
+    if (decoded is Map<String, Object?>) {
+      final Object? error = decoded['error'];
+      if (error is String && error.isNotEmpty) return error;
+      final Object? message = decoded['message'];
+      if (message is String && message.isNotEmpty) return message;
+    }
+    return null;
   }
 
   Object? _decode(http.Response response) {

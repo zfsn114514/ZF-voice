@@ -26,6 +26,10 @@ import '../features/channels/channel_models.dart';
 import '../features/channels/channels_api.dart';
 import '../features/channels/channels_controller.dart';
 import '../features/chat/file_message_cache.dart';
+import '../features/live/broadcast_controller.dart';
+import '../features/live/live_api.dart';
+import '../features/live/live_feed_controller.dart';
+import '../features/live/live_view.dart';
 import '../features/room/rejoin_store.dart';
 import '../features/room/room_api.dart';
 import '../features/room/room_controller.dart';
@@ -64,6 +68,9 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
   late final ChannelsController _channels;
   late final RoomApi _roomApi;
   late final RoomController _room;
+  late final LiveApi _liveApi;
+  late final LiveFeedController _liveFeed;
+  late final BroadcastController _broadcast;
   late final VideoBackgroundController _backgroundController;
   BuildContext? _panelContext;
 
@@ -100,6 +107,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       rejoinStore: FileRejoinStore(),
       messageCache: FileMessageCache(),
     );
+    _liveApi = LiveApi(
+      siteBaseUrl: site,
+      tokenProvider: () => _auth.isAuthenticated ? _auth.token : null,
+    );
+    _liveFeed = LiveFeedController(api: _liveApi);
+    _broadcast = BroadcastController(api: _liveApi);
     _backgroundController = VideoBackgroundController();
     _auth.addListener(_onAuthChanged);
     unawaited(_channels.loadCache());
@@ -131,8 +144,11 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     _auth.removeListener(_onAuthChanged);
     _bootstrap.dispose();
     _room.dispose();
+    _liveFeed.dispose();
+    _broadcast.dispose();
     _channelsApi.close();
     _roomApi.close();
+    _liveApi.close();
     if (widget.authController == null) _authApi.close();
     if (widget.bootstrapApi == null) _bootstrapApi.close();
     super.dispose();
@@ -248,6 +264,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
               bootstrap: _bootstrap,
               channelsController: _channels,
               roomController: _room,
+              livePane: LiveView(
+                feed: _liveFeed,
+                broadcast: _broadcast,
+                api: _liveApi,
+                auth: _auth,
+              ),
               onLoginEntry: () => _openAuthPanel(context),
               onChannelTap: _onChannelTap,
               onOpenPreview: () => Navigator.of(context).pushNamed(designPreviewRoute),
