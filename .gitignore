@@ -42,3 +42,7 @@ server/bin/
 *.exe
 *.dll
 *.pdb
+
+# 本地测试日志
+.full.txt
+client/.full.txt
