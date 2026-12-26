@@ -71,13 +71,16 @@ class _ChannelPageState extends State<ChannelPage> {
   final TextEditingController _joinPassword = TextEditingController();
   final TextEditingController _filePath = TextEditingController();
   final TextEditingController _attachmentId = TextEditingController();
+  final ScrollController _messagesScroll = ScrollController();
   StreamSubscription<void>? _chatUpdatesSubscription;
   Timer? _chatRefreshTimer;
+  int _knownMessageCount = 0;
 
   @override
   void initState() {
     super.initState();
     _voice.addListener(_onVoiceChanged);
+    _chat.addListener(_onChatChanged);
     _chatUpdatesSubscription = _voice.chatUpdates.listen((_) {
       _chatRefreshTimer?.cancel();
       _chatRefreshTimer = Timer(
@@ -88,9 +91,32 @@ class _ChannelPageState extends State<ChannelPage> {
     unawaited(_chat.load());
   }
 
+  /// 消息按“最新在前”排列；有新消息（含首次加载）时回到顶部保持最新可见。
+  void _onChatChanged() {
+    final int count = _chat.messages.length;
+    if (count <= _knownMessageCount) {
+      return;
+    }
+    _knownMessageCount = count;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_messagesScroll.hasClients) {
+        return;
+      }
+      unawaited(
+        _messagesScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        ),
+      );
+    });
+  }
+
   @override
   void dispose() {
     _chatRefreshTimer?.cancel();
+    _chat.removeListener(_onChatChanged);
+    _messagesScroll.dispose();
     unawaited(_chatUpdatesSubscription?.cancel());
     _voice.removeListener(_onVoiceChanged);
     _chat.dispose();
@@ -395,6 +421,8 @@ class _ChannelPageState extends State<ChannelPage> {
                   onRetry: () => unawaited(_chat.load()),
                   emptyText: '暂无消息',
                   child: ListView.builder(
+                    key: const Key('messages-list'),
+                    controller: _messagesScroll,
                     itemCount: _chat.messages.length + 1,
                     itemBuilder: (BuildContext context, int index) {
                       if (index == _chat.messages.length) {

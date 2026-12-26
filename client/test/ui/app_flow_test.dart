@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -278,6 +280,59 @@ void main() {
     await tester.enterText(find.byKey(const Key('servers-search')), 'alice');
     await tester.pumpAndSettle();
     expect(find.text("Alice's Voice Server"), findsOneWidget);
+  });
+
+  testWidgets('发送新消息后回到最新位置', (WidgetTester tester) async {
+    final Map<String, Object?> base = loadExampleJson('message');
+    final List<Map<String, Object?>> messages = <Map<String, Object?>>[
+      for (int i = 0; i < 30; i++)
+        Map<String, Object?>.from(base)
+          ..['messageId'] =
+              '019a0000-0000-7000-8000-0000000000${i.toRadixString(16).padLeft(2, '0')}'
+          ..['content'] = '历史消息 $i',
+    ];
+    final ControlPlaneClient client = buildTestClient(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/channels/$kChannelId/messages' &&
+            request.method == 'GET') {
+          return jsonResponse(pageBody(<Object?>[base, ...messages]));
+        }
+        if (request.uri.path == '/v1/channels/$kChannelId/messages' &&
+            request.method == 'POST') {
+          final Map<String, Object?> body =
+              (jsonDecode(utf8.decode(request.bodyBytes!))
+                      as Map<Object?, Object?>)
+                  .cast<String, Object?>();
+          return jsonResponse(<String, Object?>{
+            ...base,
+            'messageId': '019a0000-0000-7000-8000-0000000000ff',
+            'content': body['content'],
+          });
+        }
+        return router()(request);
+      },
+    );
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('general'));
+    await tester.pumpAndSettle();
+
+    // 向下滚动查看较早消息。
+    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('message-input')), '最新消息');
+    await tester.tap(find.byKey(const Key('send-message-button')));
+    await tester.pumpAndSettle();
+
+    final ListView list =
+        tester.widget<ListView>(find.byKey(const Key('messages-list')));
+    expect(list.controller!.offset, lessThan(1));
+    expect(find.text('最新消息'), findsOneWidget);
   });
 
   testWidgets('服务器详情展示信息并可编辑与删除', (WidgetTester tester) async {

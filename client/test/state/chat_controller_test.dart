@@ -30,6 +30,32 @@ void main() {
       expect(controller.messages, hasLength(1));
     });
 
+    test('发送成功后新消息插到列表最前，保持最新在前', () async {
+      final Map<String, Object?> newest = loadExampleJson('message')
+        ..['messageId'] = '019a0000-0000-7000-8000-0000000000c1'
+        ..['content'] = '最新一条';
+      final ChatController controller = ChatController(
+        await loggedInController(
+          onSend: (ApiHttpRequest request) {
+            if (request.method == 'GET') {
+              return jsonResponse(pageBody(<Object?>[
+                loadExampleJson('message'),
+              ]));
+            }
+            return jsonResponse(newest);
+          },
+        ),
+        channelId: kChannelId,
+      );
+      await controller.load();
+
+      await controller.send('最新一条');
+
+      expect(controller.messages.first.messageId,
+          '019a0000-0000-7000-8000-0000000000c1');
+      expect(controller.messages, hasLength(2));
+    });
+
     test('同一内容失败后重试复用同一幂等键，内容变化则换键', () async {
       final List<String?> keys = <String?>[];
       bool failNext = true;

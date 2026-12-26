@@ -147,7 +147,8 @@ class ChatController extends AsyncController {
     result.when(
       success: (ChatMessage value) {
         message = value;
-        _messages.add(value);
+        // 消息列表统一“最新在前”，发送成功后插到顶部并保持最新可见。
+        _messages.insert(0, value);
         _pendingIdempotencyKey = null;
         _pendingContent = null;
         _pendingAttachmentId = null;
