@@ -94,6 +94,11 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceScreenShareQuality _screenShareQuality = VoiceScreenShareQuality.p1080;
 
   final Map<String, Object> _remoteScreenShares = <String, Object>{};
+  final Map<String, Object> _remoteCameras = <String, Object>{};
+
+  /// 远端成员摄像头画面（SDK 轨道的不透明引用），用于直播观看渲染。
+  Map<String, Object> get remoteCameras =>
+      Map<String, Object>.unmodifiable(_remoteCameras);
 
   /// 当前平台是否支持屏幕共享。
   bool get supportsScreenShare => _gateway.supportsScreenShare;
@@ -212,9 +217,34 @@ class VoiceRoomController extends ChangeNotifier {
 
   String? _activeChannelId;
   String? _activePassword;
+  String? _activeLivestreamId;
 
   /// 最近一次加入的频道（供 [retry] 使用）。
   String? get activeChannelId => _activeChannelId;
+
+  /// 正在观看的直播（观众模式），非直播观看时为 null。
+  String? get activeLivestreamId => _activeLivestreamId;
+
+  /// 以观众身份观看直播：只申请 viewer-token 并订阅，不加入频道、不发布麦克风。
+  Future<bool> joinLivestream(String livestreamId) async {
+    if (_disposed || _joining || _phase.isInRoom || _phase.isBusy) {
+      return false;
+    }
+    _joining = true;
+    _activeLivestreamId = livestreamId;
+    _activeChannelId = null;
+    _activePassword = null;
+    _failureKind = null;
+    _errorText = null;
+    _canPublish = false;
+    _canSubscribe = true;
+    _phase = VoiceConnectionPhase.requestingToken;
+    _notify();
+
+    final Result<LiveKitTokenResult> tokenResult =
+        await _session.client.livestreams.issueViewerToken(livestreamId);
+    return _connectWithToken(tokenResult);
+  }
 
   /// 加入语音频道并建立媒体连接；成功返回 true。
   ///
@@ -226,6 +256,7 @@ class VoiceRoomController extends ChangeNotifier {
     _joining = true;
     _activeChannelId = channelId;
     _activePassword = password;
+    _activeLivestreamId = null;
     _failureKind = null;
     _errorText = null;
     _phase = VoiceConnectionPhase.requestingToken;
@@ -262,6 +293,11 @@ class VoiceRoomController extends ChangeNotifier {
 
     final Result<LiveKitTokenResult> tokenResult =
         await _session.client.liveKit.issueToken(channelId);
+    return _connectWithToken(tokenResult);
+  }
+
+  /// 应用 Token 结果并建立媒体连接；失败时写入分类错误并返回 false。
+  Future<bool> _connectWithToken(Result<LiveKitTokenResult> tokenResult) async {
     LiveKitTokenResult? tokenValue;
     AppError? tokenError;
     tokenResult.when(
@@ -359,8 +395,9 @@ class VoiceRoomController extends ChangeNotifier {
 
   /// 重新申请 Token 并连接（Token 过期或连接失败后使用）。
   Future<bool> retry() async {
+    final String? livestreamId = _activeLivestreamId;
     final String? channelId = _activeChannelId;
-    if (channelId == null) {
+    if (channelId == null && livestreamId == null) {
       return false;
     }
     final String? password = _activePassword;
@@ -369,6 +406,9 @@ class VoiceRoomController extends ChangeNotifier {
     } else {
       await _safeDisconnect();
       _resetRoomState();
+    }
+    if (channelId == null) {
+      return joinLivestream(livestreamId!);
     }
     return join(channelId: channelId, password: password);
   }
@@ -936,6 +976,7 @@ class VoiceRoomController extends ChangeNotifier {
           (VoiceParticipant p) => p.identity == event.identity,
         );
         _remoteScreenShares.remove(event.identity);
+        _remoteCameras.remove(event.identity);
       case VoiceScreenShareChangedEvent():
         _screenSharing = event.enabled;
         _localScreenShareTrack = event.track;
@@ -944,6 +985,12 @@ class VoiceRoomController extends ChangeNotifier {
           _remoteScreenShares[event.identity] = event.track!;
         } else {
           _remoteScreenShares.remove(event.identity);
+        }
+      case VoiceRemoteCameraEvent():
+        if (event.enabled && event.track != null) {
+          _remoteCameras[event.identity] = event.track!;
+        } else {
+          _remoteCameras.remove(event.identity);
         }
       case VoiceActiveSpeakersChangedEvent():
         _applySpeakers(event.identities);
@@ -1079,6 +1126,7 @@ class VoiceRoomController extends ChangeNotifier {
     _screenShareBusy = false;
     _localScreenShareTrack = null;
     _remoteScreenShares.clear();
+    _remoteCameras.clear();
     _resetPttState();
   }
 
@@ -1102,6 +1150,7 @@ class VoiceRoomController extends ChangeNotifier {
     _screenShareBusy = false;
     _localScreenShareTrack = null;
     _remoteScreenShares.clear();
+    _remoteCameras.clear();
   }
 
   void _notify() {

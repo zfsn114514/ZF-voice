@@ -401,6 +401,19 @@ final class VoiceRemoteScreenShareEvent extends VoiceGatewayEvent {
   final Object? track;
 }
 
+/// 远端成员的摄像头画面开启/关闭；直播观看据此渲染广播方画面。
+final class VoiceRemoteCameraEvent extends VoiceGatewayEvent {
+  const VoiceRemoteCameraEvent({
+    required this.identity,
+    required this.enabled,
+    this.track,
+  });
+
+  final String identity;
+  final bool enabled;
+  final Object? track;
+}
+
 /// 传输层阶段变化（重连中 / 已恢复）。
 final class VoiceTransportPhaseChangedEvent extends VoiceGatewayEvent {
   const VoiceTransportPhaseChangedEvent(this.phase);

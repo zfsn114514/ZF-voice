@@ -486,6 +486,17 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
         );
         return;
       }
+      if (track is lk.RemoteVideoTrack) {
+        // 摄像头画面：直播观看（viewer-only）据此渲染广播方视频。
+        _emit(
+          VoiceRemoteCameraEvent(
+            identity: event.participant.identity,
+            enabled: true,
+            track: track,
+          ),
+        );
+        return;
+      }
       if (track is! lk.RemoteAudioTrack) {
         return;
       }
@@ -502,11 +513,17 @@ class LiveKitVoiceGateway implements VoiceRoomGateway {
       );
     });
     listener.on<lk.TrackUnsubscribedEvent>((lk.TrackUnsubscribedEvent event) {
-      if (event.publication.source != lk.TrackSource.screenShareVideo) {
+      if (event.publication.source == lk.TrackSource.screenShareVideo) {
+        _emit(
+          VoiceRemoteScreenShareEvent(
+            identity: event.participant.identity,
+            enabled: false,
+          ),
+        );
         return;
       }
       _emit(
-        VoiceRemoteScreenShareEvent(
+        VoiceRemoteCameraEvent(
           identity: event.participant.identity,
           enabled: false,
         ),

@@ -27,11 +27,21 @@ void main() {
       int joinStatus = 200,
       int tokenStatus = 200,
       Map<String, Object?>? tokenBody,
+      int viewerTokenStatus = 200,
+      Map<String, Object?>? viewerTokenBody,
     }) {
       requests = <ApiHttpRequest>[];
       return loggedInController(
         onSend: (ApiHttpRequest request) {
           requests.add(request);
+          if (request.uri.path.endsWith('/viewer-token')) {
+            if (viewerTokenStatus != 200) {
+              return errorResponse('forbidden', '拒绝观看',
+                  statusCode: viewerTokenStatus);
+            }
+            return jsonResponse(
+                viewerTokenBody ?? loadExampleJson('livekitToken'));
+          }
           if (request.uri.path.endsWith('/livekit-token')) {
             if (tokenStatus != 200) {
               return errorResponse('forbidden', '拒绝签发',
@@ -151,6 +161,83 @@ void main() {
           requests.where(
               (ApiHttpRequest r) => r.uri.path.endsWith('/livekit-token')),
           hasLength(2));
+    });
+
+    test('观看直播只申请 viewer-token，观众不能发布麦克风', () async {
+      final Map<String, Object?> viewerToken =
+          Map<String, Object?>.from(loadExampleJson('livekitToken'))
+            ..['canPublish'] = false;
+      final AppSessionController session =
+          await buildSession(viewerTokenBody: viewerToken);
+      final VoiceRoomController controller = build(session);
+
+      final bool ok = await controller.joinLivestream(
+        '019a0000-0000-7000-8000-000000000008',
+      );
+
+      expect(ok, isTrue);
+      expect(
+          requests.map((ApiHttpRequest r) => '${r.method} ${r.uri.path}'),
+          <String>[
+            'POST /v1/livestreams/019a0000-0000-7000-8000-000000000008'
+                '/viewer-token',
+          ],
+          reason: '观众不加入频道，也不签发频道 Token');
+      expect(controller.canPublish, isFalse);
+      expect(controller.activeLivestreamId,
+          '019a0000-0000-7000-8000-000000000008');
+
+      final bool micOk = await controller.toggleMicrophone();
+      expect(micOk, isFalse);
+      expect(controller.errorText, contains('不允许发布麦克风'));
+      expect(gateway.micRequests, isEmpty);
+    });
+
+    test('远端摄像头事件写入 remoteCameras，取消后移除', () async {
+      final AppSessionController session = await buildSession();
+      final VoiceRoomController controller = build(session);
+      await controller.join(channelId: kChannelId);
+
+      final Object track = Object();
+      gateway.emit(VoiceRemoteCameraEvent(
+        identity: 'remote-1',
+        enabled: true,
+        track: track,
+      ));
+      await pumpEventQueue();
+      expect(controller.remoteCameras['remote-1'], same(track));
+
+      gateway.emit(const VoiceRemoteCameraEvent(
+        identity: 'remote-1',
+        enabled: false,
+      ));
+      await pumpEventQueue();
+      expect(controller.remoteCameras, isEmpty);
+    });
+
+    test('观看连接失败后可重试并重新申请 viewer-token', () async {
+      final AppSessionController session = await buildSession();
+      gateway.connectError =
+          VoiceGatewayFailure(VoiceFailureKind.signaling, '连接被拒绝');
+      final VoiceRoomController controller = build(session);
+
+      final bool first = await controller.joinLivestream(
+        '019a0000-0000-7000-8000-000000000008',
+      );
+      expect(first, isFalse);
+      expect(controller.phase, VoiceConnectionPhase.failed);
+
+      gateway.connectError = null;
+      final bool second = await controller.retry();
+
+      expect(second, isTrue);
+      expect(
+          requests.where((ApiHttpRequest r) =>
+              r.uri.path.endsWith('/viewer-token')),
+          hasLength(2));
+      expect(
+          requests.where((ApiHttpRequest r) => r.uri.path.endsWith('/join')),
+          isEmpty);
     });
 
     test('重复的加入事件不会产生重复成员，未知成员的更新不会复活幽灵成员', () async {

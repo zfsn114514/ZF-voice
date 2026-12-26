@@ -5,10 +5,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:zfvoice_client/core/time_format.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
+import 'package:zfvoice_client/features/voice/voice_gateway.dart';
+import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/livestreams_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
+import 'package:zfvoice_client/ui/livestream_watch_page.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
 
 class LivestreamsPage extends StatelessWidget {
@@ -16,10 +20,22 @@ class LivestreamsPage extends StatelessWidget {
     super.key,
     required this.session,
     required this.controller,
+    this.voiceGateway,
+    this.voiceSettingsStore,
+    this.watchHeartbeatEnabled = true,
   });
 
   final AppSessionController session;
   final LivestreamsController controller;
+
+  /// 观看页使用的语音网关工厂（测试注入内存替身）。
+  final VoiceRoomGateway Function()? voiceGateway;
+
+  /// 观看页使用的播放设置存储。
+  final VoiceSettingsStore? voiceSettingsStore;
+
+  /// 观看页是否上报心跳（测试关闭）。
+  final bool watchHeartbeatEnabled;
 
   Future<void> _showDetail(BuildContext context, String livestreamId) async {
     final Livestream? detail = await controller.loadDetail(livestreamId);
@@ -29,6 +45,8 @@ class LivestreamsPage extends StatelessWidget {
     if (detail == null) {
       return;
     }
+    final bool canWatch = detail.state == LivestreamState.live ||
+        detail.state == LivestreamState.approved;
     await showDialog<void>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -41,19 +59,50 @@ class LivestreamsPage extends StatelessWidget {
             Text('状态：${detail.state.wireValue}'),
             Text('观看人数：${detail.viewerCount}'),
             if (detail.startedAt != null)
-              Text('开播时间：${detail.startedAt!.toLocal()}'),
+              Text('开播时间：${formatDateTime(detail.startedAt!)}'),
             const SizedBox(height: 8),
-            const Text('音视频播放尚未接入（无 LiveKit 媒体实现）。'),
+            Text(
+              canWatch
+                  ? '可以以观众身份进入，仅接收画面与声音，不会发布麦克风。'
+                  : '当前状态不可观看，直播开播后可进入。',
+            ),
           ],
         ),
         actions: <Widget>[
-          FilledButton(
+          TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('关闭'),
           ),
+          if (canWatch)
+            FilledButton.icon(
+              key: const Key('livestream-open-watch'),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                unawaited(_openWatch(context, detail));
+              },
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('观看直播'),
+            ),
         ],
       ),
     );
+  }
+
+  Future<void> _openWatch(BuildContext context, Livestream detail) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LivestreamWatchPage(
+          session: session,
+          livestream: detail,
+          voiceGateway: voiceGateway,
+          voiceSettingsStore: voiceSettingsStore,
+          heartbeatEnabled: watchHeartbeatEnabled,
+        ),
+      ),
+    );
+    if (context.mounted) {
+      unawaited(controller.load());
+    }
   }
 
   Future<void> _requestLivestream(BuildContext context) async {
