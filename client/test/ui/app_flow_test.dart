@@ -273,6 +273,27 @@ void main() {
     expect(find.text('白名单'), findsOneWidget);
   });
 
+  testWidgets('频道列表可搜索并提示无匹配', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('channel-$kChannelId')), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('channels-search')), 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('channels-no-match')), findsOneWidget);
+    expect(find.byKey(const Key('channel-$kChannelId')), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('channels-search')), 'general');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('channel-$kChannelId')), findsOneWidget);
+  });
+
   testWidgets('服务器详情可打开成员管理页', (WidgetTester tester) async {
     final ControlPlaneClient client = buildTestClient(onSend: router());
 

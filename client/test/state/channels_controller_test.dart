@@ -125,4 +125,36 @@ void main() {
     expect(notifications, 1);
     expect(controller.items, isEmpty);
   });
+
+  test('搜索按名称与主题过滤频道', () async {
+    final Map<String, Object?> second = _channelJson()
+      ..['channelId'] = '019a0000-0000-7000-8000-0000000000aa'
+      ..['name'] = '深夜电台'
+      ..['topic'] = 'asmr 助眠';
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) => jsonResponse(<String, Object?>{
+        'items': <Object?>[_channelJson(), second],
+        'nextCursor': null,
+        'hasMore': false,
+      }),
+    );
+    addTearDown(session.dispose);
+
+    final ChannelsController controller = ChannelsController(session);
+    addTearDown(controller.dispose);
+    await controller.load(kServerId);
+    expect(controller.visibleItems, hasLength(2));
+
+    controller.setQuery('电台');
+    expect(controller.visibleItems.single.name, '深夜电台');
+
+    controller.setQuery('ASMR');
+    expect(controller.visibleItems.single.name, '深夜电台');
+
+    controller.setQuery('general');
+    expect(controller.visibleItems.single.name, 'general');
+
+    controller.setQuery('');
+    expect(controller.visibleItems, hasLength(2));
+  });
 }

@@ -241,6 +241,19 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                 ),
               ),
               if (_controller.actionBusy) const LinearProgressIndicator(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: TextField(
+                  key: const Key('channels-search'),
+                  onChanged: _controller.setQuery,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: '搜索频道名称或主题',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
               if (_controller.errorText != null &&
                   _controller.status == ViewStatus.ready)
                 Padding(
@@ -258,77 +271,106 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                   errorText: _controller.errorText,
                   onRetry: () => unawaited(_controller.load(widget.serverId)),
                   emptyText: '该服务器暂无可见频道',
-                  child: ListView.builder(
-                    itemCount: _controller.items.length + 1,
-                    itemBuilder: (BuildContext context, int index) {
-                      if (index == _controller.items.length) {
-                        if (!_controller.hasMore) {
-                          return const SizedBox(height: 24);
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: OutlinedButton(
-                            key: const Key('channels-load-more'),
-                            onPressed: _controller.loadingMore
-                                ? null
-                                : () => unawaited(
-                                      _controller.loadMore(widget.serverId),
-                                    ),
-                            child: const Text('加载更多'),
-                          ),
-                        );
-                      }
-                      final Channel channel = _controller.items[index];
-                      return ListTile(
-                        key: Key('channel-${channel.channelId}'),
-                        title: Text(channel.name),
-                        subtitle: Text(
-                          <String>[
-                            channel.visibility.wireValue,
-                            if (channel.passwordRequired) '需要密码',
-                            if (channel.whitelistEnabled) '白名单',
-                            if (channel.topic != null) channel.topic!,
-                          ].join(' · '),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            PopupMenuButton<String>(
-                              key: Key('channel-menu-${channel.channelId}'),
-                              tooltip: '频道设置',
-                              onSelected: (String value) {
-                                if (value == 'settings') {
-                                  unawaited(_openChannelSettings(channel));
-                                }
-                              },
-                              itemBuilder: (BuildContext context) =>
-                                  const <PopupMenuEntry<String>>[
-                                PopupMenuItem<String>(
-                                  value: 'settings',
-                                  child: Row(
-                                    children: <Widget>[
-                                      Icon(Icons.settings_outlined),
-                                      SizedBox(width: 10),
-                                      Text('频道设置'),
-                                    ],
-                                  ),
+                  child: Builder(
+                    builder: (BuildContext context) {
+                      final List<Channel> visible = _controller.visibleItems;
+                      if (visible.isEmpty) {
+                        return ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const <Widget>[
+                            Padding(
+                              padding: EdgeInsets.symmetric(vertical: 32),
+                              child: Center(
+                                child: Text(
+                                  '没有匹配的频道',
+                                  key: Key('channels-no-match'),
                                 ),
-                              ],
-                            ),
-                            const Icon(Icons.chevron_right),
-                          ],
-                        ),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ChannelPage(
-                                session: widget.session,
-                                serverId: widget.serverId,
-                                channel: channel,
                               ),
                             ),
-                          );
-                        },
+                          ],
+                        );
+                      }
+                      return RefreshIndicator(
+                        onRefresh: () => _controller.load(widget.serverId),
+                        child: ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          itemCount: visible.length + 1,
+                          itemBuilder: (BuildContext context, int index) {
+                            if (index == visible.length) {
+                              if (!_controller.hasMore) {
+                                return const SizedBox(height: 24);
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: OutlinedButton(
+                                  key: const Key('channels-load-more'),
+                                  onPressed: _controller.loadingMore
+                                      ? null
+                                      : () => unawaited(
+                                            _controller.loadMore(
+                                              widget.serverId,
+                                            ),
+                                          ),
+                                  child: _controller.loadingMore
+                                      ? const Text('加载中…')
+                                      : const Text('加载更多'),
+                                ),
+                              );
+                            }
+                            final Channel channel = visible[index];
+                            return ListTile(
+                              key: Key('channel-${channel.channelId}'),
+                              title: Text(channel.name),
+                              subtitle: Text(
+                                <String>[
+                                  channel.visibility.wireValue,
+                                  if (channel.passwordRequired) '需要密码',
+                                  if (channel.whitelistEnabled) '白名单',
+                                  if (channel.topic != null) channel.topic!,
+                                ].join(' · '),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  PopupMenuButton<String>(
+                                    key: Key('channel-menu-${channel.channelId}'),
+                                    tooltip: '频道设置',
+                                    onSelected: (String value) {
+                                      if (value == 'settings') {
+                                        unawaited(_openChannelSettings(channel));
+                                      }
+                                    },
+                                    itemBuilder: (BuildContext context) =>
+                                        const <PopupMenuEntry<String>>[
+                                      PopupMenuItem<String>(
+                                        value: 'settings',
+                                        child: Row(
+                                          children: <Widget>[
+                                            Icon(Icons.settings_outlined),
+                                            SizedBox(width: 10),
+                                            Text('频道设置'),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const Icon(Icons.chevron_right),
+                                ],
+                              ),
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ChannelPage(
+                                      session: widget.session,
+                                      serverId: widget.serverId,
+                                      channel: channel,
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
                       );
                     },
                   ),
