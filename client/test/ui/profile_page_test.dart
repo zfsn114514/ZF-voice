@@ -20,8 +20,7 @@ void main() {
       onSend: (ApiHttpRequest request) {
         if (request.uri.path.endsWith('/v1/auth/password')) {
           requests.add(request);
-          return onPassword?.call(request) ??
-              jsonResponse(<String, Object?>{});
+          return onPassword?.call(request) ?? jsonResponse(<String, Object?>{});
         }
         return jsonResponse(loadExampleJson('profile'));
       },
@@ -70,7 +69,8 @@ void main() {
         await pumpProfile(tester);
 
     await fillPasswords(tester);
-    await tester.ensureVisible(find.byKey(const Key('profile-change-password')));
+    await tester
+        .ensureVisible(find.byKey(const Key('profile-change-password')));
     await tester.tap(find.byKey(const Key('profile-change-password')));
     await tester.pumpAndSettle();
 
@@ -87,7 +87,8 @@ void main() {
         await pumpProfile(tester);
 
     await fillPasswords(tester, confirm: 'different-password-789');
-    await tester.ensureVisible(find.byKey(const Key('profile-change-password')));
+    await tester
+        .ensureVisible(find.byKey(const Key('profile-change-password')));
     await tester.tap(find.byKey(const Key('profile-change-password')));
     await tester.pumpAndSettle();
 
@@ -102,7 +103,8 @@ void main() {
         await pumpProfile(tester);
 
     await fillPasswords(tester, next: 'short', confirm: 'short');
-    await tester.ensureVisible(find.byKey(const Key('profile-change-password')));
+    await tester
+        .ensureVisible(find.byKey(const Key('profile-change-password')));
     await tester.tap(find.byKey(const Key('profile-change-password')));
     await tester.pumpAndSettle();
 
@@ -123,7 +125,8 @@ void main() {
     );
 
     await fillPasswords(tester);
-    await tester.ensureVisible(find.byKey(const Key('profile-change-password')));
+    await tester
+        .ensureVisible(find.byKey(const Key('profile-change-password')));
     await tester.tap(find.byKey(const Key('profile-change-password')));
     await tester.pumpAndSettle();
 
@@ -131,5 +134,32 @@ void main() {
     expect(find.byKey(const Key('profile-password-error')), findsOneWidget);
     expect(find.text('当前密码不正确'), findsOneWidget);
     expect(controller.profile, isNotNull);
+  });
+
+  testWidgets('资料字段本地校验：头像需 https、显示名非空', (WidgetTester tester) async {
+    await pumpProfile(tester);
+
+    await tester.enterText(
+      find.byKey(const Key('profile-avatar-url')),
+      'ftp://example.com/avatar.png',
+    );
+    await tester.ensureVisible(find.byKey(const Key('profile-save-button')));
+    await tester.tap(find.byKey(const Key('profile-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('头像 URL 需以 https:// 开头'), findsOneWidget);
+    expect(find.text('资料已更新'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('profile-avatar-url')),
+      'https://example.com/avatar.png',
+    );
+    await tester.enterText(find.byKey(const Key('profile-display-name')), '');
+    await tester.tap(find.byKey(const Key('profile-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('profile-form-error')), findsOneWidget);
+    expect(find.text('显示名不能为空'), findsOneWidget);
+    expect(find.text('资料已更新'), findsNothing);
   });
 }

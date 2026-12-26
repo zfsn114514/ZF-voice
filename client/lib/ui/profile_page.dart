@@ -43,6 +43,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool _passwordBusy = false;
   String? _passwordError;
+  String? _formError;
+  String? _avatarError;
 
   int _loadedVersion = -1;
 
@@ -69,15 +71,56 @@ class _ProfilePageState extends State<ProfilePage> {
     _statusMessage.text = profile.statusMessage ?? '';
   }
 
+  bool _isHttpsUrl(String value) {
+    final Uri? uri = Uri.tryParse(value);
+    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
+  }
+
   Future<void> _save() async {
+    final String displayName = _displayName.text.trim();
+    final String avatar = _avatarUrl.text.trim();
+    final String bio = _bio.text;
+    final String status = _statusMessage.text;
+    String? avatarError;
+    String? formError;
+    if (displayName.isEmpty) {
+      formError = '显示名不能为空';
+    } else if (displayName.length > 64) {
+      formError = '显示名不能超过 64 个字符';
+    } else if (bio.length > 280) {
+      formError = '简介不能超过 280 个字符';
+    } else if (status.length > 120) {
+      formError = '状态消息不能超过 120 个字符';
+    } else if (avatar.isNotEmpty && !_isHttpsUrl(avatar)) {
+      avatarError = '头像 URL 需以 https:// 开头';
+    }
+    if (avatarError != null || formError != null) {
+      setState(() {
+        _avatarError = avatarError;
+        _formError = formError;
+      });
+      return;
+    }
+    if (_avatarError != null || _formError != null) {
+      setState(() {
+        _avatarError = null;
+        _formError = null;
+      });
+    }
     final bool ok = await widget.controller.update(
-      displayName: _displayName.text.trim(),
-      avatarUrl: _avatarUrl.text,
-      bio: _bio.text,
-      statusMessage: _statusMessage.text,
+      displayName: displayName,
+      avatarUrl: avatar,
+      bio: bio,
+      statusMessage: status,
     );
     if (!mounted) {
       return;
+    }
+    if (ok) {
+      setState(() {
+        _avatarError = null;
+        _formError = null;
+      });
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -192,9 +235,15 @@ class _ProfilePageState extends State<ProfilePage> {
                 key: const Key('profile-avatar-url'),
                 controller: _avatarUrl,
                 keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
+                onChanged: (_) {
+                  if (_avatarError != null) {
+                    setState(() => _avatarError = null);
+                  }
+                },
+                decoration: InputDecoration(
                   labelText: '头像 URL（可留空清除）',
                   hintText: 'https://…',
+                  errorText: _avatarError,
                 ),
               ),
               const SizedBox(height: 12),
@@ -219,6 +268,16 @@ class _ProfilePageState extends State<ProfilePage> {
                 decoration: const InputDecoration(labelText: '状态消息（≤120）'),
               ),
               const SizedBox(height: 16),
+              if (_formError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _formError!,
+                    key: const Key('profile-form-error'),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
               if (widget.controller.conflict)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
