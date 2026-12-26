@@ -26,6 +26,7 @@ import 'package:zfvoice_client/state/chat_unread_tracker.dart';
 import 'package:zfvoice_client/state/view_status.dart';
 import 'package:zfvoice_client/state/voice_room_controller.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
+import 'package:zfvoice_client/ui/widgets/user_profile_dialog.dart';
 import 'package:zfvoice_client/ui/widgets/voice_room_panel.dart';
 
 class ChannelPage extends StatefulWidget {
@@ -634,6 +635,16 @@ class _ChannelPageState extends State<ChannelPage> {
                                       visibleMessages[index];
                                   return ListTile(
                                     key: Key('message-${message.messageId}'),
+                                    onTap: message.senderId ==
+                                            widget.session.session?.user.userId
+                                        ? null
+                                        : () => unawaited(
+                                              UserProfileDialog.show(
+                                                context,
+                                                session: widget.session,
+                                                userId: message.senderId,
+                                              ),
+                                            ),
                                     onLongPress: () =>
                                         unawaited(_showMessageMenu(message)),
                                     title: Row(

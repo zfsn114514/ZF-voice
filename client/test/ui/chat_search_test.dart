@@ -104,18 +104,15 @@ void main() {
 
     expect(find.text('2 条'), findsOneWidget);
     expect(
-      find.byKey(
-          const Key('message-019a0000-0000-7000-8000-0000000000b1')),
+      find.byKey(const Key('message-019a0000-0000-7000-8000-0000000000b1')),
       findsOneWidget,
     );
     expect(
-      find.byKey(
-          const Key('message-019a0000-0000-7000-8000-0000000000b2')),
+      find.byKey(const Key('message-019a0000-0000-7000-8000-0000000000b2')),
       findsNothing,
     );
     expect(
-      find.byKey(
-          const Key('message-019a0000-0000-7000-8000-0000000000b3')),
+      find.byKey(const Key('message-019a0000-0000-7000-8000-0000000000b3')),
       findsOneWidget,
     );
 
@@ -130,9 +127,67 @@ void main() {
 
     expect(find.byKey(const Key('chat-search-field')), findsNothing);
     expect(
-      find.byKey(
-          const Key('message-019a0000-0000-7000-8000-0000000000b2')),
+      find.byKey(const Key('message-019a0000-0000-7000-8000-0000000000b2')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('点击他人消息打开公开资料弹窗', (WidgetTester tester) async {
+    const String otherUser = '019a0000-0000-7000-8000-000000000012';
+    const String messageId = '019a0000-0000-7000-8000-0000000000c1';
+    final Map<String, Object?> message = messageJson(
+      id: messageId,
+      content: '你好',
+      sender: 'Bob',
+      createdAt: '2026-12-26T03:00:00.000000000Z',
+    )..['senderId'] = otherUser;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.method == 'GET' &&
+            request.uri.path == '/v1/channels/$kChannelId/messages') {
+          return jsonResponse(pageBody(<Object?>[message]));
+        }
+        if (request.uri.path == '/v1/users/$otherUser/profile') {
+          final Map<String, Object?> profile =
+              Map<String, Object?>.from(loadExampleJson('profile'));
+          profile['userId'] = otherUser;
+          profile['displayName'] = 'Bob';
+          profile['bio'] = 'Chat member';
+          return jsonResponse(profile);
+        }
+        return errorResponse('not_found', 'unexpected', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: ChannelPage(
+          session: session,
+          serverId: kServerId,
+          channel: channel(),
+          voiceGateway: FakeVoiceGateway.new,
+          voiceSoundPlayer: SilentVoiceSoundPlayer(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('message-$messageId')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('member-profile-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('member-profile-name')), findsOneWidget);
+    expect(find.text('Chat member'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('member-profile-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('member-profile-dialog')), findsNothing);
   });
 }

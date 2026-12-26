@@ -11,6 +11,7 @@ import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/ui/widgets/user_profile_dialog.dart';
 
 enum _MemberAction { promote, demote, mute, unmute, ban, unban, kick }
 
@@ -276,75 +277,11 @@ class _ServerMembersPageState extends State<ServerMembersPage> {
   }
 
   /// 查看成员的公开资料；不展示登录邮箱等私有字段。
-  Future<void> _showProfile(Member member) async {
-    await showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        key: const Key('member-profile-dialog'),
-        title: const Text('成员资料'),
-        content: SizedBox(
-          width: 420,
-          child: FutureBuilder<Result<UserProfile>>(
-            future: widget.session.client.profile.get(member.userId),
-            builder: (
-              BuildContext context,
-              AsyncSnapshot<Result<UserProfile>> snapshot,
-            ) {
-              if (!snapshot.hasData) {
-                return const SizedBox(
-                  height: 96,
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
-              final Result<UserProfile> result = snapshot.data!;
-              if (result is ResultFailure<UserProfile>) {
-                return Text(
-                  '加载资料失败：${result.error.safeMessage}',
-                  key: const Key('member-profile-error'),
-                );
-              }
-              final UserProfile profile =
-                  (result as ResultSuccess<UserProfile>).value;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    profile.displayName,
-                    key: const Key('member-profile-name'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '用户 ID：${profile.userId}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  if (profile.statusMessage != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    Text('状态：${profile.statusMessage}'),
-                  ],
-                  if (profile.bio != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    Text(profile.bio!),
-                  ],
-                  const SizedBox(height: 8),
-                  Text(
-                    '资料版本：${profile.version}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            key: const Key('member-profile-close'),
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
+  Future<void> _showProfile(Member member) {
+    return UserProfileDialog.show(
+      context,
+      session: widget.session,
+      userId: member.userId,
     );
   }
 
