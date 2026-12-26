@@ -21,6 +21,9 @@ SendHandler router({
     if (path == '/v1/auth/login') {
       return jsonResponse(loadExampleJson('auth'));
     }
+    if (path == '/v1/auth/logout') {
+      return jsonResponse(<String, Object?>{});
+    }
     if (path == '/v1/servers' && request.method == 'GET') {
       return jsonResponse(
         serversPage ?? pageBody(<Object?>[loadExampleJson('serverSummary')]),
@@ -157,8 +160,9 @@ void main() {
     final List<String?> keys = <String?>[];
     final ControlPlaneClient client = buildTestClient(
       onSend: (ApiHttpRequest request) {
-        final bool isPost = request.uri.path == '/v1/channels/$kChannelId/messages'
-            && request.method == 'POST';
+        final bool isPost =
+            request.uri.path == '/v1/channels/$kChannelId/messages' &&
+                request.method == 'POST';
         if (isPost) {
           keys.add(request.headers[ContractHeaders.idempotencyKey]);
           if (failNextPost) {
@@ -216,9 +220,7 @@ void main() {
       find.byWidgetPredicate(
         (Widget widget) =>
             widget.key is ValueKey<String> &&
-            (widget.key! as ValueKey<String>)
-                .value
-                .startsWith('message-time-'),
+            (widget.key! as ValueKey<String>).value.startsWith('message-time-'),
       ),
       findsWidgets,
     );
@@ -341,13 +343,11 @@ void main() {
     final ControlPlaneClient client = buildTestClient(
       onSend: (ApiHttpRequest request) {
         final String path = request.uri.path;
-        if (path == '/v1/servers/$kServerId' &&
-            request.method == 'PATCH') {
+        if (path == '/v1/servers/$kServerId' && request.method == 'PATCH') {
           patches++;
           return jsonResponse(loadExampleJson('server'));
         }
-        if (path == '/v1/servers/$kServerId' &&
-            request.method == 'DELETE') {
+        if (path == '/v1/servers/$kServerId' && request.method == 'DELETE') {
           deletes++;
           return jsonResponse(<String, Object?>{});
         }
@@ -466,6 +466,31 @@ void main() {
     expect(find.byKey(const Key('server-members-page')), findsOneWidget);
     expect(find.text('成员管理'), findsOneWidget);
     expect(find.text('Alice'), findsOneWidget);
+  });
+
+  testWidgets('退出登录需要二次确认', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    await tester.tap(find.byKey(const Key('logout-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('退出后将清除本机会话，需要重新登录才能继续使用。'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('logout-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('logout-button')), findsOneWidget);
+    expect(find.text('登录'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('logout-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('logout-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('登录'), findsWidgets);
+    expect(find.byKey(const Key('logout-button')), findsNothing);
   });
 
   testWidgets('帮助入口只在点击后打开帮助页', (WidgetTester tester) async {

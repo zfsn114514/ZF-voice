@@ -66,6 +66,32 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  /// 退出登录前二次确认，避免误触清空本机会话。
+  Future<void> _confirmLogout() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('退出登录'),
+        content: const Text('退出后将清除本机会话，需要重新登录才能继续使用。'),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('logout-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('logout-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('退出'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.session.logout();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<Widget> pages = <Widget>[
@@ -100,7 +126,7 @@ class _HomeShellState extends State<HomeShell> {
               ),
               TextButton.icon(
                 key: const Key('logout-button'),
-                onPressed: () => unawaited(widget.session.logout()),
+                onPressed: () => unawaited(_confirmLogout()),
                 icon: const Icon(Icons.logout),
                 label: const Text('退出登录'),
               ),
