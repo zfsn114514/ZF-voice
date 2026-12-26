@@ -22,15 +22,19 @@ class _AuthPageState extends State<AuthPage> {
   final TextEditingController _username = TextEditingController();
   final TextEditingController _displayName = TextEditingController();
   final TextEditingController _password = TextEditingController();
+  final TextEditingController _confirmPassword = TextEditingController();
   final TextEditingController _invitationCode = TextEditingController();
 
   bool _registerMode = false;
+  bool _obscurePassword = true;
+  String? _formError;
 
   @override
   void dispose() {
     _username.dispose();
     _displayName.dispose();
     _password.dispose();
+    _confirmPassword.dispose();
     _invitationCode.dispose();
     super.dispose();
   }
@@ -38,6 +42,11 @@ class _AuthPageState extends State<AuthPage> {
   Future<void> _submit() async {
     final AppSessionController session = widget.session;
     if (_registerMode) {
+      if (_password.text != _confirmPassword.text) {
+        setState(() => _formError = '两次输入的密码不一致');
+        return;
+      }
+      setState(() => _formError = null);
       await session.register(
         username: _username.text.trim(),
         displayName: _displayName.text.trim(),
@@ -66,7 +75,7 @@ class _AuthPageState extends State<AuthPage> {
                 listenable: widget.session,
                 builder: (BuildContext context, _) {
                   final bool busy = widget.session.busy;
-                  final String? error = widget.session.errorText;
+                  final String? error = _formError ?? widget.session.errorText;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
@@ -102,14 +111,38 @@ class _AuthPageState extends State<AuthPage> {
                         key: const Key('auth-password'),
                         controller: _password,
                         enabled: !busy,
-                        obscureText: true,
+                        obscureText: _obscurePassword,
                         decoration: InputDecoration(
                           labelText: '密码',
                           helperText: _registerMode
                               ? '至少 ${Contract.minPasswordLength} 个字符'
                               : null,
+                          suffixIcon: IconButton(
+                            key: const Key('auth-password-visibility'),
+                            tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
                         ),
                       ),
+                      if (_registerMode) ...<Widget>[
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('auth-password-confirm'),
+                          controller: _confirmPassword,
+                          enabled: !busy,
+                          obscureText: _obscurePassword,
+                          decoration: const InputDecoration(
+                            labelText: '确认密码',
+                          ),
+                        ),
+                      ],
                       if (_registerMode) ...<Widget>[
                         const SizedBox(height: 12),
                         TextField(
@@ -144,7 +177,10 @@ class _AuthPageState extends State<AuthPage> {
                         onPressed: busy
                             ? null
                             : () {
-                                setState(() => _registerMode = !_registerMode);
+                                setState(() {
+                                  _registerMode = !_registerMode;
+                                  _formError = null;
+                                });
                                 widget.session.clearError();
                               },
                         child: Text(_registerMode ? '已有账户？去登录' : '没有账户？去注册'),
