@@ -19,6 +19,35 @@ class LivestreamsController extends AsyncController {
   bool get hasMore => _hasMore;
   bool get loadingMore => _loadingMore;
 
+  String _query = '';
+
+  /// 当前搜索词（已去首尾空白）。
+  String get query => _query;
+
+  /// 更新搜索词；只过滤已加载直播。
+  void setQuery(String value) {
+    final String next = value.trim();
+    if (next == _query) {
+      return;
+    }
+    _query = next;
+    notifyListeners();
+  }
+
+  /// 按标题或服务器名过滤后的直播列表。
+  List<Livestream> get visibleItems {
+    if (_query.isEmpty) {
+      return items;
+    }
+    final String needle = _query.toLowerCase();
+    return <Livestream>[
+      for (final Livestream livestream in _items)
+        if (livestream.title.toLowerCase().contains(needle) ||
+            livestream.serverName.toLowerCase().contains(needle))
+          livestream,
+    ];
+  }
+
   Livestream? _detail;
   Livestream? get detail => _detail;
 

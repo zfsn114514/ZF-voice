@@ -197,6 +197,19 @@ class LivestreamsPage extends StatelessWidget {
               ),
             ),
             if (controller.actionBusy) const LinearProgressIndicator(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: TextField(
+                key: const Key('livestreams-search'),
+                onChanged: controller.setQuery,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: '搜索直播标题或服务器',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
             if (controller.errorText != null &&
                 controller.status == ViewStatus.ready)
               Padding(
@@ -213,35 +226,64 @@ class LivestreamsPage extends StatelessWidget {
                 errorText: controller.errorText,
                 onRetry: () => unawaited(controller.load()),
                 emptyText: '暂无直播',
-                child: ListView.builder(
-                  itemCount: controller.items.length + 1,
-                  itemBuilder: (BuildContext context, int index) {
-                    if (index == controller.items.length) {
-                      if (!controller.hasMore) {
-                        return const SizedBox(height: 24);
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: OutlinedButton(
-                          key: const Key('livestreams-load-more'),
-                          onPressed: controller.loadingMore
-                              ? null
-                              : () => unawaited(controller.loadMore()),
-                          child: const Text('加载更多'),
-                        ),
+                child: Builder(
+                  builder: (BuildContext context) {
+                    final List<Livestream> visible = controller.visibleItems;
+                    if (visible.isEmpty) {
+                      return ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: const <Widget>[
+                          Padding(
+                            padding: EdgeInsets.symmetric(vertical: 32),
+                            child: Center(
+                              child: Text(
+                                '没有匹配的直播',
+                                key: Key('livestreams-no-match'),
+                              ),
+                            ),
+                          ),
+                        ],
                       );
                     }
-                    final Livestream livestream = controller.items[index];
-                    return ListTile(
-                      key: Key('livestream-${livestream.livestreamId}'),
-                      title: Text(livestream.title),
-                      subtitle: Text(
-                        '${livestream.serverName} · ${livestream.state.wireValue}'
-                        ' · 观看 ${livestream.viewerCount}',
+                    return RefreshIndicator(
+                      onRefresh: () => controller.load(),
+                      child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: visible.length + 1,
+                        itemBuilder: (BuildContext context, int index) {
+                          if (index == visible.length) {
+                            if (!controller.hasMore) {
+                              return const SizedBox(height: 24);
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: OutlinedButton(
+                                key: const Key('livestreams-load-more'),
+                                onPressed: controller.loadingMore
+                                    ? null
+                                    : () => unawaited(controller.loadMore()),
+                                child: controller.loadingMore
+                                    ? const Text('加载中…')
+                                    : const Text('加载更多'),
+                              ),
+                            );
+                          }
+                          final Livestream livestream = visible[index];
+                          return ListTile(
+                            key: Key('livestream-${livestream.livestreamId}'),
+                            title: Text(livestream.title),
+                            subtitle: Text(
+                              '${livestream.serverName} · '
+                              '${livestream.state.wireValue}'
+                              ' · 观看 ${livestream.viewerCount}',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => unawaited(
+                              _showDetail(context, livestream.livestreamId),
+                            ),
+                          );
+                        },
                       ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () =>
-                          unawaited(_showDetail(context, livestream.livestreamId)),
                     );
                   },
                 ),
