@@ -232,7 +232,7 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
                           controller: _topic,
                           maxLines: 2,
                           decoration: const InputDecoration(
-                            labelText: '主题（可选，≤280）',
+                            labelText: '主题（可选，≤280；留空保持不变）',
                           ),
                         ),
                         const SizedBox(height: 12),
