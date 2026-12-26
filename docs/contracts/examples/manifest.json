@@ -40,6 +40,10 @@
     "schema": "schemas/server.json#/$defs/ServerSummary"
   },
   {
+    "example": "examples/myServers.example.json",
+    "schema": "schemas/server.json#/$defs/MyServersResult"
+  },
+  {
     "example": "examples/serverEnrollment.example.json",
     "schema": "schemas/server.json#/$defs/ServerEnrollmentResult"
   },

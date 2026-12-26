@@ -48,8 +48,10 @@ import {
   resolveSession,
 } from '../auth/sessions.js';
 import { randomToken, sha256Hex, uuidv7 } from '../auth/tokens.js';
+import { liveKitRoomName } from '../auth/livekit.js';
 import { runIdempotent } from '../middleware/idempotency.js';
 import { writeAuditLog } from '../audit.js';
+import { createLiveKitAdmin, REVOCATION_STATUS } from '../livekit_admin.js';
 
 export const HEARTBEAT_INTERVAL_SECONDS = 30;
 export const HEARTBEAT_TTL_SECONDS = 90;
@@ -348,7 +350,33 @@ async function audit(ctx, { accountId, role, action, targetType, targetId, serve
 }
 
 export function registerServerRoutes(router, deps) {
-  void deps;
+  const livekitAdmin = deps?.livekitAdmin ?? createLiveKitAdmin({ fetch: deps?.fetch });
+
+  /**
+   * Best-effort media revocation (kick/ban/mute/unmute). Always returns a
+   * redacted outcome record; never throws and never changes the control-plane
+   * response status or body shape.
+   */
+  async function revokeMedia(ctx, { serverId, identity, action }) {
+    try {
+      const server = await first(ctx.db, 'SELECT livekit_url FROM servers WHERE id = ?', serverId);
+      const livekitUrl = typeof server?.livekit_url === 'string' ? server.livekit_url : null;
+      const channelRows = await all(
+        ctx.db,
+        "SELECT id FROM channels WHERE server_id = ? AND status = 'active'",
+        serverId,
+      );
+      const rooms = channelRows.map((channel) => liveKitRoomName(serverId, channel.id));
+      const args = { env: ctx.env, livekitUrl, rooms, identity };
+      const result =
+        action === 'mute' || action === 'unmute'
+          ? await livekitAdmin.setPublishPermission({ ...args, canPublish: action === 'unmute' })
+          : await livekitAdmin.kick(args);
+      return result ?? { status: REVOCATION_STATUS.SKIPPED, reason: 'unconfigured' };
+    } catch (error) {
+      return { status: REVOCATION_STATUS.FAILED, reason: 'unexpected_error' };
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Public discovery
@@ -610,6 +638,37 @@ export function registerServerRoutes(router, deps) {
   });
 
   // -------------------------------------------------------------------------
+  // My servers (authenticated; membership-scoped, ignores discovery/heartbeat)
+  // -------------------------------------------------------------------------
+
+  router.get('/v1/servers/mine', async (ctx) => {
+    const session = await resolveSession(ctx);
+    applyRateLimit(ctx, 'servers.mine', 120, session.accountId);
+    const nowText = nowIso(ctx.now());
+
+    const rows = await all(
+      ctx.db,
+      `SELECT ${SERVER_COLUMNS}, m.role AS membership_role
+         FROM server_memberships m
+         JOIN servers s ON s.id = m.server_id
+         LEFT JOIN server_heartbeats h ON h.server_id = s.id
+        WHERE m.account_id = ?
+          AND m.status = 'active'
+          AND s.status = 'active'
+        ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END ASC,
+                 m.created_at DESC,
+                 s.id DESC`,
+      session.accountId,
+    );
+
+    const items = rows.map((row) => ({
+      server: renderServer(row, nowText),
+      role: row.membership_role,
+    }));
+    return ctx.json({ items, nextCursor: null, hasMore: false });
+  });
+
+  // -------------------------------------------------------------------------
   // Public server metadata
   // -------------------------------------------------------------------------
 
@@ -617,10 +676,29 @@ export function registerServerRoutes(router, deps) {
     applyRateLimit(ctx, 'servers.get', 240);
     const serverId = assertUuid7(ctx.params.serverId, 'path.serverId');
     const row = await loadServerWithHeartbeat(ctx, serverId);
-    if (!row || row.status !== 'active' || !row.discovery_visible) {
-      throw ApiError.notFound('Server not found');
+    const nowText = nowIso(ctx.now());
+
+    const publiclyVisible = row && row.status === 'active' && row.discovery_visible;
+    if (!publiclyVisible) {
+      // Active members may read their own hidden / offline servers; non-members
+      // receive the same 404 as a non-existent server (no existence leak).
+      const session = await resolveSession(ctx, { required: false });
+      let member = null;
+      if (session) {
+        const membership = await loadMembership(ctx, serverId, session.accountId);
+        if (
+          membership &&
+          membership.status === 'active' &&
+          (membership.banned_until_at === null || membership.banned_until_at <= nowText)
+        ) {
+          member = membership;
+        }
+      }
+      if (!member || !row || row.status !== 'active') {
+        throw ApiError.notFound('Server not found');
+      }
     }
-    return ctx.json(renderServer(row, nowIso(ctx.now())));
+    return ctx.json(renderServer(row, nowText));
   });
 
   // -------------------------------------------------------------------------
@@ -1009,6 +1087,8 @@ export function registerServerRoutes(router, deps) {
         .bind(serverId, userId),
     ]);
 
+    const revocation = await revokeMedia(ctx, { serverId, identity: userId, action: 'kick' });
+
     await audit(ctx, {
       accountId: auth.accountId,
       role: actorMembership.role,
@@ -1016,7 +1096,11 @@ export function registerServerRoutes(router, deps) {
       targetType: 'server_membership',
       targetId: userId,
       serverId,
-      details: { role: target.role },
+      details: {
+        role: target.role,
+        mediaRevocation: revocation.status,
+        mediaRevocationReason: revocation.reason,
+      },
     });
 
     return ctx.empty(204);
@@ -1060,6 +1144,12 @@ export function registerServerRoutes(router, deps) {
           serverId,
         );
 
+        const revocation = await revokeMedia(handlerCtx, {
+          serverId,
+          identity: target.account_id,
+          action: 'ban',
+        });
+
         const recordId = await audit(handlerCtx, {
           accountId: auth.accountId,
           role: actorMembership.role,
@@ -1067,7 +1157,13 @@ export function registerServerRoutes(router, deps) {
           targetType: 'server_membership',
           targetId: target.account_id,
           serverId,
-          details: { targetRole: target.role, reason: input.reason, expiresAt: bannedUntil },
+          details: {
+            targetRole: target.role,
+            reason: input.reason,
+            expiresAt: bannedUntil,
+            mediaRevocation: revocation.status,
+            mediaRevocationReason: revocation.reason,
+          },
         });
 
         return {
@@ -1166,6 +1262,12 @@ export function registerServerRoutes(router, deps) {
           serverId,
         );
 
+        const revocation = await revokeMedia(handlerCtx, {
+          serverId,
+          identity: target.account_id,
+          action: 'mute',
+        });
+
         const recordId = await audit(handlerCtx, {
           accountId: auth.accountId,
           role: actorMembership.role,
@@ -1173,7 +1275,13 @@ export function registerServerRoutes(router, deps) {
           targetType: 'server_membership',
           targetId: target.account_id,
           serverId,
-          details: { targetRole: target.role, reason: input.reason, expiresAt: mutedUntil },
+          details: {
+            targetRole: target.role,
+            reason: input.reason,
+            expiresAt: mutedUntil,
+            mediaRevocation: revocation.status,
+            mediaRevocationReason: revocation.reason,
+          },
         });
 
         return {
@@ -1221,6 +1329,8 @@ export function registerServerRoutes(router, deps) {
       serverId,
     );
 
+    const revocation = await revokeMedia(ctx, { serverId, identity: userId, action: 'unmute' });
+
     await audit(ctx, {
       accountId: auth.accountId,
       role: actorMembership.role,
@@ -1228,7 +1338,11 @@ export function registerServerRoutes(router, deps) {
       targetType: 'server_membership',
       targetId: userId,
       serverId,
-      details: { previousMutedUntil: target.muted_until_at },
+      details: {
+        previousMutedUntil: target.muted_until_at,
+        mediaRevocation: revocation.status,
+        mediaRevocationReason: revocation.reason,
+      },
     });
 
     return ctx.empty(204);

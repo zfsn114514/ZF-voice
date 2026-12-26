@@ -1346,6 +1346,87 @@ test('POST/DELETE mutes persist muted_until_at with idempotency and hierarchy ru
 });
 
 // ---------------------------------------------------------------------------
+// My servers + member-visible server metadata
+// ---------------------------------------------------------------------------
+
+test('GET /v1/servers/mine rejects anonymous callers and lists caller servers ignoring visibility/heartbeat', async () => {
+  const ctx = setup();
+  const s = await createServerViaApi(ctx);
+  const other = await createServerViaApi(ctx, { name: 'Other Server' });
+  const member = await addMember(ctx, other.serverId, { role: 'member' });
+
+  // Anonymous -> 401.
+  const anon = await makeRequest(ctx.app, 'GET', '/v1/servers/mine');
+  assert.equal(anon.status, 401);
+  assert.equal((await readJson(anon)).error.code, 'unauthorized');
+
+  // Owner sees only their own server, role owner.
+  const mine = await readJson(await makeRequest(ctx.app, 'GET', '/v1/servers/mine', { token: s.ownerToken }));
+  assert.equal(mine.hasMore, false);
+  assert.equal(mine.nextCursor, null);
+  assert.equal(mine.items.length, 1);
+  assert.equal(mine.items[0].server.serverId, s.serverId);
+  assert.equal(mine.items[0].role, 'owner');
+  assertServerShape(mine.items[0].server);
+
+  // Member sees only the other server, role member.
+  const mineMember = await readJson(await makeRequest(ctx.app, 'GET', '/v1/servers/mine', { token: member.token }));
+  assert.equal(mineMember.items.length, 1);
+  assert.equal(mineMember.items[0].server.serverId, other.serverId);
+  assert.equal(mineMember.items[0].role, 'member');
+
+  // Hide the owner's server; mine still returns it even though it is offline.
+  await makeRequest(ctx.app, 'PATCH', `/v1/servers/${s.serverId}`, {
+    token: s.ownerToken,
+    body: { discoveryVisible: false },
+  });
+  const mineHidden = await readJson(await makeRequest(ctx.app, 'GET', '/v1/servers/mine', { token: s.ownerToken }));
+  assert.equal(mineHidden.items.length, 1);
+  assert.equal(mineHidden.items[0].server.discoveryVisible, false);
+  assert.equal(mineHidden.items[0].server.status, 'offline');
+});
+
+test('GET /v1/servers/{serverId} reveals hidden/offline servers to active members only', async () => {
+  const ctx = setup();
+  const s = await createServerViaApi(ctx);
+  const member = await addMember(ctx, s.serverId, { role: 'member' });
+  const outsider = await seedAccount(ctx.db);
+  const outsiderSession = await seedSession(ctx.db, outsider);
+
+  await makeRequest(ctx.app, 'PATCH', `/v1/servers/${s.serverId}`, {
+    token: s.ownerToken,
+    body: { discoveryVisible: false },
+  });
+
+  // No token / non-member -> 404 (no existence leak).
+  assert.equal((await makeRequest(ctx.app, 'GET', `/v1/servers/${s.serverId}`)).status, 404);
+  assert.equal(
+    (await makeRequest(ctx.app, 'GET', `/v1/servers/${s.serverId}`, { token: outsiderSession.token })).status,
+    404,
+  );
+
+  // Active member -> full server payload.
+  const memberRes = await makeRequest(ctx.app, 'GET', `/v1/servers/${s.serverId}`, { token: member.token });
+  assert.equal(memberRes.status, 200);
+  const memberBody = await readJson(memberRes);
+  assert.equal(memberBody.serverId, s.serverId);
+  assert.equal(memberBody.discoveryVisible, false);
+  assertServerShape(memberBody);
+
+  // A public server remains readable anonymously.
+  const other = await createServerViaApi(ctx, { name: 'Other Server' });
+  const pub = await makeRequest(ctx.app, 'GET', `/v1/servers/${other.serverId}`);
+  assert.equal(pub.status, 200);
+  assert.equal((await readJson(pub)).serverId, other.serverId);
+
+  // Unknown server id -> 404.
+  assert.equal(
+    (await makeRequest(ctx.app, 'GET', `/v1/servers/${uuidv7()}`, { token: s.ownerToken })).status,
+    404,
+  );
+});
+
+// ---------------------------------------------------------------------------
 // Rate limiting
 // ---------------------------------------------------------------------------
 

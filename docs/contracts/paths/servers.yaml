@@ -182,6 +182,59 @@
         "$ref": "../common.yaml#/components/responses/TooManyRequests"
       "default":
         "$ref": "../common.yaml#/components/responses/Error"
+"/v1/servers/mine":
+  "get":
+    "operationId": "listMyServers"
+    "summary": "List servers the authenticated caller belongs to"
+    "tags": "Servers"
+    "x-plane": "control-plane"
+    "x-contract-status": "frozen"
+    "x-implementation-status": "unimplemented"
+    "x-permission": "authenticated"
+    "x-error-envelope": "canonical"
+    "x-protocol-version": 1
+    "x-idempotency": "not-applicable"
+    "x-error-codes":
+      - "bad_request"
+      - "validation_error"
+      - "unauthorized"
+      - "expired"
+      - "forbidden"
+      - "not_found"
+      - "rate_limited"
+      - "internal_error"
+      - "service_unavailable"
+    "security":
+      -
+        "SessionBearer": []
+    "parameters":
+      -
+        "$ref": "../common.yaml#/components/parameters/RequestId"
+      -
+        "$ref": "../common.yaml#/components/parameters/ProtocolVersion"
+    "responses":
+      "200":
+        "description": "Servers the caller is an active member of; hidden and offline servers are included"
+        "headers":
+          "X-Request-Id":
+            "$ref": "../common.yaml#/components/headers/RequestId"
+          "X-Protocol-Version":
+            "$ref": "../common.yaml#/components/headers/ProtocolVersion"
+          "X-RateLimit-Limit":
+            "$ref": "../common.yaml#/components/headers/RateLimitLimit"
+          "X-RateLimit-Remaining":
+            "$ref": "../common.yaml#/components/headers/RateLimitRemaining"
+          "X-RateLimit-Reset":
+            "$ref": "../common.yaml#/components/headers/RateLimitReset"
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "../schemas/server.json#/$defs/MyServersResult"
+            "x-example-ref": "../examples/myServers.example.json"
+      "429":
+        "$ref": "../common.yaml#/components/responses/TooManyRequests"
+      "default":
+        "$ref": "../common.yaml#/components/responses/Error"
 "/v1/servers/{serverId}":
   "get":
     "operationId": "getServer"

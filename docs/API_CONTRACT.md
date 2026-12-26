@@ -191,13 +191,15 @@
 - `Server`：`serverId`、`ownerId`、`name`、`description`、`region`、`status`(`online|offline`)、`discoveryVisible`、`livekitUrl`(`wss://...`)、`iceServers`（仅 STUN）、`onlineUserCount`、`limits`(`maxConcurrentUsers`、`maxChannels`、`maxLivestreams`、`maxUploadBytesPerUser|null`、`maxDownloadBytesPerUser|null`)、`lastHeartbeatAt|null`、`createdAt`、`updatedAt`。公开响应**绝不包含** Host Token、DPAPI 密文或服主私有主机指标。
 - 注册流程：车主 `POST /v1/servers` 获取一次性 `enrollmentToken` → Go Host 以 `EnrollmentBearer` 调用 `POST /v1/servers/register` 获取 `hostToken` → Go Host 周期调用 `POST /v1/servers/{serverId}/heartbeat`；控制平面在心跳过期后标记 `offline` 并允许恢复上线。一个账户最多创建一个服务器。
 - `ServerHeartbeat`：`livekitHealthy`、`serverTime`，可选 `onlineUsers`、`activeRooms`；扩展性能指标（CPU/内存/吞吐）属后续扩展/待验证，不纳入 v1 必填字段。
+- `MyServerEntry`（`GET /v1/servers/mine`）：`server`（与 `Server` 完全一致）、`role`（`owner|admin|member`）；响应信封 `{ "items": [MyServerEntry], "nextCursor": null, "hasMore": false }`，当前一账号最多一个服务器，预留不做分页。
 
 | 方法 | 路径 | 鉴权级别 | 权限边界 | 主要错误码 | 状态 |
 |---|---|---|---|---|---|
 | GET | `/v1/servers` | public | 仅公开可发现服务器；分页 | `validation_error`, `rate_limited` | 契约冻结/未实现 |
+| GET | `/v1/servers/mine` | authenticated | 调用者所属的全部服务器（owner/admin/member，active 成员）；忽略 `discovery_visible` 与心跳状态，owner 在前、其余按加入时间倒序；不做分页 | `unauthorized`, `expired`, `forbidden`, `not_found`, `rate_limited` | 契约冻结/未实现 |
 | POST | `/v1/servers` | authenticated-owner | 一账户最多一服务器；幂等键必填 | `conflict`, `quota_exceeded` | 契约冻结/未实现 |
 | POST | `/v1/servers/register` | enrollment | 一次性短期注册令牌绑定 `serverId` | `unauthorized`, `expired`, `conflict` | 契约冻结/未实现 |
-| GET | `/v1/servers/{serverId}` | public | 仅公开元数据 | `not_found` | 契约冻结/未实现 |
+| GET | `/v1/servers/{serverId}` | public-or-server-member | 公开元数据；有效 Session 且为该服务器 active 成员时，即使 `discovery_visible=0` 或心跳离线也返回完整 Server；未认证或非成员按 404 处理，不泄露服务器是否存在 | `unauthorized`, `expired`, `forbidden`, `not_found` | 契约冻结/未实现 |
 | PATCH | `/v1/servers/{serverId}` | owner | 仅服主；限额校验 | `forbidden`, `not_found`, `conflict` | 契约冻结/未实现 |
 | DELETE | `/v1/servers/{serverId}` | owner | 仅服主；频道与数据处置需明确确认流程 | `forbidden`, `conflict` | 契约冻结/未实现 |
 | POST | `/v1/servers/{serverId}/heartbeat` | host | Host Token 必须匹配路径 `serverId` | `unauthorized`, `expired`, `forbidden` | 契约冻结/未实现 |

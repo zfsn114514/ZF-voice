@@ -119,6 +119,53 @@
     }
   },
   "$defs": {
+    "MyServerEntry": {
+      "type": "object",
+      "required": [
+        "server",
+        "role"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "server": {
+          "$ref": "./server.json"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        }
+      }
+    },
+    "MyServersResult": {
+      "type": "object",
+      "required": [
+        "items",
+        "nextCursor",
+        "hasMore"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "./server.json#/$defs/MyServerEntry"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hasMore": {
+          "type": "boolean"
+        }
+      }
+    },
     "ServerSummary": {
       "type": "object",
       "required": [

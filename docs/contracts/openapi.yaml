@@ -66,6 +66,8 @@
     "$ref": "./paths/servers.yaml#/~1v1~1servers"
   "/v1/servers/register":
     "$ref": "./paths/servers.yaml#/~1v1~1servers~1register"
+  "/v1/servers/mine":
+    "$ref": "./paths/servers.yaml#/~1v1~1servers~1mine"
   "/v1/servers/{serverId}":
     "$ref": "./paths/servers.yaml#/~1v1~1servers~1{serverId}"
   "/v1/servers/{serverId}/heartbeat":
