@@ -184,6 +184,22 @@ Future<void> _liveRoom() async {
       remoteTracks.add(kind);
       _log('观众订阅到远端 $kind 轨道: ${event.publication.name}');
     });
+    viewerListener.on<lk.TrackPublishedEvent>((event) {
+      _log('观众收到 TrackPublished: ${event.participant.identity} '
+          'pub=${event.publication.name}');
+    });
+    viewerListener.on<lk.TrackSubscriptionExceptionEvent>((event) {
+      _log('!! 订阅异常: participant=${event.participant?.identity} '
+          'sid=${event.sid} reason=${event.reason}');
+    });
+    viewerListener.on<lk.RoomConnectedEvent>((_) => _log('观众 RoomConnectedEvent'));
+    viewerListener.on<lk.RoomDisconnectedEvent>((event) =>
+        _log('观众 RoomDisconnectedEvent: ${event.reason}'));
+    final lk.EventsListener<lk.RoomEvent> pubListener = pubRoom.createListener();
+    pubListener.on<lk.LocalTrackPublishedEvent>((event) {
+      _log('主播 LocalTrackPublished: ${event.publication.name} '
+          'source=${event.publication.source}');
+    });
 
     _log('主播 connect → $_url');
     await pubRoom.connect(
@@ -250,6 +266,17 @@ Future<void> _liveRoom() async {
       _record('直播房观众订阅远端轨', true, 'tracks=${remoteTracks.join(',')}');
     }
 
+    // 排查窗口：写就绪标记并保持 30 秒，供外部 admin 查询服务端轨清单。
+    final String? readyFile = Platform.environment['ZF_READY_FILE'];
+    if (readyFile != null && readyFile.isNotEmpty) {
+      try {
+        File(readyFile).writeAsStringSync('ready', encoding: utf8);
+      } catch (error) {
+        _log('写就绪标记失败: $error');
+      }
+      await Future<void>.delayed(const Duration(seconds: 30));
+    }
+
     await viewerRoom.disconnect();
     await pubRoom.disconnect();
     _record('直播房双方 disconnect', true, '双方已断开');
@@ -262,10 +289,24 @@ Future<void> _liveRoom() async {
   }
 }
 
+String _decodePayload(String token) {
+  final parts = token.split('.');
+  if (parts.length != 3) return '<invalid token>';
+  final padded = parts[1].replaceAll('-', '+').replaceAll('_', '/');
+  return utf8.decode(base64Url.decode(padded), allowMalformed: true);
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final String? outFile = Platform.environment['ZF_CHECK_OUT'];
   _log('LiveKit 媒体平面验证开始 url=$_url keySet=${_apiKey.isNotEmpty} secretSet=${_apiSecret.isNotEmpty}');
+  final String probeViewerToken = _mintToken(
+    identity: 'media-verify-viewer',
+    room: 'live-media-verify',
+    canPublish: false,
+    canSubscribe: true,
+  );
+  _log('观众 token payload: ${_decodePayload(probeViewerToken)}');
   try {
     await _voiceRoom();
     await _liveRoom();

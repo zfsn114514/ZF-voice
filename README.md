@@ -66,4 +66,101 @@ Cloudflare 仅承担控制面职责，不作为实时媒体中继。网络条件
 
 Go 服务可在 `server/` 目录执行 `go test ./...`；本机运行方式见 `server/README.md`。
 
-Flutter 客户端在 `client/` 目录执行 `flutter pub get`、`flutter analyze`、`flutter test`。Android 构建需要 `ANDROID_HOME`（如 `C:\Android\sdk`）与 **JDK 17**：AGP 8.1.0 在 JDK 21 下 `jlink` 会因 `core-for-system-modules.jar` 报 `ModuleTarget is malformed`，JDK 25 与 Gradle 8.3 也不兼容；`flutter build apk --debug` 已用 JDK 17 构建成功。Windows 构建需要完整的 Visual Studio 2022 C++ 工具链，当前开发机尚未安装完成，构建未验证。语音层固定 `livekit_client 2.3.3` 与 `flutter_webrtc 0.12.5+hotfix.2`（兼容 Flutter 3.24 / Dart 3.5；更高版本要求 Dart 3.6+ 或使用 Flutter 3.27+ 的纹理接口）。
+Flutter 客户端在 `client/` 目录执行 `flutter pub get`、`flutter analyze`、`flutter test`。Android 构建需要 `ANDROID_HOME`（如 `C:\Android\sdk`）与 **JDK 17**：AGP 8.1.0 在 JDK 21 下 `jlink` 会因 `core-for-system-modules.jar` 报 `ModuleTarget is malformed`，JDK 25 与 Gradle 8.3 也不兼容；`flutter build apk --debug` 已用 JDK 17 构建成功。Windows 构建需要完整的 Visual Studio 2022 C++ 工具链（BuildTools 的「使用 C++ 的桌面开发」+ CMake 组件）。
+
+本机已验证的 Windows Release 构建方式（VS 生成器在本机会卡在 MSBuild 的 tracker/link 环节，改用 Ninja）：
+
+```powershell
+# 1) 先生成 Flutter 引擎与 AOT 产物（Ninja 不会自动串行等待 flutter_windows.dll.lib）
+cmake -S client\windows -B client\build\windows_ninja -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_MAKE_PROGRAM="<VS BuildTools>\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe" `
+  -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl   # 需先 call vcvars64.bat
+cmake --build client\build\windows_ninja --target flutter_assemble
+# 2) 编译并安装到 client\build\windows_ninja\runner
+cmake --build client\build\windows_ninja --target install -- -j 8
+```
+
+已知两个 Ninja 兼容性修正（仓库与 pub 缓存各一处）：`client/windows/CMakeLists.txt` 的 `/wd"4100"` 已改为 `/wd4100`；`audioplayers_windows` 插件的 `windows/CMakeLists.txt` 把 WIL 的 `Microsoft.Windows.ImplementationLibrary.targets` 改为 include 目录（原文件备份在 `dist/patches/`）。
+
+以上步骤已封装为 `tools/windows-build.ps1`（会自动重建插件符号链接、修正 WIL 依赖、按需注入控制平面地址）：
+
+```powershell
+.\tools\windows-build.ps1                                                    # 无地址版（启动显示引导页）
+.\tools\windows-build.ps1 -ApiBaseUrl http://127.0.0.1:8791                  # 指向本地控制平面的联调版
+.\tools\windows-build.ps1 -ApiBaseUrl https://voice-api.example.com          # 指向已部署的控制平面
+```
+
+Flutter SDK 固定在本机 `D:\Tools\flutter`（3.24.5 / Dart 3.5.4）。
+
+### 本地控制平面联调（不依赖 Cloudflare 账号）
+
+```powershell
+cd control-plane\worker
+npx wrangler@4 d1 migrations apply zfvoice-control-plane-local --local -c wrangler.local.toml
+npx wrangler@4 dev --port 8791 --ip 127.0.0.1 -c wrangler.local.toml
+```
+
+`wrangler.local.toml` 与 `.dev.vars` 均为本机联调专用、已被 `.gitignore` 忽略；本地 D1 数据在 `control-plane\worker\.wrangler\state\`。客户端用上面的 `-ApiBaseUrl http://127.0.0.1:8791` 构建后即可注册/登录（回环地址允许 http）。语音层固定 `livekit_client 2.3.3` 与 `flutter_webrtc 0.12.5+hotfix.2`（兼容 Flutter 3.24 / Dart 3.5；更高版本要求 Dart 3.6+ 或使用 Flutter 3.27+ 的纹理接口）。
+
+### 生产部署（Cloudflare，已完成）
+
+线上控制平面：`https://zfvoice-control-plane.zfsn114514.workers.dev`（Worker 名 `zfvoice-control-plane`，D1 库同名，区域 APAC，cron `*/10 * * * *`）。
+
+```powershell
+cd control-plane\worker
+npx wrangler@4 d1 migrations apply zfvoice-control-plane --remote -c wrangler.prod.toml
+npx wrangler@4 secret put LIVEKIT_API_KEY   -c wrangler.prod.toml   # 需与自托管 LiveKit 的 key 一致
+npx wrangler@4 secret put LIVEKIT_API_SECRET -c wrangler.prod.toml
+npx wrangler@4 secret put UPLOAD_TOKEN_SECRET -c wrangler.prod.toml
+npx wrangler@4 deploy -c wrangler.prod.toml
+```
+
+发布包：`.\tools\windows-build.ps1 -ApiBaseUrl https://zfvoice-control-plane.zfsn114514.workers.dev`，产物复制 `client\build\windows_ninja\runner` → `dist\ZFVoice-Windows-Cloud\`，双击 `zfvoice_client.exe` 直接是登录页。
+
+待办：① 自托管 LiveKit 主机与上面的 `LIVEKIT_API_KEY/SECRET` 对齐后才能真正进房；② OAuth 登录需在 Google/GitHub/Steam 注册应用并填 `OAUTH_ALLOWED_REDIRECT_URIS`；③ 若要自定义域名，需把域名接入 Cloudflare DNS 后再绑 Worker 路由。
+
+### 账号体系：与网页 ZF 语音同源（已完成一次性迁移）
+
+两边共用同一批账号，但**数据库是分开的**：网页 ZF 语音在 `zfsn-db` 的 `voice_users`，新应用在 `zfvoice-control-plane` 的 `accounts`。已用仓库自带的迁移工具把旧账号一次性搬过来：
+
+```powershell
+# 1) 导出旧库与新库（只读）
+npx wrangler@4 d1 export zfsn-db --remote -c wrangler.prod.toml --output dist\migration\legacy-site.sql
+npx wrangler@4 d1 export zfvoice-control-plane --remote -c wrangler.prod.toml --output dist\migration\target-cloud.sql
+# 2) 用 SQL 重建为本地 SQLite（node:sqlite 的 exec 可直接执行导出的脚本）
+# 3) 迁移（先 --dry-run 看报告，再正式执行）
+node control-plane\tools\legacy-account-migration.mjs --legacy dist\migration\legacy.db --target dist\migration\target.db --dry-run
+node control-plane\tools\legacy-account-migration.mjs --legacy dist\migration\legacy.db --target dist\migration\target.db
+# 4) 把 accounts / oauth_identities 生成为 INSERT 语句，再写回线上
+npx wrangler@4 d1 execute zfvoice-control-plane --remote -c wrangler.prod.toml --file dist\migration\import-cloud.sql
+```
+
+- 旧库 27 条 `voice_users`：5 个真实账号（`111`、`aaa`、`admin`、`jumpsh`、`zfsn`）已迁移，22 个游客账号按设计跳过。
+- 密码沿用旧 PBKDF2-HMAC-SHA512 记录（`pbkdf2-sha512$<iter>$<saltHex>$<hashHex>`），`accounts.js` 验证通过后自动升级为 `pbkdf2-sha256`；已用线上临时账号实测登录 200 且哈希被升级。
+- 旧会话不迁移：网页 Cookie 里的 token 与客户端 token 格式不同，直接重新登录即可。
+- 注意：迁移是单向快照。之后网页端改密码、新注册**不会**同步到新库；要做到真正单一账号源，需要把控制平面的身份层改成直接读 `voice_users`（较大改造）。
+
+### 媒体节点：复用网站已在跑的 LiveKit
+
+新应用不额外装一套 LiveKit，直接复用网站 ZF 语音那套：
+
+- 节点：`D:\ZFSNwebsite\tools\livekit\livekit-server.exe`（v1.14.1，API 7880、RTC TCP 7881、UDP 50000）
+- 入口：`wss://voice.zfsnnb.dpdns.org`（Cloudflare Tunnel `zf-voice`）
+- Worker 的 `LIVEKIT_API_KEY/SECRET` 已改成与该节点 `livekit.yaml` 一致；实测 Worker 签发的 join token 在 `/rtc/validate` 返回 200。
+
+### 主机接入（一条命令）
+
+```powershell
+.\tools\host-setup.ps1 -Username <你的账号> -InstallService
+```
+
+脚本会登录、创建（或复用）服务器、把 `livekitUrl` 指到媒体节点、建默认频道「大厅」，然后以 LocalSystem 安装 `ZFVoiceHost` 服务并写入注册环境变量：
+
+| 服务环境变量 | 值 |
+| --- | --- |
+| `ZFVOICE_CONTROL_PLANE_URL` | `https://zfvoice-control-plane.zfsn114514.workers.dev` |
+| `ZFVOICE_ENROLLMENT_TOKEN` | 创建服务器时返回的一次性令牌 |
+| `ZFVOICE_LIVEKIT_URL` | `wss://voice.zfsnnb.dpdns.org` |
+| `ZFVOICE_LIVEKIT_EXTERNAL` | `1`（本机不再自建 LiveKit，避免与 7880 冲突） |
+
+`ZFVOICE_LIVEKIT_EXTERNAL=1` 是本次新增的能力：跳过分发 LiveKit 子进程，只做注册、心跳与文件数据面。主机状态里 `livekit.managed=false`、`registration.state=registered` 即为正常。

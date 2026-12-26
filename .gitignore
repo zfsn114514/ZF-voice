@@ -46,3 +46,17 @@ server/bin/
 # 本地测试日志
 .full.txt
 client/.full.txt
+
+# Local control-plane dev
+.dev.vars
+.wrangler/
+control-plane/worker/wrangler.local.toml
+
+control-plane/worker/wrangler.prod.toml
+
+# 构建产物与本地工具缓存
+dist/
+__pycache__/
+*.pyc
+.workbuddy/
+

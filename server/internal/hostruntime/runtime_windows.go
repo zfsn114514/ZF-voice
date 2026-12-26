@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/zfsn114514/ZF-voice/server/internal/config"
 	"github.com/zfsn114514/ZF-voice/server/internal/livekit"
@@ -26,7 +27,24 @@ type storedCredentials struct {
 // A LiveKit startup or supervision failure is reported through host.status
 // while the management API remains alive for diagnostics and retries.
 func Run(ctx context.Context, cfg config.Config, version string) error {
+	// ZFVOICE_LIVEKIT_EXTERNAL=1 runs the host without supervising a local
+	// LiveKit process: media is served by an already deployed node (for example
+	// the one behind an existing wss:// endpoint) while this process only
+	// registers with the control plane, heartbeats and serves the data plane.
+	if liveKitExternal() {
+		return runWithSupervisor(ctx, cfg, version, "windows-service", nil)
+	}
 	return runWithSupervisor(ctx, cfg, version, "windows-service", runLiveKitWithTracker)
+}
+
+// liveKitExternal reports whether the media node is managed outside this host.
+func liveKitExternal() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ZFVOICE_LIVEKIT_EXTERNAL"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 func runLiveKit(ctx context.Context) error {
@@ -88,7 +106,33 @@ func runLiveKitWithTracker(ctx context.Context, tracker *livekit.StatusTracker) 
 	return livekit.SuperviseWithStatus(ctx, process, policy, tracker)
 }
 
+// loadOrCreateCredentials returns the LiveKit API credentials used to render
+// livekit.yaml. ZFVOICE_LIVEKIT_API_KEY / ZFVOICE_LIVEKIT_API_SECRET take
+// precedence so a self-hosted node can be pinned to the credentials the control
+// plane signs media tokens with; the values are then persisted through DPAPI so
+// the service keeps the same identity on later starts without the environment.
 func loadOrCreateCredentials() (livekit.Credentials, error) {
+	if envKey := strings.TrimSpace(os.Getenv("ZFVOICE_LIVEKIT_API_KEY")); envKey != "" {
+		envSecret := strings.TrimSpace(os.Getenv("ZFVOICE_LIVEKIT_API_SECRET"))
+		if envSecret == "" {
+			return livekit.Credentials{}, errors.New("ZFVOICE_LIVEKIT_API_SECRET is required when ZFVOICE_LIVEKIT_API_KEY is set")
+		}
+		if len(envKey) < 3 || len(envKey) > 128 || strings.ContainsAny(envKey, " \t\r\n:") {
+			return livekit.Credentials{}, errors.New("ZFVOICE_LIVEKIT_API_KEY is not a valid API key")
+		}
+		// LiveKit requires at least 32 bytes of secret material.
+		if len(envSecret) < 32 {
+			return livekit.Credentials{}, errors.New("ZFVOICE_LIVEKIT_API_SECRET must be at least 32 bytes")
+		}
+		credentials := livekit.Credentials{APIKey: envKey, APISecret: envSecret}
+		if data, err := json.Marshal(storedCredentials{APIKey: credentials.APIKey, APISecret: credentials.APISecret}); err == nil {
+			// Best effort: a console-mode run may be unable to write the
+			// LocalSystem DPAPI blob, which must not block startup.
+			_ = secretstore.SaveDefault(data)
+		}
+		return credentials, nil
+	}
+
 	data, err := secretstore.LoadDefault()
 	if err == nil {
 		var stored storedCredentials
