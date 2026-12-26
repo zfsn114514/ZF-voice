@@ -294,4 +294,42 @@ void main() {
     expect(find.byKey(const Key('server-members-no-match')), findsOneWidget);
     expect(find.text('Carol'), findsNothing);
   });
+
+  testWidgets('按角色与封禁状态筛选成员', (WidgetTester tester) async {
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/servers/$kServerId/members') {
+          return jsonResponse(pageBody(members()));
+        }
+        return errorResponse('not_found', 'unexpected path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await pumpMembers(tester, session: session);
+    expect(find.text('匹配 5 / 5'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('server-members-filter-admins')));
+    await tester.pumpAndSettle();
+    expect(find.text('匹配 2 / 5'), findsOneWidget);
+    expect(find.text('Alice'), findsOneWidget);
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('Carol'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('server-members-filter-banned')));
+    await tester.pumpAndSettle();
+    expect(find.text('匹配 1 / 5'), findsOneWidget);
+    expect(find.text('Eve'), findsOneWidget);
+    expect(find.text('Alice'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('server-members-filter-members')));
+    await tester.pumpAndSettle();
+    expect(find.text('匹配 3 / 5'), findsOneWidget);
+    expect(find.text('Carol'), findsOneWidget);
+    expect(find.text('Dave'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('server-members-filter-all')));
+    await tester.pumpAndSettle();
+    expect(find.text('匹配 5 / 5'), findsOneWidget);
+  });
 }

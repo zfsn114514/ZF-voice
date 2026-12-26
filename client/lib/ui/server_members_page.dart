@@ -14,6 +14,8 @@ import 'package:zfvoice_client/state/app_session_controller.dart';
 
 enum _MemberAction { promote, demote, mute, unmute, ban, unban, kick }
 
+enum _MemberFilter { all, admins, members, banned }
+
 class ServerMembersPage extends StatefulWidget {
   const ServerMembersPage({
     super.key,
@@ -33,6 +35,7 @@ class ServerMembersPage extends StatefulWidget {
 class _ServerMembersPageState extends State<ServerMembersPage> {
   final List<Member> _members = <Member>[];
   String _query = '';
+  _MemberFilter _filter = _MemberFilter.all;
   String? _nextCursor;
   bool _hasMore = false;
   bool _loading = true;
@@ -259,18 +262,47 @@ class _ServerMembersPageState extends State<ServerMembersPage> {
     );
   }
 
+  Widget _filterChip({
+    required String key,
+    required String label,
+    required _MemberFilter value,
+  }) {
+    return ChoiceChip(
+      key: Key(key),
+      label: Text(label),
+      selected: _filter == value,
+      onSelected: (_) => setState(() => _filter = value),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
     final String query = _query.trim().toLowerCase();
-    final List<Member> visibleMembers = query.isEmpty
-        ? _members
-        : <Member>[
-            for (final Member member in _members)
-              if ((member.nickname ?? '').toLowerCase().contains(query) ||
-                  member.userId.toLowerCase().contains(query))
-                member,
-          ];
+    final DateTime now = DateTime.now();
+    bool matchesFilter(Member member) {
+      switch (_filter) {
+        case _MemberFilter.all:
+          return true;
+        case _MemberFilter.admins:
+          return member.role == ServerRole.owner ||
+              member.role == ServerRole.admin;
+        case _MemberFilter.members:
+          return member.role == ServerRole.member ||
+              member.role == ServerRole.guest;
+        case _MemberFilter.banned:
+          return member.bannedUntil?.isAfter(now) ?? false;
+      }
+    }
+
+    final List<Member> visibleMembers = <Member>[
+      for (final Member member in _members)
+        if (matchesFilter(member) &&
+            (query.isEmpty ||
+                (member.nickname ?? '').toLowerCase().contains(query) ||
+                member.userId.toLowerCase().contains(query)))
+          member,
+    ];
     return Scaffold(
       key: const Key('server-members-page'),
       appBar: AppBar(
@@ -337,6 +369,37 @@ class _ServerMembersPageState extends State<ServerMembersPage> {
                                   setState(() => _query = value),
                             ),
                           ),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: <Widget>[
+                                _filterChip(
+                                  key: 'server-members-filter-all',
+                                  label: '全部',
+                                  value: _MemberFilter.all,
+                                ),
+                                const SizedBox(width: 8),
+                                _filterChip(
+                                  key: 'server-members-filter-admins',
+                                  label: '管理员',
+                                  value: _MemberFilter.admins,
+                                ),
+                                const SizedBox(width: 8),
+                                _filterChip(
+                                  key: 'server-members-filter-members',
+                                  label: '成员',
+                                  value: _MemberFilter.members,
+                                ),
+                                const SizedBox(width: 8),
+                                _filterChip(
+                                  key: 'server-members-filter-banned',
+                                  label: '封禁中',
+                                  value: _MemberFilter.banned,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           if (_members.isNotEmpty && visibleMembers.isEmpty)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 24),
