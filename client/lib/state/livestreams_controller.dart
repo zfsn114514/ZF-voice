@@ -5,6 +5,9 @@ import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/async_controller.dart';
 
+/// 直播广场的本地状态筛选。
+enum LivestreamScope { all, live, upcoming, ended }
+
 class LivestreamsController extends AsyncController {
   LivestreamsController(super.session);
 
@@ -24,6 +27,20 @@ class LivestreamsController extends AsyncController {
   /// 当前搜索词（已去首尾空白）。
   String get query => _query;
 
+  LivestreamScope _scope = LivestreamScope.all;
+
+  /// 当前直播状态筛选。
+  LivestreamScope get scope => _scope;
+
+  /// 更新状态筛选；只过滤已加载直播。
+  void setScope(LivestreamScope value) {
+    if (value == _scope) {
+      return;
+    }
+    _scope = value;
+    notifyListeners();
+  }
+
   /// 更新搜索词；只过滤已加载直播。
   void setQuery(String value) {
     final String next = value.trim();
@@ -34,18 +51,32 @@ class LivestreamsController extends AsyncController {
     notifyListeners();
   }
 
-  /// 按标题或服务器名过滤后的直播列表。
+  /// 按标题/服务器名与状态过滤后的直播列表。
   List<Livestream> get visibleItems {
-    if (_query.isEmpty) {
-      return items;
-    }
     final String needle = _query.toLowerCase();
     return <Livestream>[
       for (final Livestream livestream in _items)
-        if (livestream.title.toLowerCase().contains(needle) ||
-            livestream.serverName.toLowerCase().contains(needle))
+        if ((needle.isEmpty ||
+                livestream.title.toLowerCase().contains(needle) ||
+                livestream.serverName.toLowerCase().contains(needle)) &&
+            _matchesScope(livestream))
           livestream,
     ];
+  }
+
+  bool _matchesScope(Livestream livestream) {
+    switch (_scope) {
+      case LivestreamScope.all:
+        return true;
+      case LivestreamScope.live:
+        return livestream.state == LivestreamState.live;
+      case LivestreamScope.upcoming:
+        return livestream.state == LivestreamState.requested ||
+            livestream.state == LivestreamState.approved;
+      case LivestreamScope.ended:
+        return livestream.state == LivestreamState.ended ||
+            livestream.state == LivestreamState.offline;
+    }
   }
 
   Livestream? _detail;
@@ -75,7 +106,8 @@ class LivestreamsController extends AsyncController {
     }
     _loadingMore = true;
     notifyListeners();
-    final Result<Page<Livestream>> result = await session.client.livestreams.discover(
+    final Result<Page<Livestream>> result =
+        await session.client.livestreams.discover(
       cursor: cursor,
       limit: pageLimit,
     );
@@ -114,7 +146,8 @@ class LivestreamsController extends AsyncController {
     required String title,
   }) async {
     beginAction();
-    final Result<LivestreamRequest> result = await session.client.livestreams.request(
+    final Result<LivestreamRequest> result =
+        await session.client.livestreams.request(
       serverId,
       CreateLivestreamRequestRequest(channelId: channelId, title: title),
     );

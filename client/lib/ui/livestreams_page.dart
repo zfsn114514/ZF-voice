@@ -334,6 +334,30 @@ class LivestreamsPage extends StatelessWidget {
                 ),
               ),
             ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: <Widget>[
+                  for (final (LivestreamScope scope, String label)
+                      in <(LivestreamScope, String)>[
+                    (LivestreamScope.all, '全部'),
+                    (LivestreamScope.live, '直播中'),
+                    (LivestreamScope.upcoming, '待开播'),
+                    (LivestreamScope.ended, '已结束'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        key: Key('livestream-scope-${scope.name}'),
+                        label: Text(label),
+                        selected: controller.scope == scope,
+                        onSelected: (_) => controller.setScope(scope),
+                      ),
+                    ),
+                ],
+              ),
+            ),
             if (controller.errorText != null &&
                 controller.status == ViewStatus.ready)
               Padding(

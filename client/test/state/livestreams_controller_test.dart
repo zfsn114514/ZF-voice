@@ -15,7 +15,8 @@ void main() {
     final Map<String, Object?> second = Map<String, Object?>.from(first)
       ..['livestreamId'] = '019a0000-0000-7000-8000-0000000000bb'
       ..['title'] = '深夜电台'
-      ..['serverName'] = '柏林语音站';
+      ..['serverName'] = '柏林语音站'
+      ..['state'] = 'ended';
     final AppSessionController session = await loggedInController(
       onSend: (ApiHttpRequest request) => jsonResponse(<String, Object?>{
         'items': <Object?>[first, second],
@@ -39,6 +40,15 @@ void main() {
     expect(controller.visibleItems.single.title, 'Live Coding');
 
     controller.setQuery('  ');
+    expect(controller.visibleItems, hasLength(2));
+
+    controller.setScope(LivestreamScope.live);
+    expect(controller.visibleItems.single.title, 'Live Coding');
+    controller.setScope(LivestreamScope.ended);
+    expect(controller.visibleItems.single.title, '深夜电台');
+    controller.setScope(LivestreamScope.upcoming);
+    expect(controller.visibleItems, isEmpty);
+    controller.setScope(LivestreamScope.all);
     expect(controller.visibleItems, hasLength(2));
   });
 

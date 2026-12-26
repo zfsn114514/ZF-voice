@@ -203,4 +203,46 @@ void main() {
     expect(find.byKey(const Key('livestream-request-error')), findsOneWidget);
     expect(find.byKey(const Key('livestream-title')), findsOneWidget);
   });
+
+  testWidgets('按直播状态筛选列表', (WidgetTester tester) async {
+    final Map<String, Object?> live = loadExampleJson('livestream');
+    final String liveId = live['livestreamId']! as String;
+    final Map<String, Object?> ended = Map<String, Object?>.from(live)
+      ..['livestreamId'] = '019a0000-0000-7000-8000-0000000000cc'
+      ..['title'] = '深夜电台'
+      ..['state'] = 'ended';
+    final String endedId = ended['livestreamId']! as String;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) => jsonResponse(<String, Object?>{
+        'items': <Object?>[live, ended],
+        'nextCursor': null,
+        'hasMore': false,
+      }),
+    );
+    addTearDown(session.dispose);
+    final LivestreamsController controller = LivestreamsController(session);
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LivestreamsPage(session: session, controller: controller),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('livestream-$liveId')), findsOneWidget);
+    expect(find.byKey(Key('livestream-$endedId')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('livestream-scope-ended')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('livestream-$liveId')), findsNothing);
+    expect(find.byKey(Key('livestream-$endedId')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('livestream-scope-live')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('livestream-$liveId')), findsOneWidget);
+    expect(find.byKey(Key('livestream-$endedId')), findsNothing);
+  });
 }
