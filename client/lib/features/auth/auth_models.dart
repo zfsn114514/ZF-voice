@@ -40,7 +40,7 @@ class AuthUser {
         displayName:
             json['displayName']?.toString() ?? json['name']?.toString() ?? '',
         role: _roleFromJson(json['role']),
-        avatarUrl: json['avatar']?.toString(),
+        avatarUrl: json['avatarUrl']?.toString() ?? json['avatar']?.toString(),
       );
 
   Map<String, Object?> toJson() => <String, Object?>{

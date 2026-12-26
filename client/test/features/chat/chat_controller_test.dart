@@ -35,7 +35,7 @@ class _FakeTransport implements ChatTransport {
 ChatController _controller(_FakeTransport transport, {String selfId = ''}) {
   return ChatController(
     cache: InMemoryMessageCache(),
-    transportFactory: (_) async => transport,
+    transportFactory: (String url, String? token) async => transport,
   );
 }
 

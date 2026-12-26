@@ -77,6 +77,19 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 本地会话信息更新（如头像 / 昵称）后同步刷新并落盘。
+  Future<void> updateUser(AuthUser user) async {
+    final AuthSession? session = _session;
+    if (session == null) return;
+    _session = AuthSession(
+      token: session.token,
+      user: user,
+      expiresAt: session.expiresAt,
+    );
+    await _store.save(_session!);
+    notifyListeners();
+  }
+
   /// 退出登录：清本地会话；网络失败不影响本地已清态。
   Future<void> logout() async {
     await _store.clear();

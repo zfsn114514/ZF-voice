@@ -2,6 +2,7 @@
 /// 本地选图 → 居中裁方形 → 缩放到 256×256 → 编码；不提供 URL 输入。
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -55,9 +56,12 @@ abstract final class AvatarProcessor {
     return AvatarProcessResult(bytes: bytes, mime: 'image/png');
   }
 
+  /// 编码为 dataURL（站点 `PATCH /api/voice/me {avatar: dataURL}` 契约）。
+  static String toDataUrl(AvatarProcessResult result) =>
+      'data:${result.mime};base64,${base64Encode(result.bytes)}';
+
   /// 校验图片魔数（不信任扩展名）。
-  static bool hasSupportedMagicBytes(Uint8List bytes) {
-    if (bytes.length < 12) return false;
+  static bool hasSupportedMagicBytes(Uint8List bytes) {    if (bytes.length < 12) return false;
     // JPEG
     if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return true;
     // PNG

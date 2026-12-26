@@ -234,6 +234,7 @@ class RoomController extends ChangeNotifier {
           channelId: channelId,
           wsUrl: joinResult.wsUrl!,
           selfId: _auth.user?.id,
+          bearerToken: token,
         );
       }
       _notify();

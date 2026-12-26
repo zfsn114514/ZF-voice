@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,20 @@ void main() {
         () => AvatarProcessor.process(oversized),
         throwsA(isA<AvatarProcessException>()),
       );
+    });
+
+    test('toDataUrl 输出 PNG dataURL，base64 可解码回处理后字节', () {
+      final img.Image source = img.Image(width: 320, height: 320);
+      img.fill(source, color: img.ColorRgb8(200, 90, 90));
+      final AvatarProcessResult result =
+          AvatarProcessor.process(Uint8List.fromList(img.encodePng(source)));
+
+      final String url = AvatarProcessor.toDataUrl(result);
+
+      const String prefix = 'data:image/png;base64,';
+      expect(url, startsWith(prefix));
+      final Uint8List decoded = base64Decode(url.substring(prefix.length));
+      expect(decoded, equals(result.bytes));
     });
   });
 }

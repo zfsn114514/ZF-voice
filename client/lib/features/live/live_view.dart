@@ -11,9 +11,11 @@ import '../../design/components/panel.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../auth/auth_controller.dart';
+import '../voice/voice_screen_view.dart';
 import 'broadcast_controller.dart';
 import 'live_api.dart';
 import 'live_feed_controller.dart';
+import 'live_media_session.dart';
 import 'live_policy.dart';
 
 class LiveView extends StatefulWidget {
@@ -37,6 +39,7 @@ class LiveView extends StatefulWidget {
 class _LiveViewState extends State<LiveView> {
   final TextEditingController _title = TextEditingController();
   LiveQuality _quality = LivePolicy.defaultQuality;
+  LivePublishSource _source = LivePublishSource.camera;
   String? _titleError;
 
   @override
@@ -64,6 +67,7 @@ class _LiveViewState extends State<LiveView> {
       await widget.broadcast.start(
         title: _title.text,
         quality: _quality,
+        source: _source,
       );
       if (mounted) ZFToast.show(context, '直播已开始');
     } on ApiFailure catch (err) {
@@ -123,7 +127,9 @@ class _LiveViewState extends State<LiveView> {
                     titleController: _title,
                     titleError: _titleError,
                     quality: _quality,
+                    source: _source,
                     onQualityChanged: (LiveQuality q) => setState(() => _quality = q),
+                    onSourceChanged: (LivePublishSource s) => setState(() => _source = s),
                     onStart: _start,
                     onEnd: _end,
                     broadcast: widget.broadcast,
@@ -174,7 +180,9 @@ class _BroadcasterCard extends StatelessWidget {
     required this.titleController,
     required this.titleError,
     required this.quality,
+    required this.source,
     required this.onQualityChanged,
+    required this.onSourceChanged,
     required this.onStart,
     required this.onEnd,
     required this.broadcast,
@@ -185,7 +193,9 @@ class _BroadcasterCard extends StatelessWidget {
   final TextEditingController titleController;
   final String? titleError;
   final LiveQuality quality;
+  final LivePublishSource source;
   final ValueChanged<LiveQuality> onQualityChanged;
+  final ValueChanged<LivePublishSource> onSourceChanged;
   final VoidCallback onStart;
   final VoidCallback onEnd;
   final BroadcastController broadcast;
@@ -221,6 +231,22 @@ class _BroadcasterCard extends StatelessWidget {
                 Wrap(
                   spacing: ZFSpacing.sm,
                   children: <Widget>[
+                    for (final MapEntry<LivePublishSource, String> entry in const <LivePublishSource, String>{
+                      LivePublishSource.camera: '摄像头',
+                      LivePublishSource.screen: '屏幕共享',
+                    }.entries)
+                      ChoiceChip(
+                        label: Text(entry.value,
+                            style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary)),
+                        selected: source == entry.key,
+                        onSelected: (_) => onSourceChanged(entry.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: ZFSpacing.sm),
+                Wrap(
+                  spacing: ZFSpacing.sm,
+                  children: <Widget>[
                     for (final LiveQuality q in LivePolicy.qualities)
                       ChoiceChip(
                         label: Text(q.label,
@@ -229,6 +255,11 @@ class _BroadcasterCard extends StatelessWidget {
                         onSelected: (_) => onQualityChanged(q),
                       ),
                   ],
+                ),
+                const SizedBox(height: ZFSpacing.xs),
+                Text(
+                  '屏幕共享上行不含系统音频，仅麦克风声音',
+                  style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption),
                 ),
                 const SizedBox(height: ZFSpacing.sm),
                 ZFButton(
@@ -271,6 +302,22 @@ class _LiveStatus extends StatelessWidget {
             child: Text(broadcast.notice!,
                 style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
           ),
+        const SizedBox(height: ZFSpacing.xs),
+        Row(
+          children: <Widget>[
+            Icon(
+              broadcast.publishingMic ? Icons.mic : Icons.mic_off,
+              size: 14,
+              color: broadcast.publishingMic ? ZFColors.online : ZFColors.muted,
+            ),
+            const SizedBox(width: ZFSpacing.xs),
+            Icon(
+              broadcast.publishingVideo ? Icons.videocam : Icons.videocam_off,
+              size: 14,
+              color: broadcast.publishingVideo ? ZFColors.online : ZFColors.muted,
+            ),
+          ],
+        ),
         const SizedBox(height: ZFSpacing.sm),
         ZFButton(label: '结束直播', variant: ZFButtonVariant.danger, onPressed: onEnd),
       ],
@@ -328,7 +375,7 @@ class _LiveTile extends StatelessWidget {
   }
 }
 
-/// 观看页：取订阅令牌；429 上限原样提示；画面区占位 + 全屏 / 弱网降级提示。
+/// 观看页：取订阅令牌 → 连 LiveKit 房订阅音视频轨道并真渲染；429 原样提示；断线可重试。
 class LiveWatchPage extends StatefulWidget {
   const LiveWatchPage({super.key, required this.api, required this.stream});
 
@@ -341,6 +388,7 @@ class LiveWatchPage extends StatefulWidget {
 
 class _LiveWatchPageState extends State<LiveWatchPage> {
   LiveCredentials? _credentials;
+  LiveWatchSession? _session;
   String? _error;
   bool _loading = true;
   bool _fullscreen = false;
@@ -348,24 +396,48 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
   @override
   void initState() {
     super.initState();
-    _loadToken();
+    _bootstrap();
   }
 
-  Future<void> _loadToken() async {
+  @override
+  void dispose() {
+    _session?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _bootstrap() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final LiveCredentials creds = await widget.api.watchToken(widget.stream.id);
       if (!mounted) return;
+      if (creds.livekitUrl == null || creds.livekitUrl!.isEmpty) {
+        throw const ApiFailure(code: 'protocol', message: '直播地址未下发，请稍后重试');
+      }
+      final LiveWatchSession session = LiveWatchSession();
+      _session = session;
+      await session.connect(url: creds.livekitUrl!, token: creds.token);
+      if (!mounted) return;
+      if (session.state == LiveMediaState.error) {
+        throw ApiFailure(code: 'media', message: session.errorMessage ?? '连接直播失败');
+      }
       setState(() {
         _credentials = creds;
         _loading = false;
       });
     } on ApiFailure catch (err) {
+      await _session?.disconnect();
+      _session = null;
       if (!mounted) return;
       setState(() {
         _error = err.safeMessage;
         _loading = false;
       });
     } on Object {
+      await _session?.disconnect();
+      _session = null;
       if (!mounted) return;
       setState(() {
         _error = '连接直播失败，请稍后重试';
@@ -377,6 +449,7 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final LiveWatchSession? session = _session;
     return Scaffold(
       backgroundColor: p.background,
       appBar: _fullscreen
@@ -406,7 +479,18 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
                             textAlign: TextAlign.center,
                             style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm)),
                         const SizedBox(height: ZFSpacing.md),
-                        ZFButton(label: '返回', onPressed: () => Navigator.of(context).pop()),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            ZFButton(label: '返回', onPressed: () => Navigator.of(context).pop()),
+                            const SizedBox(width: ZFSpacing.sm),
+                            ZFButton(
+                              label: '重试',
+                              variant: ZFButtonVariant.subtle,
+                              onPressed: _bootstrap,
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -419,11 +503,24 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
                         children: <Widget>[
                           ColoredBox(
                             color: Colors.black,
-                            child: const Center(
-                              child: Text('等待直播画面…',
+                            child: session == null
+                                ? const SizedBox.shrink()
+                                : ListenableBuilder(
+                                    listenable: session,
+                                    builder: (BuildContext context, _) =>
+                                        session.hasVideo
+                                            ? VoiceScreenView(track: session.videoTrack)
+                                            : const Center(
+                                                child: Text('等待直播画面…',
+                                                    style: TextStyle(color: ZFColors.muted)),
+                                              ),
+                                  ),
+                          ),
+                          if (session?.state == LiveMediaState.closed)
+                            const Center(
+                              child: Text('直播已断开',
                                   style: TextStyle(color: ZFColors.muted)),
                             ),
-                          ),
                           if (_fullscreen)
                             Positioned(
                               top: ZFSpacing.sm,

@@ -43,8 +43,24 @@ class IOChatTransport implements ChatTransport {
       StreamController<Map<String, Object?>>.broadcast();
 
   /// 建立连接；[url] 为 join 返回的完整 `wsUrl`（含 ticket）。
-  static Future<IOChatTransport> connect(String url) async {
-    final WebSocket socket = await WebSocket.connect(url);
+  ///
+  /// 鉴权回退：票据握手失败（4401/401）时，若带了 [bearerToken]（互信 JWT），
+  /// 改用 `Authorization: Bearer` 头重试一次；两条链路都失败才抛出。
+  static Future<IOChatTransport> connect(
+    String url, {
+    String? bearerToken,
+  }) async {
+    WebSocket socket;
+    final String? token = bearerToken;
+    try {
+      socket = await WebSocket.connect(url);
+    } on Object {
+      if (token == null || token.isEmpty) rethrow;
+      socket = await WebSocket.connect(
+        url,
+        headers: <String, String>{'Authorization': 'Bearer $token'},
+      );
+    }
     final Completer<void> done = Completer<void>();
     socket.done.whenComplete(done.complete);
     return IOChatTransport._(socket, done);

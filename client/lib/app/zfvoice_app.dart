@@ -30,11 +30,17 @@ import '../features/live/broadcast_controller.dart';
 import '../features/live/live_api.dart';
 import '../features/live/live_feed_controller.dart';
 import '../features/live/live_view.dart';
+import '../features/profile/profile_api.dart';
+import '../features/profile/profile_controller.dart';
+import '../features/profile/profile_pane.dart';
 import '../features/room/rejoin_store.dart';
 import '../features/room/room_api.dart';
 import '../features/room/room_controller.dart';
+import '../features/control_plane/api_transport.dart';
+import '../features/update/update_checker.dart';
 import '../features/voice/livekit_voice_gateway.dart';
 import '../features/voice/voice_settings.dart';
+import '../state/appearance_controller.dart';
 import 'app_shell.dart';
 
 class ZFVoiceApp extends StatefulWidget {
@@ -72,6 +78,10 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
   late final LiveFeedController _liveFeed;
   late final BroadcastController _broadcast;
   late final VideoBackgroundController _backgroundController;
+  late final AppearanceController _appearance;
+  late final ProfileApi _profileApi;
+  late final ProfileController _profile;
+  late final UpdateChecker _updateChecker;
   BuildContext? _panelContext;
 
   @override
@@ -114,6 +124,14 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     _liveFeed = LiveFeedController(api: _liveApi);
     _broadcast = BroadcastController(api: _liveApi);
     _backgroundController = VideoBackgroundController();
+    _appearance = AppearanceController();
+    unawaited(_appearance.load());
+    _profileApi = ProfileApi(
+      siteBaseUrl: site,
+      tokenProvider: () => _auth.isAuthenticated ? _auth.token : null,
+    );
+    _profile = ProfileController(api: _profileApi, auth: _auth);
+    _updateChecker = UpdateChecker(transport: IoApiTransport());
     _auth.addListener(_onAuthChanged);
     unawaited(_channels.loadCache());
     unawaited(_bootstrap.loadCache());
@@ -146,9 +164,13 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     _room.dispose();
     _liveFeed.dispose();
     _broadcast.dispose();
+    _appearance.dispose();
+    _profile.dispose();
+    _updateChecker.dispose();
     _channelsApi.close();
     _roomApi.close();
     _liveApi.close();
+    _profileApi.close();
     if (widget.authController == null) _authApi.close();
     if (widget.bootstrapApi == null) _bootstrapApi.close();
     super.dispose();
@@ -257,7 +279,15 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
           return Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            const ZFVideoBackground(),
+            ListenableBuilder(
+              listenable: _appearance,
+              builder: (BuildContext context, _) => ZFVideoBackground(
+                imagePath: _appearance.backgroundPath,
+                opacity: _appearance.backgroundOpacity,
+                blur: _appearance.backgroundBlur,
+                maskOpacity: _appearance.backgroundMask,
+              ),
+            ),
             AppShell(
               auth: _auth,
               channels: _channels.channels,
@@ -269,6 +299,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
                 broadcast: _broadcast,
                 api: _liveApi,
                 auth: _auth,
+              ),
+              profilePane: _profilePane(),
+              onOpenProfile: () => showZFSheet<void>(
+                context: context,
+                title: '我的 / 设置',
+                builder: (_) => _profilePane(),
               ),
               onLoginEntry: () => _openAuthPanel(context),
               onChannelTap: _onChannelTap,
@@ -283,6 +319,13 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       ),
     );
   }
+
+  ProfilePane _profilePane() => ProfilePane(
+        profile: _profile,
+        appearance: _appearance,
+        updateChecker: _updateChecker,
+        auth: _auth,
+      );
 
   Future<void> _minimize() async {
     try {

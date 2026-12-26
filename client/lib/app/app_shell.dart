@@ -36,6 +36,8 @@ class AppShell extends StatefulWidget {
     this.channelsController,
     this.roomController,
     this.livePane,
+    this.profilePane,
+    this.onOpenProfile,
     this.onChannelTap,
     this.onOpenPreview,
     this.onDrag,
@@ -51,6 +53,8 @@ class AppShell extends StatefulWidget {
   final ChannelsController? channelsController;
   final RoomController? roomController;
   final Widget? livePane;
+  final Widget? profilePane;
+  final VoidCallback? onOpenProfile;
   final ValueChanged<ChannelSummary>? onChannelTap;
   final VoidCallback? onOpenPreview;
   final VoidCallback? onDrag;
@@ -95,6 +99,12 @@ class _AppShellState extends State<AppShell> {
                     if (widget.bootstrap != null)
                       _SyncStatusChip(bootstrap: widget.bootstrap!, onTap: _openSyncSheet),
                     ...widget.trailing,
+                    if (widget.onOpenProfile != null)
+                      IconButton(
+                        tooltip: '我的 / 设置',
+                        onPressed: widget.onOpenProfile,
+                        icon: const Icon(Icons.person_outline, size: 16),
+                      ),
                     _AuthStatusButton(auth: widget.auth, onLoginEntry: widget.onLoginEntry),
                   ],
                 ),
@@ -488,7 +498,8 @@ class _AppShellState extends State<AppShell> {
     if (room != null) return ChatView(room: room, auth: widget.auth);
     return _panePlaceholder(p, Icons.chat_bubble_outline, '聊天');
   }
-  Widget _profilePane(ZFPalette p) => _panePlaceholder(p, Icons.person_outline, '我的');
+  Widget _profilePane(ZFPalette p) =>
+      widget.profilePane ?? _panePlaceholder(p, Icons.person_outline, '我的');
 
   Widget _panePlaceholder(ZFPalette p, IconData icon, String text) => Center(
         child: Column(
@@ -507,6 +518,7 @@ class _AppShellState extends State<AppShell> {
       (Icons.room, '房间'),
       (Icons.chat_bubble_outline, '聊天'),
       (Icons.video_call_outlined, '直播'),
+      (Icons.person_outline, '我的'),
     ];
     final List<Widget> children = <Widget>[];
     for (int i = 0; i < items.length; i++) {

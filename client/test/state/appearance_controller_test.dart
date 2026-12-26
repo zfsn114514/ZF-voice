@@ -116,6 +116,37 @@ void main() {
     expect(restored.backgroundBlur, 8);
   });
 
+  test('视频背景路径与遮罩强度可持久化并回读', () async {
+    final _MemoryStore store = _MemoryStore();
+    final AppearanceController controller = AppearanceController(store: store);
+    addTearDown(controller.dispose);
+
+    await controller.setBackgroundVideoPath(r'C:\Videos\bg.mp4');
+    await controller.setBackgroundMask(0.7);
+
+    final AppearanceSettings saved = store.value!;
+    expect(saved.backgroundVideoPath, r'C:\Videos\bg.mp4');
+    expect(saved.backgroundMask, 0.7);
+
+    final AppearanceSettings restored = AppearanceSettings.fromJson(
+      saved.toJson(),
+    );
+    expect(restored.backgroundVideoPath, r'C:\Videos\bg.mp4');
+    expect(restored.backgroundMask, 0.7);
+    expect(restored.hasBackground, isTrue);
+  });
+
+  test('遮罩强度越界收敛到 0~1', () async {
+    final _MemoryStore store = _MemoryStore();
+    final AppearanceController controller = AppearanceController(store: store);
+    addTearDown(controller.dispose);
+
+    await controller.setBackgroundMask(3);
+    expect(controller.backgroundMask, 1);
+    await controller.setBackgroundMask(-1);
+    expect(controller.backgroundMask, 0);
+  });
+
   test('清除背景与越界参数收敛到允许区间', () async {
     final _MemoryStore store = _MemoryStore();
     final AppearanceController controller = AppearanceController(store: store);

@@ -1,7 +1,7 @@
-/// 开播控制器（FR-10 / AC-19）：登记开播、取推流令牌、30s 心跳、失败累计自动结束。
+/// 开播控制器（FR-10 / AC-19）：登记开播、取推流令牌、媒体发布、30s 心跳、失败累计自动结束。
 ///
-/// 媒体采集（摄像头 / 屏幕）与 LiveKit 发布轨道由语音网关链路负责，本控制器只维护
-/// 站点登记状态、心跳保活与结束登记；心跳连续失败达到阈值（3 次 ≈ 90 秒）自动结束。
+/// 站点登记状态、心跳保活与结束登记由本控制器维护；摄像头 / 屏幕与麦克风采集发布
+/// 走 [LivePublishSession]（LiveKit）。心跳连续失败达到阈值（3 次 ≈ 90 秒）自动结束。
 library;
 
 import 'dart:async';
@@ -10,22 +10,30 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/errors.dart';
 import 'live_api.dart';
+import 'live_media_session.dart';
 import 'live_policy.dart';
 
 /// 主播侧状态。
 enum BroadcastState { idle, starting, live, ending, ended, failed }
 
+/// 推流会话工厂：生产用真实 [LivePublishSession]，测试可注入桩实现。
+typedef PublishSessionFactory = LivePublishSession Function();
+
 class BroadcastController extends ChangeNotifier {
   BroadcastController({
     required LiveApi api,
     Timer Function(Duration duration, void Function() callback)? timerFactory,
+    PublishSessionFactory? publishSessionFactory,
   })  : _api = api,
-        _timerFactory = timerFactory ?? Timer.new;
+        _timerFactory = timerFactory ?? Timer.new,
+        _publishSessionFactory = publishSessionFactory;
 
   final LiveApi _api;
   final Timer Function(Duration, void Function()) _timerFactory;
+  final PublishSessionFactory? _publishSessionFactory;
 
   Timer? _heartbeatTimer;
+  LivePublishSession? _publishSession;
   bool _disposed = false;
 
   BroadcastState _state = BroadcastState.idle;
@@ -33,6 +41,7 @@ class BroadcastController extends ChangeNotifier {
   String? _room;
   String? _title;
   LiveQuality _quality = LivePolicy.defaultQuality;
+  LivePublishSource _source = LivePublishSource.camera;
   LiveCredentials? _publishCredentials;
   int _heartbeatFailures = 0;
   bool _autoEnded = false;
@@ -44,27 +53,35 @@ class BroadcastController extends ChangeNotifier {
   String? get room => _room;
   String? get title => _title;
   LiveQuality get quality => _quality;
+  LivePublishSource get source => _source;
   LiveCredentials? get publishCredentials => _publishCredentials;
   int get heartbeatFailures => _heartbeatFailures;
   bool get autoEnded => _autoEnded;
   String? get lastError => _lastError;
   String? get notice => _notice;
   bool get isLive => _state == BroadcastState.live;
+  bool get publishingMic => _publishSession?.micPublished ?? false;
+  bool get publishingVideo => _publishSession?.videoPublished ?? false;
 
   /// 校验标题；null 表示通过。
   String? validateTitle(String? raw) => LivePolicy.validateTitle(raw);
 
-  /// 开播：本地校验标题 → 登记 → 取推流令牌 → 启动心跳。
+  /// 选择推流视频源（摄像头 / 屏幕共享），下次发布生效。
+  void setSource(LivePublishSource source) => _source = source;
+
+  /// 开播：本地校验标题 → 登记 → 取推流令牌 → 连房发布 → 启动心跳。
   Future<void> start({
     required String title,
     String? channelId,
     LiveQuality? quality,
+    LivePublishSource? source,
   }) async {
     final String? reason = validateTitle(title);
     if (reason != null) {
       _fail(reason);
       throw ApiFailure(code: 'bad_request', message: reason);
     }
+    if (source != null) _source = source;
     _state = BroadcastState.starting;
     _lastError = null;
     _autoEnded = false;
@@ -86,9 +103,11 @@ class BroadcastController extends ChangeNotifier {
       _publishCredentials = publish;
       _heartbeatFailures = 0;
       _state = BroadcastState.live;
+      unawaited(_connectPublishSession(publish));
       _startHeartbeat();
     } on Object {
       // 登记成功但令牌/后续失败时，尽量回滚站点登记，避免残留脏直播行。
+      await _stopPublishSession();
       if (_liveId != null) {
         await _safeEnd(_liveId!);
       }
@@ -103,6 +122,7 @@ class BroadcastController extends ChangeNotifier {
     if (_liveId == null) return;
     _state = BroadcastState.ending;
     _stopHeartbeat();
+    await _stopPublishSession();
     _notify();
     await _safeEnd(_liveId!);
     _reset();
@@ -133,6 +153,33 @@ class BroadcastController extends ChangeNotifier {
     _notify();
   }
 
+  /// 连接推流房并发布麦克风 + 所选视频源；媒体失败不回滚站点登记，仅记录错误。
+  Future<void> _connectPublishSession(LiveCredentials publish) async {
+    final PublishSessionFactory? factory = _publishSessionFactory;
+    if (factory == null || publish.livekitUrl == null || publish.livekitUrl!.isEmpty) {
+      return;
+    }
+    final LivePublishSession session = factory();
+    _publishSession = session;
+    try {
+      await session.connect(url: publish.livekitUrl!, token: publish.token, source: _source);
+      await session.publishMic();
+      await session.publishVideo(spec: _specFromQuality(_quality));
+    } on Object catch (err) {
+      _lastError = err is ApiFailure ? err.safeMessage : '媒体发布失败，请检查摄像头/麦克风权限';
+      await _stopPublishSession();
+      _notify();
+    }
+  }
+
+  LiveQualitySpec _specFromQuality(LiveQuality q) => LiveQualitySpec(
+        width: q.width,
+        height: q.height,
+        fps: q.fps,
+        videoBitrate: q.videoBitrate,
+        audioBitrate: q.audioBitrate,
+      );
+
   void _startHeartbeat() {
     _stopHeartbeat();
     _heartbeatTimer = _timerFactory(LivePolicy.heartbeatInterval, _onHeartbeatTick);
@@ -149,10 +196,23 @@ class BroadcastController extends ChangeNotifier {
 
   Future<void> _autoEnd() async {
     _stopHeartbeat();
+    await _stopPublishSession();
     await _safeEnd(_liveId!);
     _autoEnded = true;
     _state = BroadcastState.ended;
     _notice = '心跳连续 ${LivePolicy.maxHeartbeatFailures} 次失败，直播已自动结束';
+  }
+
+  Future<void> _stopPublishSession() async {
+    final LivePublishSession? session = _publishSession;
+    _publishSession = null;
+    if (session != null) {
+      try {
+        await session.stop();
+      } finally {
+        session.dispose();
+      }
+    }
   }
 
   Future<void> _safeEnd(String liveId) async {
@@ -173,6 +233,7 @@ class BroadcastController extends ChangeNotifier {
 
   void _reset() {
     _stopHeartbeat();
+    unawaited(_stopPublishSession());
     _liveId = null;
     _room = null;
     _title = null;
@@ -189,6 +250,7 @@ class BroadcastController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _stopHeartbeat();
+    unawaited(_stopPublishSession());
     super.dispose();
   }
 }

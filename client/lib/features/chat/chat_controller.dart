@@ -12,7 +12,9 @@ import 'chat_socket.dart';
 import 'message_cache.dart';
 
 /// 传输工厂：生产环境用 `IOChatTransport.connect`，测试注入假实现。
-typedef ChatTransportFactory = Future<ChatTransport> Function(String wsUrl);
+/// 第二参为互信 JWT（票据链路失败时回退 Bearer 重试）。
+typedef ChatTransportFactory = Future<ChatTransport> Function(
+    String wsUrl, String? bearerToken);
 
 /// 控制器对外通知（踢人 / 被踢 / 系统提示等）。
 class ChatNotice {
@@ -27,7 +29,9 @@ class ChatController extends ChangeNotifier {
     required MessageCache cache,
     ChatTransportFactory? transportFactory,
   })  : _cache = cache,
-        _transportFactory = transportFactory ?? IOChatTransport.connect;
+        _transportFactory = transportFactory ??
+            ((String url, String? token) =>
+                IOChatTransport.connect(url, bearerToken: token));
 
   final MessageCache _cache;
   final ChatTransportFactory _transportFactory;
@@ -99,6 +103,7 @@ class ChatController extends ChangeNotifier {
     required String channelId,
     required String wsUrl,
     String? selfId,
+    String? bearerToken,
   }) async {
     await detach();
     _channelId = channelId;
@@ -111,7 +116,7 @@ class ChatController extends ChangeNotifier {
     await _loadLocalCache(channelId);
 
     try {
-      final ChatTransport transport = await _transportFactory(wsUrl);
+      final ChatTransport transport = await _transportFactory(wsUrl, bearerToken);
       _transport = transport;
       _connecting = false;
       _bindTransport(transport);

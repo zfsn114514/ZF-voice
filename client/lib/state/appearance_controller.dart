@@ -78,10 +78,15 @@ class AppearanceSettings {
     this.backgroundPath,
     this.backgroundOpacity = defaultBackgroundOpacity,
     this.backgroundBlur = 0,
+    this.backgroundMask = defaultBackgroundMask,
+    this.backgroundVideoPath,
   });
 
   /// 背景不透明度默认值：足以看见画面，又不至于压过前景文字。
   static const double defaultBackgroundOpacity = 0.35;
+
+  /// 遮罩强度默认值（0~1）：保证前景文字对比度。
+  static const double defaultBackgroundMask = 0.55;
 
   /// 允许的透明度下限，低于该值背景几乎不可见，容易让用户误以为未生效。
   static const double minBackgroundOpacity = 0.05;
@@ -95,11 +100,16 @@ class AppearanceSettings {
 
   /// 本机背景图片/GIF 绝对路径；为空表示使用纯色主题背景。
   final String? backgroundPath;
+
+  /// 本机视频背景绝对路径；优先于图片/GIF 背景。
+  final String? backgroundVideoPath;
   final double backgroundOpacity;
   final double backgroundBlur;
+  final double backgroundMask;
 
   bool get hasBackground =>
-      backgroundPath != null && backgroundPath!.trim().isNotEmpty;
+      (backgroundPath != null && backgroundPath!.trim().isNotEmpty) ||
+      (backgroundVideoPath != null && backgroundVideoPath!.trim().isNotEmpty);
 
   AppearanceSettings copyWith({
     AppAppearanceMode? mode,
@@ -109,6 +119,9 @@ class AppearanceSettings {
     bool clearBackground = false,
     double? backgroundOpacity,
     double? backgroundBlur,
+    double? backgroundMask,
+    String? backgroundVideoPath,
+    bool clearVideoBackground = false,
   }) {
     return AppearanceSettings(
       mode: mode ?? this.mode,
@@ -116,20 +129,26 @@ class AppearanceSettings {
       reduceMotion: reduceMotion ?? this.reduceMotion,
       backgroundPath:
           clearBackground ? null : (backgroundPath ?? this.backgroundPath),
+      backgroundVideoPath: clearVideoBackground
+          ? null
+          : (backgroundVideoPath ?? this.backgroundVideoPath),
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
       backgroundBlur: backgroundBlur ?? this.backgroundBlur,
+      backgroundMask: backgroundMask ?? this.backgroundMask,
     );
   }
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
-      'version': 2,
+      'version': 3,
       'mode': mode.name,
       'accent': accent.name,
       'reduceMotion': reduceMotion,
       'backgroundPath': backgroundPath,
+      'backgroundVideoPath': backgroundVideoPath,
       'backgroundOpacity': backgroundOpacity,
       'backgroundBlur': backgroundBlur,
+      'backgroundMask': backgroundMask,
     };
   }
 
@@ -137,11 +156,15 @@ class AppearanceSettings {
     final Object? rawPath = json['backgroundPath'];
     final String? path =
         rawPath is String && rawPath.trim().isNotEmpty ? rawPath.trim() : null;
+    final Object? rawVideo = json['backgroundVideoPath'];
+    final String? videoPath =
+        rawVideo is String && rawVideo.trim().isNotEmpty ? rawVideo.trim() : null;
     return AppearanceSettings(
       mode: AppAppearanceMode.fromStorage(json['mode']),
       accent: AppAppearanceAccent.fromStorage(json['accent']),
       reduceMotion: json['reduceMotion'] == true,
       backgroundPath: path,
+      backgroundVideoPath: videoPath,
       backgroundOpacity: _clampDouble(
         json['backgroundOpacity'],
         defaultBackgroundOpacity,
@@ -153,6 +176,12 @@ class AppearanceSettings {
         0,
         0,
         maxBackgroundBlur,
+      ),
+      backgroundMask: _clampDouble(
+        json['backgroundMask'],
+        defaultBackgroundMask,
+        0,
+        1,
       ),
     );
   }
@@ -233,9 +262,11 @@ class AppearanceController extends ChangeNotifier {
   AppAppearanceAccent get accent => _settings.accent;
   bool get reduceMotion => _settings.reduceMotion;
   String? get backgroundPath => _settings.backgroundPath;
+  String? get backgroundVideoPath => _settings.backgroundVideoPath;
   bool get hasBackground => _settings.hasBackground;
   double get backgroundOpacity => _settings.backgroundOpacity;
   double get backgroundBlur => _settings.backgroundBlur;
+  double get backgroundMask => _settings.backgroundMask;
   AppearanceSettings get settings => _settings;
 
   Future<void> load() async {
@@ -313,6 +344,44 @@ class AppearanceController extends ChangeNotifier {
       return;
     }
     _settings = _settings.copyWith(backgroundBlur: next);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// 设置视频背景；传 null 等于清除。
+  Future<void> setBackgroundVideoPath(String? path) async {    final String? normalized =
+        path == null || path.trim().isEmpty ? null : path.trim();
+    if (normalized == _settings.backgroundVideoPath) {
+      return;
+    }
+    _settings = _settings.copyWith(
+      backgroundVideoPath: normalized,
+      clearVideoBackground: normalized == null,
+    );
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setBackgroundMask(double mask) async {
+    final double next = mask.clamp(0, 1).toDouble();
+    if (next == _settings.backgroundMask) {
+      return;
+    }
+    _settings = _settings.copyWith(backgroundMask: next);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// 同时清除图片 / GIF 与视频背景。
+  Future<void> clearBackground() async {
+    if (!_settings.hasBackground) return;
+    _settings = _settings.copyWith(
+      clearBackground: true,
+      clearVideoBackground: true,
+    );
     _revision++;
     notifyListeners();
     await _persist();
