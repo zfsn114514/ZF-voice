@@ -21,7 +21,7 @@ const PASSWORD_HASH_RE = /^pbkdf2-sha256\$100000\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_
 
 const USER_KEYS = ['userId', 'username', 'displayName', 'avatarUrl', 'accountStatus', 'createdAt', 'updatedAt'];
 const SESSION_KEYS = ['sessionId', 'userId', 'deviceLabel', 'createdAt', 'lastSeenAt', 'expiresAt', 'revokedAt'];
-const AUTH_KEYS = ['user', 'session', 'sessionToken'];
+const AUTH_KEYS = ['user', 'session', 'sessionToken', 'token'];
 const PAGE_KEYS = ['items', 'nextCursor', 'hasMore'];
 const ERROR_KEYS = ['code', 'message', 'requestId'];
 
@@ -74,6 +74,11 @@ function assertAuthBodyShape(body) {
   assert.equal(typeof body.sessionToken, 'string');
   assert.ok(body.sessionToken.length >= 16 && body.sessionToken.length <= 4096);
   assert.ok(!isUuid7(body.sessionToken));
+  // 未配置 VOICE_TRUST_SECRET 时 token 为 null；配置后必须是三段式 JWT。
+  if (body.token !== null) {
+    assert.equal(typeof body.token, 'string');
+    assert.equal(body.token.split('.').length, 3);
+  }
 }
 
 test('password hashing uses PBKDF2-SHA256 with 100k iterations, random salt and constant-time verification', async () => {

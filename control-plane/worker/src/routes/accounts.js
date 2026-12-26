@@ -31,6 +31,7 @@ import {
 } from '../http/validate.js';
 import { base64UrlDecode, base64UrlEncode, randomToken, sha256Hex, uuidv7 } from '../auth/tokens.js';
 import { createSessionRecord, resolveSession } from '../auth/sessions.js';
+import { readTrustSecret, signInteropToken, verifyInteropToken } from '../auth/interop_jwt.js';
 import {
   addSecondsIso,
   all,
@@ -226,7 +227,7 @@ async function burnPasswordTime(password) {
 // ---------------------------------------------------------------------------
 
 const ACCOUNT_COLUMNS =
-  'id, username, display_name, avatar_url, password_hash, status, platform_role, created_at, updated_at';
+  'id, username, display_name, avatar_url, password_hash, status, platform_role, token_epoch, is_guest, created_at, updated_at';
 
 function toUser(row) {
   return {
@@ -238,6 +239,26 @@ function toUser(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/**
+ * 签发互信 JWT；密钥未配置（本地开发）时返回 null，不阻断旧 opaque session 兼容路径。
+ */
+async function issueInteropTokenOrNull(ctx, row, role) {
+  try {
+    const secret = readTrustSecret(ctx.env);
+    const { token } = await signInteropToken({
+      subject: row.id,
+      role,
+      name: row.display_name,
+      epoch: row.token_epoch ?? 0,
+      secret,
+    });
+    return token;
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'service_unavailable') return null;
+    throw error;
+  }
 }
 
 function toSession(row) {
@@ -252,8 +273,8 @@ function toSession(row) {
   };
 }
 
-function buildAuthBody(userRow, sessionRow, sessionToken) {
-  return { user: toUser(userRow), session: toSession(sessionRow), sessionToken };
+function buildAuthBody(userRow, sessionRow, sessionToken, interopToken = null) {
+  return { user: toUser(userRow), session: toSession(sessionRow), sessionToken, token: interopToken };
 }
 
 function loadAccountRow(ctx, accountId) {
@@ -380,6 +401,7 @@ export function registerAccountRoutes(router, deps) {
       display_name: displayName,
       avatar_url: null,
       status: 'active',
+      token_epoch: 0,
       created_at: nowText,
       updated_at: nowText,
     };
@@ -391,7 +413,8 @@ export function registerAccountRoutes(router, deps) {
       expires_at: expiresAt,
       revoked_at: null,
     };
-    const body = buildAuthBody(userRow, sessionRow, token);
+    const interopToken = await issueInteropTokenOrNull(ctx, userRow, 'user');
+    const body = buildAuthBody(userRow, sessionRow, token, interopToken);
     const bodyJson = JSON.stringify(body);
 
     try {
@@ -400,8 +423,8 @@ export function registerAccountRoutes(router, deps) {
           .prepare(
             `INSERT INTO accounts
                (id, username, email, display_name, avatar_url, avatar_storage_key, password_hash,
-                status, platform_role, created_at, updated_at, bio, status_message, profile_version)
-             VALUES (?, ?, NULL, ?, NULL, NULL, ?, 'active', 'user', ?, ?, '', '', 1)`,
+                status, platform_role, token_epoch, is_guest, pushed_to_site, created_at, updated_at, bio, status_message, profile_version)
+             VALUES (?, ?, NULL, ?, NULL, NULL, ?, 'active', 'user', 0, 0, 0, ?, ?, '', '', 1)`,
           )
           .bind(accountId, username, displayName, passwordHash, nowText, nowText),
         ctx.db
@@ -536,12 +559,50 @@ export function registerAccountRoutes(router, deps) {
           expires_at: created.expiresAt,
           revoked_at: null,
         };
+        const interopToken = await issueInteropTokenOrNull(c, userRow, 'user');
         return {
           status: 200,
-          body: buildAuthBody(userRow, sessionRow, created.token),
+          body: buildAuthBody(userRow, sessionRow, created.token, interopToken),
         };
       },
     });
+  });
+
+  // POST /v1/auth/guest ------------------------------------------------------
+  router.post('/v1/auth/guest', async (ctx) => {
+    ctx.rateLimit('auth.guest', { limit: 20, windowSeconds: 60, key: ctx.clientKey() });
+    const now = ctx.now();
+    const nowText = nowIso(now);
+    const accountId = uuidv7(now.getTime());
+    const suffix = accountId.replace(/-/g, '').slice(0, 10);
+    const username = `guest-${suffix}`;
+    const displayName = `访客${accountId.slice(-6)}`;
+
+    await ctx.db.batch([
+      ctx.db
+        .prepare(
+          `INSERT INTO accounts
+             (id, username, email, display_name, avatar_url, avatar_storage_key, password_hash,
+              status, platform_role, token_epoch, is_guest, pushed_to_site, created_at, updated_at, bio, status_message, profile_version)
+           VALUES (?, ?, NULL, ?, NULL, NULL, NULL, 'active', 'user', 0, 1, 0, ?, ?, '', '', 1)`,
+        )
+        .bind(accountId, username, displayName, nowText, nowText),
+    ]);
+
+    const userRow = await loadAccountRow(ctx, accountId);
+    if (!userRow) throw new ApiError('service_unavailable', 'Guest account could not be created');
+    const interopToken = await issueInteropTokenOrNull(ctx, userRow, 'guest');
+
+    await writeAuditLog(ctx, {
+      actorAccountId: accountId,
+      actor: { accountId },
+      action: 'auth.guest',
+      targetType: 'account',
+      targetId: accountId,
+      result: 'success',
+    });
+
+    return ctx.json({ token: interopToken, user: toUser(userRow) }, { status: 201 });
   });
 
   // POST /v1/auth/logout -----------------------------------------------------
@@ -568,7 +629,37 @@ export function registerAccountRoutes(router, deps) {
   });
 
   // GET /v1/auth/me ----------------------------------------------------------
+  // 优先按互信 JWT（Bearer）本地验签 + ep 比对；失败回退旧 opaque session，兼容既有客户端。
   router.get('/v1/auth/me', async (ctx) => {
+    const authorization = ctx.request.headers.get('Authorization') ?? '';
+    const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+
+    if (bearer) {
+      let interopHandled = false;
+      try {
+        const secret = readTrustSecret(ctx.env);
+        const payload = await verifyInteropToken(bearer, secret, { now: ctx.now() });
+        const row = await first(ctx.db, `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`, payload.sub);
+        if (!row) throw new ApiError('unauthorized', 'Account not found');
+        if (Number(payload.ep ?? 0) !== Number(row.token_epoch ?? 0)) {
+          throw new ApiError('unauthorized', 'Token epoch mismatch');
+        }
+        ctx.rateLimit('auth.me', { limit: 120, windowSeconds: 60, key: row.id });
+        return ctx.json(toUser(row));
+      } catch (error) {
+        const serviceUnavailable =
+          error instanceof ApiError && error.code === 'service_unavailable';
+        if (serviceUnavailable) {
+          interopHandled = false; // 密钥未配置：落到旧 session 路径
+        } else if (error instanceof ApiError && error.code === 'unauthorized') {
+          interopHandled = true; // JWT 明确无效：不再回退旧 session
+        } else {
+          throw error;
+        }
+      }
+      if (interopHandled) throw new ApiError('unauthorized', 'Invalid or expired token');
+    }
+
     const session = await resolveSession(ctx);
     ctx.rateLimit('auth.me', { limit: 120, windowSeconds: 60, key: session.accountId });
     const row = await loadAccountRow(ctx, session.accountId);
@@ -754,7 +845,7 @@ export function registerAccountRoutes(router, deps) {
     const newHash = await hashPassword(newPassword);
     const results = await ctx.db.batch([
       ctx.db
-        .prepare('UPDATE accounts SET password_hash = ?, updated_at = ? WHERE id = ?')
+        .prepare('UPDATE accounts SET password_hash = ?, token_epoch = token_epoch + 1, updated_at = ? WHERE id = ?')
         .bind(newHash, nowText, session.accountId),
       ctx.db
         .prepare(

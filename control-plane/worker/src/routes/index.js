@@ -18,6 +18,7 @@ import { registerMessageRoutes } from './messages.js';
 import { registerUploadRoutes } from './uploads.js';
 import { registerLivestreamRoutes } from './livestreams.js';
 import { registerOAuthRoutes } from './oauth.js';
+import { registerSyncRoutes } from './sync.js';
 
 export function registerRoutes(router, deps) {
   registerAccountRoutes(router, deps);
@@ -29,4 +30,5 @@ export function registerRoutes(router, deps) {
   registerMessageRoutes(router, deps);
   registerUploadRoutes(router, deps);
   registerLivestreamRoutes(router, deps);
+  registerSyncRoutes(router, deps);
 }

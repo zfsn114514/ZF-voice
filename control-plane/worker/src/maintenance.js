@@ -7,6 +7,7 @@
 // scheduled run. Audit logs and account rows are never touched here.
 
 import { nowIso } from './db/d1.js';
+import { reconcileOnce } from './sync/reconcile.js';
 
 export const MAINTENANCE_BATCH_LIMIT = 500;
 export const MAINTENANCE_MAX_BATCHES = 20;
@@ -196,5 +197,24 @@ export async function runScheduledMaintenance(env, { now, log = console } = {}) 
       }),
     );
     throw error;
+  }
+
+  // 镜像对账：拉站点快照 upsert + 回写本地新账号。站点不可达只记日志，不影响保留任务。
+  if (env?.VOICE_SYNC_SECRET) {
+    try {
+      const reconcileSummary = await reconcileOnce(env, { db, log });
+      if (reconcileSummary.records > 0 || reconcileSummary.pushed > 0) {
+        log.info(JSON.stringify({ level: 'info', event: 'reconcile_completed', ...reconcileSummary }));
+      }
+    } catch (error) {
+      log.error(
+        JSON.stringify({
+          level: 'error',
+          event: 'reconcile_failed',
+          name: error?.name ?? 'Error',
+          code: error?.code ?? null,
+        }),
+      );
+    }
   }
 }

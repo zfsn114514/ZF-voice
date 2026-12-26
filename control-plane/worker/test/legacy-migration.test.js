@@ -1023,7 +1023,7 @@ test('migrated legacy accounts log in with PBKDF2-SHA512 and transparently upgra
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Idempotency-Replayed'), null);
   const body = await readJson(response);
-  assert.deepEqual(Object.keys(body).sort(), ['session', 'sessionToken', 'user']);
+  assert.deepEqual(Object.keys(body).sort(), ['session', 'sessionToken', 'token', 'user']);
   assert.equal(body.user.userId, accountId);
   assert.equal(body.user.username, 'alice_01');
   assert.equal(body.user.displayName, 'Alice Legacy');
