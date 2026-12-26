@@ -38,6 +38,10 @@ class LivestreamsPage extends StatelessWidget {
   /// 观看页是否上报心跳（测试关闭）。
   final bool watchHeartbeatEnabled;
 
+  static final RegExp _uuidV7 = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  );
+
   Future<void> _showDetail(BuildContext context, String livestreamId) async {
     final Livestream? detail = await controller.loadDetail(livestreamId);
     if (!context.mounted) {
@@ -178,52 +182,89 @@ class LivestreamsPage extends StatelessWidget {
     final TextEditingController serverId = TextEditingController();
     final TextEditingController channelId = TextEditingController();
     final TextEditingController title = TextEditingController();
+    String? formError;
     final LivestreamRequest? created = await showDialog<LivestreamRequest>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('申请开播'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              TextField(
-                key: const Key('livestream-server-id'),
-                controller: serverId,
-                decoration: const InputDecoration(labelText: '服务器 ID（UUIDv7）'),
-              ),
-              TextField(
-                key: const Key('livestream-channel-id'),
-                controller: channelId,
-                decoration: const InputDecoration(labelText: '频道 ID（UUIDv7）'),
-              ),
-              TextField(
-                key: const Key('livestream-title'),
-                controller: title,
-                decoration: const InputDecoration(labelText: '直播标题（1..120）'),
-              ),
-            ],
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) => AlertDialog(
+          title: const Text('申请开播'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextField(
+                  key: const Key('livestream-server-id'),
+                  controller: serverId,
+                  decoration:
+                      const InputDecoration(labelText: '服务器 ID（UUIDv7）'),
+                ),
+                TextField(
+                  key: const Key('livestream-channel-id'),
+                  controller: channelId,
+                  decoration: const InputDecoration(labelText: '频道 ID（UUIDv7）'),
+                ),
+                TextField(
+                  key: const Key('livestream-title'),
+                  controller: title,
+                  decoration: const InputDecoration(labelText: '直播标题（1..120）'),
+                ),
+                if (formError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      formError!,
+                      key: const Key('livestream-request-error'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const Key('livestream-request-confirm'),
-            onPressed: () async {
-              final LivestreamRequest? result = await controller.request(
-                serverId: serverId.text.trim(),
-                channelId: channelId.text.trim(),
-                title: title.text.trim(),
-              );
-              if (dialogContext.mounted) {
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('livestream-request-confirm'),
+              onPressed: () async {
+                final String serverIdText = serverId.text.trim();
+                final String channelIdText = channelId.text.trim();
+                final String titleText = title.text.trim();
+                String? localError;
+                if (!_uuidV7.hasMatch(serverIdText)) {
+                  localError = '请输入合法的 UUIDv7 服务器 ID';
+                } else if (!_uuidV7.hasMatch(channelIdText)) {
+                  localError = '请输入合法的 UUIDv7 频道 ID';
+                } else if (titleText.isEmpty || titleText.length > 120) {
+                  localError = '直播标题需为 1..120 个字符';
+                }
+                if (localError != null) {
+                  setState(() => formError = localError);
+                  return;
+                }
+                final LivestreamRequest? result = await controller.request(
+                  serverId: serverIdText,
+                  channelId: channelIdText,
+                  title: titleText,
+                );
+                if (!dialogContext.mounted) {
+                  return;
+                }
+                if (result == null) {
+                  setState(
+                    () => formError = controller.errorText ?? '提交申请失败',
+                  );
+                  return;
+                }
                 Navigator.of(dialogContext).pop(result);
-              }
-            },
-            child: const Text('提交申请'),
-          ),
-        ],
+              },
+              child: const Text('提交申请'),
+            ),
+          ],
+        ),
       ),
     );
     serverId.dispose();

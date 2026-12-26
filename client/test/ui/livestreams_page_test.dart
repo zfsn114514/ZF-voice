@@ -122,4 +122,85 @@ void main() {
     expect(field.controller!.text, serverId);
     expect(find.byKey(const Key('livestream-requests-page')), findsOneWidget);
   });
+
+  testWidgets('申请开播先本地校验 UUID 与标题，失败保留弹窗', (
+    WidgetTester tester,
+  ) async {
+    const String serverId = '019a0000-0000-7000-8000-000000000003';
+    const String channelId = '019a0000-0000-7000-8000-000000000004';
+    final List<ApiHttpRequest> requests = <ApiHttpRequest>[];
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        final String path = request.uri.path;
+        if (path == '/v1/livestreams' && request.method == 'GET') {
+          return jsonResponse(<String, Object?>{
+            'items': <Object?>[],
+            'nextCursor': null,
+            'hasMore': false,
+          });
+        }
+        if (path == '/v1/servers/$serverId/livestream-requests' &&
+            request.method == 'POST') {
+          requests.add(request);
+          return errorResponse(
+            'conflict',
+            '已有待审批申请',
+            statusCode: 409,
+          );
+        }
+        return errorResponse('not_found', 'unexpected path $path',
+            statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+    final LivestreamsController controller = LivestreamsController(session);
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LivestreamsPage(session: session, controller: controller),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('request-livestream-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('livestream-request-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入合法的 UUIDv7 服务器 ID'), findsOneWidget);
+    expect(requests, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('livestream-server-id')),
+      serverId,
+    );
+    await tester.tap(find.byKey(const Key('livestream-request-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入合法的 UUIDv7 频道 ID'), findsOneWidget);
+    expect(requests, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('livestream-channel-id')),
+      channelId,
+    );
+    await tester.tap(find.byKey(const Key('livestream-request-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('直播标题需为 1..120 个字符'), findsOneWidget);
+    expect(requests, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('livestream-title')),
+      'Friday Night Live',
+    );
+    await tester.tap(find.byKey(const Key('livestream-request-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(requests, hasLength(1));
+    expect(find.byKey(const Key('livestream-request-confirm')), findsOneWidget);
+    expect(find.byKey(const Key('livestream-request-error')), findsOneWidget);
+    expect(find.byKey(const Key('livestream-title')), findsOneWidget);
+  });
 }
