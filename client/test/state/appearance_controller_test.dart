@@ -93,6 +93,58 @@ void main() {
 
     expect(controller.mode, AppAppearanceMode.light);
   });
+
+  test('背景路径、不透明度与模糊可持久化并回读', () async {
+    final _MemoryStore store = _MemoryStore();
+    final AppearanceController controller = AppearanceController(store: store);
+    addTearDown(controller.dispose);
+
+    await controller.setBackgroundPath(r'C:\Pictures\bg.gif');
+    await controller.setBackgroundOpacity(0.6);
+    await controller.setBackgroundBlur(8);
+
+    final AppearanceSettings saved = store.value!;
+    expect(saved.backgroundPath, r'C:\Pictures\bg.gif');
+    expect(saved.backgroundOpacity, 0.6);
+    expect(saved.backgroundBlur, 8);
+
+    final AppearanceSettings restored = AppearanceSettings.fromJson(
+      saved.toJson(),
+    );
+    expect(restored.backgroundPath, r'C:\Pictures\bg.gif');
+    expect(restored.backgroundOpacity, 0.6);
+    expect(restored.backgroundBlur, 8);
+  });
+
+  test('清除背景与越界参数收敛到允许区间', () async {
+    final _MemoryStore store = _MemoryStore();
+    final AppearanceController controller = AppearanceController(store: store);
+    addTearDown(controller.dispose);
+
+    await controller.setBackgroundPath(r'C:\Pictures\bg.png');
+    await controller.setBackgroundOpacity(5);
+    await controller.setBackgroundBlur(-3);
+    expect(controller.backgroundOpacity, 1);
+    expect(controller.backgroundBlur, 0);
+
+    await controller.setBackgroundPath('   ');
+    expect(controller.hasBackground, isFalse);
+    expect(store.value?.backgroundPath, isNull);
+  });
+
+  test('旧版本设置文件缺少背景字段时回落到默认值', () {
+    final AppearanceSettings settings = AppearanceSettings.fromJson(
+      <String, Object?>{'version': 1, 'mode': 'light'},
+    );
+
+    expect(settings.backgroundPath, isNull);
+    expect(settings.hasBackground, isFalse);
+    expect(
+      settings.backgroundOpacity,
+      AppearanceSettings.defaultBackgroundOpacity,
+    );
+    expect(settings.backgroundBlur, 0);
+  });
 }
 
 class _SlowStore implements AppearanceSettingsStore {

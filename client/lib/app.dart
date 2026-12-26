@@ -18,23 +18,27 @@ import 'package:zfvoice_client/ui/auth_page.dart';
 import 'package:zfvoice_client/ui/guide_page.dart';
 import 'package:zfvoice_client/ui/home_shell.dart';
 import 'package:zfvoice_client/ui/placeholder_pages.dart';
+import 'package:zfvoice_client/ui/widgets/app_background.dart';
 
 abstract final class AppTheme {
   static const Color seedColor = Color(0xFF8B78FF);
 
-  static ThemeData light([Color seed = seedColor]) => ThemeData(
+  static ThemeData light([Color seed = seedColor, Color? scaffold]) =>
+      ThemeData(
         colorScheme: ColorScheme.fromSeed(
           seedColor: seed,
           brightness: Brightness.light,
         ),
+        scaffoldBackgroundColor: scaffold,
         useMaterial3: true,
       );
 
-  static ThemeData dark([Color seed = seedColor]) => ThemeData(
+  static ThemeData dark([Color seed = seedColor, Color? scaffold]) => ThemeData(
         colorScheme: ColorScheme.fromSeed(
           seedColor: seed,
           brightness: Brightness.dark,
         ),
+        scaffoldBackgroundColor: scaffold,
         useMaterial3: true,
       );
 }
@@ -118,12 +122,15 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> {
     return ListenableBuilder(
       listenable: _appearance,
       builder: (BuildContext context, _) {
+        final bool hasBackground = _appearance.hasBackground;
+        // 自定义背景生效时把 Scaffold 底色让给背景层；否则沿用主题默认底色。
+        final Color? scaffold = hasBackground ? Colors.transparent : null;
         return MaterialApp(
           title: 'ZFVoice',
           debugShowCheckedModeBanner: false,
           themeMode: _appearance.mode.themeMode,
-          theme: AppTheme.light(_appearance.accent.color),
-          darkTheme: AppTheme.dark(_appearance.accent.color),
+          theme: AppTheme.light(_appearance.accent.color, scaffold),
+          darkTheme: AppTheme.dark(_appearance.accent.color, scaffold),
           builder: (BuildContext context, Widget? child) {
             final MediaQueryData media = MediaQuery.of(context);
             return MediaQuery(
@@ -131,7 +138,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> {
                 disableAnimations:
                     media.disableAnimations || _appearance.reduceMotion,
               ),
-              child: child ?? const SizedBox.shrink(),
+              child: AppBackground(
+                path: hasBackground ? _appearance.backgroundPath : null,
+                opacity: _appearance.backgroundOpacity,
+                blur: _appearance.backgroundBlur,
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
           },
           initialRoute: ZFVoiceRoutes.bootstrap,

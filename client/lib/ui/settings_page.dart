@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -14,13 +15,21 @@ import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/ui/help_page.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, this.store, this.appearance});
+  const SettingsPage({
+    super.key,
+    this.store,
+    this.appearance,
+    this.backgroundPreviewBuilder,
+  });
 
   /// 测试注入；生产默认写入应用支持目录。
   final VoiceSettingsStore? store;
 
   /// 应用级外观控制器；为空时不显示外观设置（独立测试可省略）。
   final AppearanceController? appearance;
+
+  /// 自定义背景缩略图构造器；默认读取本地文件，测试可注入避免真实解码。
+  final Widget Function(String path)? backgroundPreviewBuilder;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -169,6 +178,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                 widget.appearance!.setReduceMotion(value),
                               ),
                             ),
+                            const Divider(height: 24),
+                            _backgroundTile(context),
                           ],
                         ),
                         const SizedBox(height: 14),
@@ -265,6 +276,211 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _backgroundTile(BuildContext context) {
+    final AppearanceController appearance = widget.appearance!;
+    final String? path = appearance.backgroundPath;
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        ListTile(
+          key: const Key('settings-background'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('自定义背景'),
+          subtitle: Text(
+            path == null ? '选择本机图片或 GIF 作为全站背景，默认关闭' : '当前：$path',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Wrap(
+            spacing: 4,
+            children: <Widget>[
+              TextButton(
+                key: const Key('settings-background-pick'),
+                onPressed: () => unawaited(_pickBackground()),
+                child: Text(path == null ? '选择' : '更换'),
+              ),
+              if (path != null)
+                TextButton(
+                  key: const Key('settings-background-clear'),
+                  onPressed: () =>
+                      unawaited(appearance.setBackgroundPath(null)),
+                  child: const Text('清除'),
+                ),
+            ],
+          ),
+        ),
+        if (path != null) ...<Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              height: 96,
+              width: double.infinity,
+              child: widget.backgroundPreviewBuilder?.call(path) ??
+                  Image.file(
+                    File(path),
+                    key: const Key('settings-background-preview'),
+                    fit: BoxFit.cover,
+                    errorBuilder: (
+                      BuildContext context,
+                      Object error,
+                      StackTrace? stack,
+                    ) {
+                      return ColoredBox(
+                        color: colors.surfaceContainerHighest,
+                        child: Center(
+                          child: Text(
+                            '无法读取该文件，请重新选择',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              const SizedBox(
+                width: 72,
+                child: Text('不透明度'),
+              ),
+              Expanded(
+                child: Slider(
+                  key: const Key('settings-background-opacity'),
+                  value: appearance.backgroundOpacity,
+                  min: AppearanceSettings.minBackgroundOpacity,
+                  max: 1,
+                  divisions: 19,
+                  label: '${(appearance.backgroundOpacity * 100).round()}%',
+                  onChanged: (double value) => unawaited(
+                    appearance.setBackgroundOpacity(value),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: <Widget>[
+              const SizedBox(
+                width: 72,
+                child: Text('模糊'),
+              ),
+              Expanded(
+                child: Slider(
+                  key: const Key('settings-background-blur'),
+                  value: appearance.backgroundBlur,
+                  max: AppearanceSettings.maxBackgroundBlur,
+                  divisions: 12,
+                  label: appearance.backgroundBlur.round().toString(),
+                  onChanged: (double value) => unawaited(
+                    appearance.setBackgroundBlur(value),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            '模糊为 0 即关闭这项 GPU 开销；GIF 背景会保持动图播放。',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _pickBackground() async {
+    final String? path = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => _BackgroundPathDialog(
+        initialPath: widget.appearance!.backgroundPath ?? '',
+      ),
+    );
+    if (path == null) {
+      return;
+    }
+    await widget.appearance!.setBackgroundPath(path);
+  }
+}
+
+/// 输入本机图片绝对路径的选择弹窗。
+///
+/// 桌面端未引入文件选择插件，先以路径输入 + 存在性校验的方式落地；校验
+/// 通过后由调用方写入外观设置。
+class _BackgroundPathDialog extends StatefulWidget {
+  const _BackgroundPathDialog({required this.initialPath});
+
+  final String initialPath;
+
+  @override
+  State<_BackgroundPathDialog> createState() => _BackgroundPathDialogState();
+}
+
+class _BackgroundPathDialogState extends State<_BackgroundPathDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialPath);
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _apply() {
+    final String path = _controller.text.trim();
+    if (path.isEmpty) {
+      setState(() => _error = '请填写图片的绝对路径');
+      return;
+    }
+    if (!File(path).existsSync()) {
+      setState(() => _error = '文件不存在：$path');
+      return;
+    }
+    Navigator.of(context).pop(path);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('settings-background-dialog'),
+      title: const Text('自定义背景'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text('填写本机图片（PNG / JPEG / WebP）或 GIF 的绝对路径'),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-background-path'),
+            controller: _controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: r'例如 C:\Pictures\bg.gif',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _apply(),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          key: const Key('settings-background-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('settings-background-apply'),
+          onPressed: _apply,
+          child: const Text('应用'),
+        ),
+      ],
     );
   }
 }

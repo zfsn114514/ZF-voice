@@ -1,12 +1,22 @@
 /// 独立设置页：加载、自动保存与帮助入口。
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
 import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/ui/settings_page.dart';
+
+/// 背景缩略图占位，避免在测试里触发真实图片解码。
+Widget _fakePreview(String path) {
+  return const SizedBox(
+    key: Key('settings-background-preview'),
+    child: ColoredBox(color: Colors.black26),
+  );
+}
 
 class _MemoryStore implements VoiceSettingsStore {
   _MemoryStore([this.value]);
@@ -44,6 +54,7 @@ Future<void> _pump(
   WidgetTester tester,
   VoiceSettingsStore store, {
   AppearanceController? appearance,
+  Widget Function(String path)? previewBuilder,
 }) async {
   tester.view.physicalSize = const Size(900, 1400);
   tester.view.devicePixelRatio = 1;
@@ -52,7 +63,11 @@ Future<void> _pump(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData.dark(),
-      home: SettingsPage(store: store, appearance: appearance),
+      home: SettingsPage(
+        store: store,
+        appearance: appearance,
+        backgroundPreviewBuilder: previewBuilder,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -195,5 +210,92 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('settings-page')), findsOneWidget);
+  });
+
+  testWidgets('可选择、调节并清除自定义背景', (WidgetTester tester) async {
+    // 文件读写放在 runAsync 里，testWidgets 的假异步环境不会推进真实 IO。
+    final Directory dir = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('zfvoice-bg'),
+    ))!;
+    addTearDown(() async {
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+    });
+    final File file = File('${dir.path}${Platform.pathSeparator}bg.png');
+    await tester.runAsync(() => file.writeAsBytes(<int>[0x00], flush: true));
+
+    final _MemoryAppearanceStore appearanceStore = _MemoryAppearanceStore();
+    final AppearanceController appearance = AppearanceController(
+      store: appearanceStore,
+    );
+    addTearDown(appearance.dispose);
+
+    await _pump(
+      tester,
+      _MemoryStore(),
+      appearance: appearance,
+      previewBuilder: _fakePreview,
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('settings-background')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-background-pick')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-background-dialog')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('settings-background-path')),
+      file.path,
+    );
+    await tester.tap(find.byKey(const Key('settings-background-apply')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(appearance.backgroundPath, file.path);
+    expect(appearanceStore.value?.backgroundPath, file.path);
+    expect(
+        find.byKey(const Key('settings-background-preview')), findsOneWidget);
+
+    expect(
+      tester.widget<Slider>(find.byKey(const Key('settings-background-blur'))),
+      isNotNull,
+    );
+    await tester.drag(
+      find.byKey(const Key('settings-background-blur')),
+      const Offset(60, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(appearance.backgroundBlur, greaterThan(0));
+
+    await tester.tap(find.byKey(const Key('settings-background-clear')));
+    await tester.pumpAndSettle();
+    expect(appearance.hasBackground, isFalse);
+    expect(appearanceStore.value?.backgroundPath, isNull);
+  });
+
+  testWidgets('背景路径不存在时提示且不写入设置', (WidgetTester tester) async {
+    final _MemoryAppearanceStore appearanceStore = _MemoryAppearanceStore();
+    final AppearanceController appearance = AppearanceController(
+      store: appearanceStore,
+    );
+    addTearDown(appearance.dispose);
+
+    await _pump(tester, _MemoryStore(), appearance: appearance);
+    await tester.ensureVisible(find.byKey(const Key('settings-background')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-background-pick')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('settings-background-path')),
+      r'C:\not-exists\bg.png',
+    );
+    await tester.tap(find.byKey(const Key('settings-background-apply')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('settings-background-dialog')), findsOneWidget);
+    expect(find.textContaining('文件不存在'), findsOneWidget);
+    expect(appearance.hasBackground, isFalse);
   });
 }

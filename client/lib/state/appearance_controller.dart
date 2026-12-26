@@ -1,7 +1,8 @@
-/// 应用外观设置：主题模式与强调色。
+/// 应用外观设置：主题模式、强调色与自定义背景。
 ///
 /// 与语音设置一样只保存在本机，不进入控制平面契约。读取失败时回落到深色
-/// 主题，避免设置文件损坏导致应用无法启动。
+/// 主题，避免设置文件损坏导致应用无法启动。背景只记录本机绝对路径，图片
+/// 复制走文件系统，设置文件本身不存图片数据。
 library;
 
 import 'dart:async';
@@ -74,39 +75,98 @@ class AppearanceSettings {
     this.mode = AppAppearanceMode.dark,
     this.accent = AppAppearanceAccent.violet,
     this.reduceMotion = false,
+    this.backgroundPath,
+    this.backgroundOpacity = defaultBackgroundOpacity,
+    this.backgroundBlur = 0,
   });
+
+  /// 背景不透明度默认值：足以看见画面，又不至于压过前景文字。
+  static const double defaultBackgroundOpacity = 0.35;
+
+  /// 允许的透明度下限，低于该值背景几乎不可见，容易让用户误以为未生效。
+  static const double minBackgroundOpacity = 0.05;
+
+  /// 模糊上限；0 表示不做模糊处理，也就是关闭这项 GPU 开销。
+  static const double maxBackgroundBlur = 24;
 
   final AppAppearanceMode mode;
   final AppAppearanceAccent accent;
   final bool reduceMotion;
 
+  /// 本机背景图片/GIF 绝对路径；为空表示使用纯色主题背景。
+  final String? backgroundPath;
+  final double backgroundOpacity;
+  final double backgroundBlur;
+
+  bool get hasBackground =>
+      backgroundPath != null && backgroundPath!.trim().isNotEmpty;
+
   AppearanceSettings copyWith({
     AppAppearanceMode? mode,
     AppAppearanceAccent? accent,
     bool? reduceMotion,
+    String? backgroundPath,
+    bool clearBackground = false,
+    double? backgroundOpacity,
+    double? backgroundBlur,
   }) {
     return AppearanceSettings(
       mode: mode ?? this.mode,
       accent: accent ?? this.accent,
       reduceMotion: reduceMotion ?? this.reduceMotion,
+      backgroundPath:
+          clearBackground ? null : (backgroundPath ?? this.backgroundPath),
+      backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
+      backgroundBlur: backgroundBlur ?? this.backgroundBlur,
     );
   }
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
-      'version': 1,
+      'version': 2,
       'mode': mode.name,
       'accent': accent.name,
       'reduceMotion': reduceMotion,
+      'backgroundPath': backgroundPath,
+      'backgroundOpacity': backgroundOpacity,
+      'backgroundBlur': backgroundBlur,
     };
   }
 
   static AppearanceSettings fromJson(Map<String, Object?> json) {
+    final Object? rawPath = json['backgroundPath'];
+    final String? path =
+        rawPath is String && rawPath.trim().isNotEmpty ? rawPath.trim() : null;
     return AppearanceSettings(
       mode: AppAppearanceMode.fromStorage(json['mode']),
       accent: AppAppearanceAccent.fromStorage(json['accent']),
       reduceMotion: json['reduceMotion'] == true,
+      backgroundPath: path,
+      backgroundOpacity: _clampDouble(
+        json['backgroundOpacity'],
+        defaultBackgroundOpacity,
+        minBackgroundOpacity,
+        1,
+      ),
+      backgroundBlur: _clampDouble(
+        json['backgroundBlur'],
+        0,
+        0,
+        maxBackgroundBlur,
+      ),
     );
+  }
+
+  static double _clampDouble(
+    Object? raw,
+    double fallback,
+    double min,
+    double max,
+  ) {
+    if (raw is! num || raw.isNaN) {
+      return fallback;
+    }
+    return raw.toDouble().clamp(min, max);
   }
 }
 
@@ -172,6 +232,10 @@ class AppearanceController extends ChangeNotifier {
   AppAppearanceMode get mode => _settings.mode;
   AppAppearanceAccent get accent => _settings.accent;
   bool get reduceMotion => _settings.reduceMotion;
+  String? get backgroundPath => _settings.backgroundPath;
+  bool get hasBackground => _settings.hasBackground;
+  double get backgroundOpacity => _settings.backgroundOpacity;
+  double get backgroundBlur => _settings.backgroundBlur;
   AppearanceSettings get settings => _settings;
 
   Future<void> load() async {
@@ -209,6 +273,46 @@ class AppearanceController extends ChangeNotifier {
       return;
     }
     _settings = _settings.copyWith(reduceMotion: reduceMotion);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// 设置背景图片（支持 PNG/JPEG/WebP 与 GIF 动图）；传 null 等于清除。
+  Future<void> setBackgroundPath(String? path) async {
+    final String? normalized =
+        path == null || path.trim().isEmpty ? null : path.trim();
+    if (normalized == _settings.backgroundPath) {
+      return;
+    }
+    _settings = _settings.copyWith(
+      backgroundPath: normalized,
+      clearBackground: normalized == null,
+    );
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setBackgroundOpacity(double opacity) async {
+    final double next =
+        opacity.clamp(AppearanceSettings.minBackgroundOpacity, 1).toDouble();
+    if (next == _settings.backgroundOpacity) {
+      return;
+    }
+    _settings = _settings.copyWith(backgroundOpacity: next);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setBackgroundBlur(double blur) async {
+    final double next =
+        blur.clamp(0, AppearanceSettings.maxBackgroundBlur).toDouble();
+    if (next == _settings.backgroundBlur) {
+      return;
+    }
+    _settings = _settings.copyWith(backgroundBlur: next);
     _revision++;
     notifyListeners();
     await _persist();
