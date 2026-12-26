@@ -182,7 +182,8 @@ Agent 应先完整阅读本文件及配套文档，再检查仓库当前代码�
   - 要求：旧版最多保留最近 100 条内存消息，不等于永久历史；新项目必须显式决定并实现持久化策略。
   - 验收：消息顺序、重复提交、重连补拉、权限撤销、保留清理和删除行为有测试。
   - 已实现（控制平面）：`control-plane/worker/src/routes/messages.js` 提供 `GET/POST /v1/channels/{channelId}/messages` 与 `DELETE /v1/channels/{channelId}/messages/{messageId}`，含 500 字符校验、v1 单附件、频道可见性/成员/封禁/私密白名单服务端校验、cursor 分页、`Idempotency-Key`（`messages.idempotency_key_hash` 部分唯一索引）与作者/管理员删除；消息写入 `expires_at = created_at + 90 天`（设计保留期，非永久历史）；`messages.test.js` 覆盖顺序、重复提交、权限撤销与删除。定时维护 `control-plane/worker/src/maintenance.js` + `src/index.js` 的 `scheduled` 入口（`wrangler.toml` 每 10 分钟 cron）按批删除过期消息（保留 `audit_logs`，附件元数据 `message_id` 按外键置 NULL），同时清理过期 Session、幂等键与 OAuth 一次性状态；`test/maintenance.test.js` 覆盖到期/保留边界、批量上限、审计存活、幂等重复运行与脱敏失败日志。
-  - 剩余：实时投递（WebSocket/LiveKit data）与重连补拉端到端（Flutter 已在语音房间内接入数据通道信号与重连补拉，真实主机待验证）；消息导出/恢复策略；访客受限凭据（契约未定义，当前要求 Session）；主机侧权威聊天存储；Flutter/Web 聊天界面（Flutter 基础界面已有）；真实 Cloudflare Cron/D1 环境验证。
+  - 已实现（Flutter）：频道页「导出聊天记录」菜单支持 Markdown / JSON，写入系统文档目录 `ZFVoice/exports` 并在 SnackBar 提示路径；文件头标注导出时间、消息数与 90 天保留期，消息统一按时间正序，已删除消息只留占位；`message_export_test.dart` 覆盖排序/占位/文件名/自动建目录，`chat_export_test.dart` 覆盖导出落盘与空列表提示。
+  - 剩余：实时投递（WebSocket/LiveKit data）与重连补拉端到端（Flutter 已在语音房间内接入数据通道信号与重连补拉，真实主机待验证）；导出文件的恢复/导入策略；访客受限凭据（契约未定义，当前要求 Session）；主机侧权威聊天存储；Web 聊天界面；真实 Cloudflare Cron/D1 环境验证。
 
 - [~] **E-02 5 GB 分块上传与续传**
   - 目标：支持单附件最大 5,000,000,000 字节。

@@ -2,12 +2,16 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:zfvoice_client/core/byte_format.dart';
+import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/time_format.dart';
+import 'package:zfvoice_client/features/chat/message_export.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/features/voice/livekit_voice_gateway.dart';
 import 'package:zfvoice_client/features/voice/voice_gateway.dart';
@@ -32,6 +36,7 @@ class ChannelPage extends StatefulWidget {
     this.voiceGateway,
     this.voiceSettingsStore,
     this.voiceSoundPlayer,
+    this.exportDirectoryProvider,
   });
 
   final AppSessionController session;
@@ -46,6 +51,9 @@ class ChannelPage extends StatefulWidget {
 
   /// 提示音播放器；测试注入静音实现，生产使用打包音效。
   final VoiceSoundPlayer? voiceSoundPlayer;
+
+  /// 聊天记录导出目录；测试注入临时目录，生产写入系统文档目录。
+  final Future<Directory> Function()? exportDirectoryProvider;
 
   @override
   State<ChannelPage> createState() => _ChannelPageState();
@@ -334,6 +342,51 @@ class _ChannelPageState extends State<ChannelPage> {
     }
   }
 
+  Future<Directory> _defaultExportDirectory() async {
+    final Directory base = await getApplicationDocumentsDirectory();
+    return Directory(
+      '${base.path}${Platform.pathSeparator}ZFVoice'
+      '${Platform.pathSeparator}exports',
+    );
+  }
+
+  /// 导出当前已加载的聊天记录；仅提示路径，不自动打开文件夹。
+  Future<void> _exportMessages(MessageExportFormat format) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final List<ChatMessage> messages = _chat.messages;
+    if (messages.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('暂无消息可导出')));
+      return;
+    }
+    try {
+      final Directory directory =
+          await (widget.exportDirectoryProvider ?? _defaultExportDirectory)();
+      final File file = await writeMessageExport(
+        directory: directory,
+        format: format,
+        channelName: widget.channel.name,
+        messages: messages,
+      );
+      if (!mounted) {
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(content: Text('已导出 ${messages.length} 条消息到 ${file.path}')),
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '导出失败：${error is AppError ? describeError(error) : error}',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final Channel channel = widget.channel;
@@ -341,6 +394,26 @@ class _ChannelPageState extends State<ChannelPage> {
       appBar: AppBar(
         title: Text(channel.name),
         actions: <Widget>[
+          PopupMenuButton<MessageExportFormat>(
+            key: const Key('chat-export-menu'),
+            tooltip: '导出聊天记录',
+            icon: const Icon(Icons.ios_share_outlined),
+            onSelected: (MessageExportFormat format) =>
+                unawaited(_exportMessages(format)),
+            itemBuilder: (BuildContext context) =>
+                <PopupMenuEntry<MessageExportFormat>>[
+              const PopupMenuItem<MessageExportFormat>(
+                key: Key('chat-export-markdown'),
+                value: MessageExportFormat.markdown,
+                child: Text('导出 Markdown'),
+              ),
+              const PopupMenuItem<MessageExportFormat>(
+                key: Key('chat-export-json'),
+                value: MessageExportFormat.json,
+                child: Text('导出 JSON'),
+              ),
+            ],
+          ),
           IconButton(
             key: const Key('channel-members-button'),
             tooltip: '成员',
