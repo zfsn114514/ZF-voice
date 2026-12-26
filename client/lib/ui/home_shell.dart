@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/state/livestreams_controller.dart';
 import 'package:zfvoice_client/state/profile_controller.dart';
 import 'package:zfvoice_client/state/servers_controller.dart';
@@ -18,9 +19,10 @@ import 'package:zfvoice_client/ui/servers_page.dart';
 const double kWideLayoutBreakpoint = 900;
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.session});
+  const HomeShell({super.key, required this.session, this.appearance});
 
   final AppSessionController session;
+  final AppearanceController? appearance;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -55,7 +57,11 @@ class _HomeShellState extends State<HomeShell> {
     final List<Widget> pages = <Widget>[
       ServersPage(session: widget.session, controller: _servers),
       LivestreamsPage(session: widget.session, controller: _livestreams),
-      ProfilePage(session: widget.session, controller: _profile),
+      ProfilePage(
+        session: widget.session,
+        controller: _profile,
+        appearance: widget.appearance,
+      ),
     ];
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {

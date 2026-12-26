@@ -10,13 +10,17 @@ import 'package:flutter/material.dart';
 
 import 'package:zfvoice_client/features/voice/voice_models.dart';
 import 'package:zfvoice_client/features/voice/voice_settings.dart';
+import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/ui/help_page.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, this.store});
+  const SettingsPage({super.key, this.store, this.appearance});
 
   /// 测试注入；生产默认写入应用支持目录。
   final VoiceSettingsStore? store;
+
+  /// 应用级外观控制器；为空时不显示外观设置（独立测试可省略）。
+  final AppearanceController? appearance;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -32,7 +36,20 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    widget.appearance?.addListener(_onAppearanceChanged);
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    widget.appearance?.removeListener(_onAppearanceChanged);
+    super.dispose();
+  }
+
+  void _onAppearanceChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _load() async {
@@ -74,6 +91,88 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                       ),
                       const SizedBox(height: 16),
+                      if (widget.appearance != null) ...<Widget>[
+                        _SettingsCard(
+                          title: '外观',
+                          children: <Widget>[
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('主题模式'),
+                              subtitle: const Text('跟随系统或强制浅色 / 深色'),
+                              trailing: DropdownButton<AppAppearanceMode>(
+                                key: const Key('settings-theme-mode'),
+                                value: widget.appearance!.mode,
+                                underline: const SizedBox.shrink(),
+                                onChanged: (AppAppearanceMode? value) {
+                                  if (value != null) {
+                                    unawaited(
+                                      widget.appearance!.setMode(value),
+                                    );
+                                  }
+                                },
+                                items: AppAppearanceMode.values
+                                    .map(
+                                      (AppAppearanceMode mode) =>
+                                          DropdownMenuItem<AppAppearanceMode>(
+                                        value: mode,
+                                        child: Text(mode.label),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('强调色'),
+                              subtitle: const Text('用于按钮、选中态与高亮'),
+                              trailing: DropdownButton<AppAppearanceAccent>(
+                                key: const Key('settings-accent'),
+                                value: widget.appearance!.accent,
+                                underline: const SizedBox.shrink(),
+                                onChanged: (AppAppearanceAccent? value) {
+                                  if (value != null) {
+                                    unawaited(
+                                      widget.appearance!.setAccent(value),
+                                    );
+                                  }
+                                },
+                                items: AppAppearanceAccent.values
+                                    .map(
+                                      (AppAppearanceAccent accent) =>
+                                          DropdownMenuItem<AppAppearanceAccent>(
+                                        value: accent,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: <Widget>[
+                                            CircleAvatar(
+                                              radius: 7,
+                                              backgroundColor: accent.color,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(accent.label),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ),
+                            SwitchListTile(
+                              key: const Key('settings-reduce-motion'),
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('减少动画'),
+                              subtitle: const Text(
+                                '低性能设备或远程桌面场景可关闭过渡动画',
+                              ),
+                              value: widget.appearance!.reduceMotion,
+                              onChanged: (bool value) => unawaited(
+                                widget.appearance!.setReduceMotion(value),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       _SettingsCard(
                         title: '语音房间',
                         children: <Widget>[

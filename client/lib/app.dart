@@ -6,11 +6,14 @@
 /// 设备选择/PTT/屏幕共享与本机管理 IPC 仍未实现。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:zfvoice_client/core/runtime_config.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
+import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/ui/auth_page.dart';
 import 'package:zfvoice_client/ui/guide_page.dart';
 import 'package:zfvoice_client/ui/home_shell.dart';
@@ -19,17 +22,17 @@ import 'package:zfvoice_client/ui/placeholder_pages.dart';
 abstract final class AppTheme {
   static const Color seedColor = Color(0xFF8B78FF);
 
-  static ThemeData light() => ThemeData(
+  static ThemeData light([Color seed = seedColor]) => ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
+          seedColor: seed,
           brightness: Brightness.light,
         ),
         useMaterial3: true,
       );
 
-  static ThemeData dark() => ThemeData(
+  static ThemeData dark([Color seed = seedColor]) => ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
+          seedColor: seed,
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
@@ -57,11 +60,13 @@ class ZFVoiceApp extends StatefulWidget {
 class _ZFVoiceAppState extends State<ZFVoiceApp> {
   ControlPlaneClient? _ownedClient;
   AppSessionController? _session;
+  late final AppearanceController _appearance = AppearanceController();
   String? _configError;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_appearance.load());
     final ControlPlaneClient? injected = widget.client;
     if (injected != null) {
       _session = AppSessionController(client: injected);
@@ -89,6 +94,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> {
   void dispose() {
     _session?.dispose();
     _ownedClient?.close();
+    _appearance.dispose();
     super.dispose();
   }
 
@@ -101,7 +107,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> {
       listenable: session,
       builder: (BuildContext context, _) {
         return session.isAuthenticated
-            ? HomeShell(session: session)
+            ? HomeShell(session: session, appearance: _appearance)
             : AuthPage(session: session);
       },
     );
@@ -109,27 +115,44 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ZFVoice',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      initialRoute: ZFVoiceRoutes.bootstrap,
-      onGenerateRoute: (RouteSettings settings) {
-        final String name = settings.name ?? ZFVoiceRoutes.bootstrap;
-        if (name == ZFVoiceRoutes.bootstrap) {
-          return MaterialPageRoute<void>(
-            settings: settings,
-            builder: (_) => _root(),
-          );
-        }
-        final String feature = name.startsWith('${ZFVoiceRoutes.placeholder}/')
-            ? name.substring('${ZFVoiceRoutes.placeholder}/'.length)
-            : 'unknown_route';
-        return MaterialPageRoute<void>(
-          settings: settings,
-          builder: (_) => PlaceholderPage(feature: feature),
+    return ListenableBuilder(
+      listenable: _appearance,
+      builder: (BuildContext context, _) {
+        return MaterialApp(
+          title: 'ZFVoice',
+          debugShowCheckedModeBanner: false,
+          themeMode: _appearance.mode.themeMode,
+          theme: AppTheme.light(_appearance.accent.color),
+          darkTheme: AppTheme.dark(_appearance.accent.color),
+          builder: (BuildContext context, Widget? child) {
+            final MediaQueryData media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(
+                disableAnimations:
+                    media.disableAnimations || _appearance.reduceMotion,
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          initialRoute: ZFVoiceRoutes.bootstrap,
+          onGenerateRoute: (RouteSettings settings) {
+            final String name = settings.name ?? ZFVoiceRoutes.bootstrap;
+            if (name == ZFVoiceRoutes.bootstrap) {
+              return MaterialPageRoute<void>(
+                settings: settings,
+                builder: (_) => _root(),
+              );
+            }
+            final String feature = name.startsWith(
+              '${ZFVoiceRoutes.placeholder}/',
+            )
+                ? name.substring('${ZFVoiceRoutes.placeholder}/'.length)
+                : 'unknown_route';
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => PlaceholderPage(feature: feature),
+            );
+          },
         );
       },
     );

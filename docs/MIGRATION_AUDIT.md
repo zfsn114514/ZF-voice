@@ -320,7 +320,7 @@
 ### 18.5 外观与响应式行为
 
 - [x] 旧页面提供明暗主题切换、桌面/移动端响应式布局、移动端频道/成员抽屉、可折叠聊天面板和浏览器主题色更新。
-- [x] 旧主题仅为明/暗两种模式，不包含新项目规划的主题库、自定义背景、GIF/视频背景、动画控制和 GPU 设置。
+- [~] 旧主题仅为明/暗两种模式，不包含新项目规划的主题库、自定义背景、GIF/视频背景、动画控制和 GPU 设置；Flutter 客户端已补齐跟随系统/浅色/深色、五种强调色与减少动画，自定义背景与 GIF/视频背景仍未实现。
 - [ ] 在保留旧视觉语言的基础上重新开发主题系统，并加入已明确要求的自定义能力。
 
 ### 18.6 前端功能一致性决策
@@ -430,7 +430,7 @@
 - [x] 旧版依赖全局 admin 的权限模型替换为服务器级所有权与角色边界：`accounts.platform_role` 与 `server_memberships.role` 分离，频道级子表以 `(server_id, channel_id)` 复合外键在 D1 层拒绝跨服务器 ID 替换；一个账户最多一个服务器。
 - [x] 旧版 OAuth 身份重叠风险：`oauth_identities(provider, provider_subject)` 唯一约束防止静默创建重复账户；B-04 已实现 PKCE S256、一次性 state/nonce、冲突拒绝与一次性 `linkToken` 显式关联、解绑保留至少一种登录方式、停用/删除账户拒绝登录与回调重放拒绝（`node --test` 184/184，`oauth.test.js` 26 项、`oidc.test.js` 9 项）。真实 provider 网络与旧账户迁移脚本仍待验证/实现。
 - [x] 旧版 Cloudflare Tunnel 耦合与明文密钥文件：新契约规定服务器注册使用一次性 `enrollmentToken` 与可轮换 `hostToken`（只存哈希），控制平面不代理媒体或文件正文；Go Host 侧使用 DPAPI 与受保护 Named Pipe IPC。
-- [~] 跨平台契约与客户端接入：B-01 冻结 v1（65 个操作、23 个错误码、UUIDv7、RFC3339 UTC、camelCase JSON ↔ snake_case DB），`node --test docs/contracts` 8/8 通过；G-01 已建立 Flutter 工程骨架、33 字段五维状态模型与 `features/control_plane/` v1 契约接入层（控制平面 56 端点、主机数据面 7 端点、分块上传/续传与 Range 下载），并已生成 `client/windows/`、`client/android/` 平台工程；`flutter build apk --debug` 真实构建成功，Windows 构建因 Visual Studio C++ 工具链不完整未通过；业务界面已接入契约客户端（账户、服务器、频道、聊天、附件、直播、资料、响应式导航、语音房间面板），在 Flutter 3.24.5 下 `flutter analyze` 无问题且 252 项 `flutter test` 全部通过；OAuth、成员治理、输入音量/VAD、移动端与完整屏幕共享画质/系统音频、客户端附件真实服务联调均未实现（附件 GET/Range 下载已接入 Worker 下载令牌与主机本地验签，Worker 已签发上传者/管理员删除令牌、主机可本地验签执行 DELETE，Flutter 已接入删除与完整下载流程，但真实 5 GB 与断点续传尚未验收；实时语音已接入 LiveKit 连接层、成员音量、提示音与数据通道聊天刷新，见第 25 节）。
+- [~] 跨平台契约与客户端接入：B-01 冻结 v1（65 个操作、23 个错误码、UUIDv7、RFC3339 UTC、camelCase JSON ↔ snake_case DB），`node --test docs/contracts` 8/8 通过；G-01 已建立 Flutter 工程骨架、33 字段五维状态模型与 `features/control_plane/` v1 契约接入层（控制平面 56 端点、主机数据面 7 端点、分块上传/续传与 Range 下载），并已生成 `client/windows/`、`client/android/` 平台工程；`flutter build apk --debug` 真实构建成功，Windows 构建因 Visual Studio C++ 工具链不完整未通过；业务界面已接入契约客户端（账户、服务器、频道、聊天、附件、直播、资料、响应式导航、语音房间面板、频道设置/白名单、服务器成员治理、帮助页与独立设置页），在 Flutter 3.24.5 下 `flutter analyze` 无问题且 258 项 `flutter test` 全部通过；主题模式/强调色/减少动画已实现，OAuth 登录、自定义背景与 GIF/视频背景、输入音量/VAD、移动端与完整屏幕共享画质/系统音频、客户端附件真实服务联调仍待完成（附件 GET/Range 下载已接入 Worker 下载令牌与主机本地验签，Worker 已签发上传者/管理员删除令牌、主机可本地验签执行 DELETE，Flutter 已接入删除与完整下载流程，但真实 5 GB 与断点续传尚未验收；实时语音已接入 LiveKit 连接层、成员音量、提示音与数据通道聊天刷新，见第 25 节）。
 - [x] 旧 MIME 白名单与二进制文件签名校验已在 E-02 落实：`DefaultMIMEValidator` 保留完整白名单与扩展名匹配，`DefaultContentValidator` 校验 JPEG/PNG/WebP/GIF/PDF/ZIP/OOXML/旧版 Office/MP3/MP4 魔数（`text/plain` 按 MIME 接受），块 0 写入与完成时均校验并返回 `unsupported_media_type`；尚未解析 OOXML/MP4 内部结构。
 - [ ] 旧账户/身份/会话一次性迁移脚本、真实 D1 环境 apply 与 Worker 集成、真实 5 GB 流式传输仍待后续任务。
 - [~] 控制平面 Worker（B-03/B-04）：`control-plane/worker/` 已实现 56 个控制平面端点（账户/会话/资料、OAuth 登录/关联/解绑、服务器注册/发现/心跳/成员/审核、频道/成员/白名单、LiveKit 短期 Token、聊天消息、上传授权与附件元数据、直播目录/申请/审批/viewer-token/举报）与 148 项 Node 自动化测试（基于 `node:sqlite` 真实执行 D1 迁移，含 0005 OAuth 表）。旧版内存消息缓冲区继续明确不作为永久历史（新消息表带 90 天保留期设计）。未在真实 Cloudflare Workers/D1 部署验证；`/v1/host/*` 属服主 Go 主机数据平面（未在 Worker 实现）；访客受限凭据签发无契约定义，本轮相关端点要求有效 Session，属已记录缺口；旧 `voice_*` 账户/身份/会话一次性迁移脚本尚未实现。

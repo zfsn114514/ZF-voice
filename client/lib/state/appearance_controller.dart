@@ -1,0 +1,222 @@
+/// 应用外观设置：主题模式与强调色。
+///
+/// 与语音设置一样只保存在本机，不进入控制平面契约。读取失败时回落到深色
+/// 主题，避免设置文件损坏导致应用无法启动。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+
+enum AppAppearanceMode {
+  system('跟随系统'),
+  light('浅色'),
+  dark('深色');
+
+  const AppAppearanceMode(this.label);
+
+  final String label;
+
+  ThemeMode get themeMode {
+    switch (this) {
+      case AppAppearanceMode.system:
+        return ThemeMode.system;
+      case AppAppearanceMode.light:
+        return ThemeMode.light;
+      case AppAppearanceMode.dark:
+        return ThemeMode.dark;
+    }
+  }
+
+  static AppAppearanceMode fromStorage(Object? raw) {
+    if (raw is! String) {
+      return AppAppearanceMode.dark;
+    }
+    for (final AppAppearanceMode mode in values) {
+      if (mode.name == raw) {
+        return mode;
+      }
+    }
+    return AppAppearanceMode.dark;
+  }
+}
+
+enum AppAppearanceAccent {
+  violet('紫罗兰', Color(0xFF8B78FF)),
+  cyan('青蓝', Color(0xFF35C8E8)),
+  emerald('翡翠', Color(0xFF35C98A)),
+  amber('琥珀', Color(0xFFE5A33C)),
+  rose('玫瑰', Color(0xFFE56A93));
+
+  const AppAppearanceAccent(this.label, this.color);
+
+  final String label;
+  final Color color;
+
+  static AppAppearanceAccent fromStorage(Object? raw) {
+    if (raw is! String) {
+      return AppAppearanceAccent.violet;
+    }
+    for (final AppAppearanceAccent accent in values) {
+      if (accent.name == raw) {
+        return accent;
+      }
+    }
+    return AppAppearanceAccent.violet;
+  }
+}
+
+class AppearanceSettings {
+  const AppearanceSettings({
+    this.mode = AppAppearanceMode.dark,
+    this.accent = AppAppearanceAccent.violet,
+    this.reduceMotion = false,
+  });
+
+  final AppAppearanceMode mode;
+  final AppAppearanceAccent accent;
+  final bool reduceMotion;
+
+  AppearanceSettings copyWith({
+    AppAppearanceMode? mode,
+    AppAppearanceAccent? accent,
+    bool? reduceMotion,
+  }) {
+    return AppearanceSettings(
+      mode: mode ?? this.mode,
+      accent: accent ?? this.accent,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
+    );
+  }
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'version': 1,
+      'mode': mode.name,
+      'accent': accent.name,
+      'reduceMotion': reduceMotion,
+    };
+  }
+
+  static AppearanceSettings fromJson(Map<String, Object?> json) {
+    return AppearanceSettings(
+      mode: AppAppearanceMode.fromStorage(json['mode']),
+      accent: AppAppearanceAccent.fromStorage(json['accent']),
+      reduceMotion: json['reduceMotion'] == true,
+    );
+  }
+}
+
+/// 外观设置存储抽象；测试注入内存实现，生产写入应用支持目录。
+abstract class AppearanceSettingsStore {
+  Future<AppearanceSettings?> load();
+
+  Future<void> save(AppearanceSettings settings);
+}
+
+class FileAppearanceSettingsStore implements AppearanceSettingsStore {
+  FileAppearanceSettingsStore({
+    Future<Directory> Function()? directoryProvider,
+  }) : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
+
+  final Future<Directory> Function() _directoryProvider;
+
+  static const String fileName = 'appearance_settings.json';
+
+  Future<File> _file() async {
+    final Directory directory = await _directoryProvider();
+    return File('${directory.path}${Platform.pathSeparator}$fileName');
+  }
+
+  @override
+  Future<AppearanceSettings?> load() async {
+    try {
+      final File file = await _file();
+      if (!await file.exists()) {
+        return null;
+      }
+      final Object? decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) {
+        return null;
+      }
+      return AppearanceSettings.fromJson(decoded.cast<String, Object?>());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> save(AppearanceSettings settings) async {
+    try {
+      final File file = await _file();
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(settings.toJson()), flush: true);
+    } catch (_) {
+      // 外观设置持久化是尽力而为，失败不改变当前会话。
+    }
+  }
+}
+
+class AppearanceController extends ChangeNotifier {
+  AppearanceController({AppearanceSettingsStore? store})
+      : _store = store ?? FileAppearanceSettingsStore();
+
+  final AppearanceSettingsStore _store;
+  AppearanceSettings _settings = const AppearanceSettings();
+  Future<void> _saveQueue = Future<void>.value();
+  int _revision = 0;
+
+  AppAppearanceMode get mode => _settings.mode;
+  AppAppearanceAccent get accent => _settings.accent;
+  bool get reduceMotion => _settings.reduceMotion;
+  AppearanceSettings get settings => _settings;
+
+  Future<void> load() async {
+    final int revision = _revision;
+    final AppearanceSettings? loaded = await _store.load();
+    if (loaded == null || revision != _revision) {
+      return;
+    }
+    _settings = loaded;
+    notifyListeners();
+  }
+
+  Future<void> setMode(AppAppearanceMode mode) async {
+    if (mode == _settings.mode) {
+      return;
+    }
+    _settings = _settings.copyWith(mode: mode);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setAccent(AppAppearanceAccent accent) async {
+    if (accent == _settings.accent) {
+      return;
+    }
+    _settings = _settings.copyWith(accent: accent);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setReduceMotion(bool reduceMotion) async {
+    if (reduceMotion == _settings.reduceMotion) {
+      return;
+    }
+    _settings = _settings.copyWith(reduceMotion: reduceMotion);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> _persist() {
+    final AppearanceSettings snapshot = _settings;
+    _saveQueue = _saveQueue.then((_) => _store.save(snapshot));
+    return _saveQueue;
+  }
+}
