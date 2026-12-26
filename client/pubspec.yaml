@@ -22,6 +22,18 @@ dependencies:
   path_provider: 2.1.5
   # 加入/离开提示音本地播放；5.2.1 为兼容 Flutter 3.24 的最后一个 5.x 版本。
   audioplayers: 5.2.1
+  # 令牌只进系统安全存储（Windows Credential Manager / Android Keystore），9.2.2 兼容 Dart 3.5。
+  flutter_secure_storage: 9.2.2
+  # 无边框窗口与标题栏拖动/最小化/关闭；0.3.9 兼容 Flutter 3.24。
+  window_manager: 0.3.9
+  # 头像本地解码/居中裁方形/缩放 256（纯 Dart，无原生依赖）。
+  image: 4.5.4
+  # 本地选图（Windows/Android），不提供 URL 输入。
+  file_selector: 1.0.3
+  # 社交登录拉起系统默认浏览器。
+  url_launcher: 6.3.1
+  # 与现有 dart:io 传输并存；新架构 API 客户端可注入该包打桩。
+  http: 1.7.0
 
 dev_dependencies:
   flutter_test:

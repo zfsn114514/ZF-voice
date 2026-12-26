@@ -16,9 +16,20 @@ abstract final class AppConfig {
   /// 与 server/internal/hoststatus/aggregator.go 的 DefaultPublicReachabilityTTL 一致。
   static const Duration publicReachabilityCacheTtl = Duration(seconds: 15);
 
-  /// 单个聊天附件上限：5,000,000,000 字节（十进制 5 GB）。
-  /// 见 docs/DEVELOPMENT_SPEC.md 第 8 节与 docs/MIGRATION_AUDIT.md 第 12 节。
-  static const int maxAttachmentBytes = 5000000000;
+  /// 单个聊天附件上限：8 MiB（与站点一致，spec FR-08 / AC-15）。
+  static const int maxAttachmentBytes = 8 * 1024 * 1024;
+
+  /// 头像本地选图原图上限：2 MiB（spec FR-11）。
+  static const int maxAvatarSourceBytes = 2 * 1024 * 1024;
+
+  /// 头像上传目标边长：256×256（spec FR-11）。
+  static const int avatarTargetSize = 256;
+
+  /// 单场直播观众软上限（spec 2.9 / FR-10）。
+  static const int liveViewerSoftLimit = 20;
+
+  /// 本地聊天缓存上限：每频道 200 条（spec 2.7 / FR-08）。
+  static const int messageCacheLimitPerChannel = 200;
 
   /// 默认 Windows 管理命名管道端点（ADR-0001）。
   /// 仅供后续受保护 IPC 实现使用；当前客户端尚未连接该管道。

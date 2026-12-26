@@ -1,0 +1,23 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zfvoice_client/core/config.dart';
+import 'package:zfvoice_client/features/live/live_policy.dart';
+
+void main() {
+  group('直播观众软上限 20（任务 36/37 / AC-19）', () {
+    test('19 人不提示，20 人到达软上限给出提示', () {
+      expect(LivePolicy.isAtLimit(19), isFalse);
+      expect(LivePolicy.viewerLimitHint(19), isNull);
+      expect(LivePolicy.isAtLimit(20), isTrue);
+      expect(LivePolicy.viewerLimitHint(20), contains('20 人上限'));
+      expect(LivePolicy.viewerSoftLimit, AppConfig.liveViewerSoftLimit);
+    });
+
+    test('默认推流规格为 720p30 / 2500kbps / Opus 64k', () {
+      expect(LivePolicy.defaultWidth, 1280);
+      expect(LivePolicy.defaultHeight, 720);
+      expect(LivePolicy.defaultFps, 30);
+      expect(LivePolicy.defaultVideoBitrate, 2500 * 1000);
+      expect(LivePolicy.defaultAudioBitrate, 64 * 1000);
+    });
+  });
+}

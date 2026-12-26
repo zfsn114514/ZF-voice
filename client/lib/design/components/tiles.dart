@@ -1,0 +1,169 @@
+/// 频道条目与成员条目（spec 2.6.2）。
+library;
+
+import 'package:flutter/material.dart';
+
+import '../theme.dart';
+import '../tokens.dart';
+import 'avatar.dart';
+import 'basic.dart';
+
+/// 频道条目：名称、在线人数、加密标记、未读徽章、选中态、未登录灰态。
+class ZFChannelTile extends StatelessWidget {
+  const ZFChannelTile({
+    super.key,
+    required this.name,
+    this.onlineCount = 0,
+    this.needPassword = false,
+    this.unreadCount = 0,
+    this.selected = false,
+    this.enabled = true,
+    this.live = false,
+    this.onTap,
+  });
+
+  final String name;
+  final int onlineCount;
+  final bool needPassword;
+  final int unreadCount;
+  final bool selected;
+  final bool enabled;
+  final bool live;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Opacity(
+      opacity: enabled ? 1 : 0.55,
+      child: Material(
+        color: selected ? p.overlay : Colors.transparent,
+        borderRadius: BorderRadius.circular(ZFRadius.md),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(ZFRadius.md),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ZFSpacing.md,
+              vertical: ZFSpacing.sm,
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  live ? Icons.campaign : Icons.headset,
+                  size: 18,
+                  color: live ? ZFColors.live : p.textSecondary,
+                ),
+                const SizedBox(width: ZFSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: ZFText.body,
+                          color: p.textPrimary,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        '$onlineCount 人在线${needPassword ? ' · 私密' : ''}',
+                        style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                if (needPassword)
+                  Icon(Icons.lock, size: 14, color: p.textSecondary),
+                if (unreadCount > 0) ZFBadge(count: unreadCount),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 成员条目：头像、昵称、角色标签、禁言标记、可操作菜单。
+class ZFMemberTile extends StatelessWidget {
+  const ZFMemberTile({
+    super.key,
+    required this.name,
+    this.roleLabel,
+    this.muted = false,
+    this.presence = ZFPresence.online,
+    this.onTap,
+    this.trailing,
+  });
+
+  final String name;
+  final String? roleLabel;
+  final bool muted;
+  final ZFPresence presence;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(ZFRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ZFSpacing.md,
+            vertical: ZFSpacing.xs,
+          ),
+          child: Row(
+            children: <Widget>[
+              ZFAvatar(name: name, presence: presence, radius: 16),
+              const SizedBox(width: ZFSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            name,
+                            style: TextStyle(fontSize: ZFText.body, color: p.textPrimary),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (roleLabel != null) ...[
+                          const SizedBox(width: ZFSpacing.xs),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: p.overlay,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              roleLabel!,
+                              style: TextStyle(fontSize: 9, color: p.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (muted)
+                      Text('已禁言', style: TextStyle(fontSize: ZFText.caption, color: ZFColors.error)),
+                  ],
+                ),
+              ),
+              if (trailing != null) trailing!,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

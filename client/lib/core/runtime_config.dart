@@ -31,6 +31,17 @@ abstract final class RuntimeConfig {
     return trimmed.isEmpty ? null : trimmed;
   }
 
+  /// 站点（/api/voice/*）基址的编译期注入键。
+  static const String siteBaseUrlDefineName = 'ZFVOICE_SITE_BASE_URL';
+
+  static const String _rawSiteBaseUrl = String.fromEnvironment(siteBaseUrlDefineName);
+
+  /// 站点基址；未注入时回落到线上站点（www 域名，裸域走本地代理 fake-ip 会 TLS 失败）。
+  static String get siteBaseUrl {
+    final String trimmed = _rawSiteBaseUrl.trim();
+    return trimmed.isEmpty ? 'https://www.zfsnnb.dpdns.org' : trimmed;
+  }
+
   /// 本地开发可用的基址格式提示（仅文案，不用于自动连接）。
   static const String baseUrlHint =
       'https://<你的控制平面域名> 或 http://127.0.0.1:<端口>';

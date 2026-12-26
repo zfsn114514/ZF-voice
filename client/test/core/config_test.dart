@@ -16,7 +16,7 @@ void main() {
   });
 
   test('attachment limit and public reachability cache TTL match spec', () {
-    expect(AppConfig.maxAttachmentBytes, 5000000000);
+    expect(AppConfig.maxAttachmentBytes, 8 * 1024 * 1024);
     expect(AppConfig.publicReachabilityCacheTtl, const Duration(seconds: 15));
   });
 
