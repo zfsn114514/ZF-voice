@@ -102,6 +102,18 @@ class ChannelsController extends AsyncController {
     return channel;
   }
 
+  /// 用更新后的频道替换列表中的同 ID 项；不存在时忽略。
+  void replace(Channel channel) {
+    final int index = _items.indexWhere(
+      (Channel item) => item.channelId == channel.channelId,
+    );
+    if (index < 0) {
+      return;
+    }
+    _items[index] = channel;
+    notifyListeners();
+  }
+
   /// 加入频道（密码/白名单/封禁/容量由服务端校验）；成功返回加入结果。
   Future<ChannelJoinResult?> join({
     required String channelId,

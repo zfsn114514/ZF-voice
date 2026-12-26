@@ -27,6 +27,12 @@ SendHandler router({
     if (path == '/v1/servers/$kServerId/channels') {
       return jsonResponse(pageBody(<Object?>[loadExampleJson('channel')]));
     }
+    if (path == '/v1/channels/$kChannelId/whitelist') {
+      return jsonResponse(<String, Object?>{
+        'channelId': kChannelId,
+        'userIds': <String>[],
+      });
+    }
     if (path == '/v1/channels/$kChannelId/messages') {
       if (request.method == 'POST') {
         return jsonResponse(loadExampleJson('message'));
@@ -152,6 +158,26 @@ void main() {
 
     expect(find.byKey(const Key('auth-submit')), findsOneWidget);
     expect(store.current, isNull);
+  });
+
+  testWidgets('频道菜单可打开频道设置页', (WidgetTester tester) async {
+    final ControlPlaneClient client = buildTestClient(onSend: router());
+
+    await tester.pumpWidget(ZFVoiceApp(client: client));
+    await tester.pumpAndSettle();
+    await login(tester);
+
+    await tester.tap(find.text("Alice's Voice Server"));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('channel-menu-$kChannelId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('频道设置'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('channel-settings-page')), findsOneWidget);
+    expect(find.text('基本设置'), findsOneWidget);
+    expect(find.text('白名单'), findsOneWidget);
   });
 
   testWidgets('帮助入口只在点击后打开帮助页', (WidgetTester tester) async {

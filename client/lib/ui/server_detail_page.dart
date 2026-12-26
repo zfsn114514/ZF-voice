@@ -10,6 +10,7 @@ import 'package:zfvoice_client/state/app_session_controller.dart';
 import 'package:zfvoice_client/state/channels_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
 import 'package:zfvoice_client/ui/channel_page.dart';
+import 'package:zfvoice_client/ui/channel_settings_page.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
 
 class ServerDetailPage extends StatefulWidget {
@@ -29,7 +30,8 @@ class ServerDetailPage extends StatefulWidget {
 }
 
 class _ServerDetailPageState extends State<ServerDetailPage> {
-  late final ChannelsController _controller = ChannelsController(widget.session);
+  late final ChannelsController _controller =
+      ChannelsController(widget.session);
 
   @override
   void initState() {
@@ -136,6 +138,24 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
     );
   }
 
+  Future<void> _openChannelSettings(Channel channel) async {
+    final Channel? updated = await Navigator.of(context).push<Channel>(
+      MaterialPageRoute<Channel>(
+        builder: (_) => ChannelSettingsPage(
+          session: widget.session,
+          channel: channel,
+        ),
+      ),
+    );
+    if (updated == null || !mounted) {
+      return;
+    }
+    _controller.replace(updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('频道设置已更新：${updated.name}')),
+    );
+  }
+
   void _showHostEnrollmentNote() {
     showDialog<void>(
       context: context,
@@ -204,7 +224,8 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                   child: Text(
                     _controller.errorText!,
                     key: const Key('channels-action-error'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               Expanded(
@@ -245,7 +266,34 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
                             if (channel.topic != null) channel.topic!,
                           ].join(' · '),
                         ),
-                        trailing: const Icon(Icons.chevron_right),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            PopupMenuButton<String>(
+                              key: Key('channel-menu-${channel.channelId}'),
+                              tooltip: '频道设置',
+                              onSelected: (String value) {
+                                if (value == 'settings') {
+                                  unawaited(_openChannelSettings(channel));
+                                }
+                              },
+                              itemBuilder: (BuildContext context) =>
+                                  const <PopupMenuEntry<String>>[
+                                PopupMenuItem<String>(
+                                  value: 'settings',
+                                  child: Row(
+                                    children: <Widget>[
+                                      Icon(Icons.settings_outlined),
+                                      SizedBox(width: 10),
+                                      Text('频道设置'),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Icon(Icons.chevron_right),
+                          ],
+                        ),
                         onTap: () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(

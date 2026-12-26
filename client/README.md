@@ -17,7 +17,7 @@
   - `sha256.dart`：纯 Dart FIPS 180-4 SHA-256（支持流式与任意分片）。
 - `lib/state/`：`AppSessionController`（登录/注册/退出/登录失效）与统一 `AsyncController`（`loading/ready/empty/error/unauthorized/rateLimited`），以及服务器、频道、聊天、附件、直播、资料控制器。
 - `lib/ui/`：配置引导页、登录/注册页、响应式主界面（宽屏 `NavigationRail` + 内容区，窄屏 `NavigationBar`）、帮助页、独立设置页、服务器发现/创建、服务器详情与频道、频道聊天与附件、直播广场、个人资料；`placeholder_pages.dart` 保留未知路由占位页。
-- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、控制器单元测试与 Widget 流程测试，共 241 项。
+- `test/`：核心工具、五维状态模型/不变量、IPC 请求模型、契约一致性与 56 端点路由覆盖、错误信封、模型解析、数据面与上传器、SHA-256、控制器单元测试与 Widget 流程测试，共 246 项。
 
 ## 运行方式
 
@@ -34,7 +34,7 @@ flutter run --dart-define=ZFVOICE_API_BASE_URL=https://<你的控制平面域名
 
 - 账户：登录、注册（含邀请码）、退出；401/`expired` 清会话并回登录页；错误展示 `ApiFailure.message`、请求 ID 与 429 `Retry-After` 秒数。OAuth 仅提供说明入口，**不发起任何登录**。
 - 服务器：公开服务器发现（cursor 分页、加载更多、空态/错误态）、创建服务器（一次性主机注册令牌仅在创建后显示一次，客户端不保存）。
-- 频道：列表、创建（名称/主题/可见性/密码/白名单）、加入（密码由服务端校验）、成员列表。
+- 频道：列表、创建（名称/主题/可见性/密码/白名单）、加入（密码由服务端校验）、成员列表；频道菜单可进入设置页，编辑名称/主题/可见性/密码（新增、修改或清除）与白名单开关，白名单支持读取、添加、移除和覆盖保存，权限由控制平面校验并如实展示 `forbidden`。
 - 语音：加入/离开、阶段与重连提示、成员列表与说话高亮、麦克风开关、音频设置（麦克风/扬声器选择、降噪/回声消除/自动增益/高通滤波、刷新设备）；桌面端支持切换扬声器，移动端明确提示不支持。支持 PTT（默认 F8，可重新绑定，按住说话）、成员独立音量（0–200%，按成员持久化）、加入/离开提示音（可关闭）与本地设置持久化（应用支持目录 `voice_settings.json`）。
 - 聊天：消息 cursor 分页、发送（显式 UUIDv7 幂等键；同一内容失败重试复用同一键）、删除；500 字符与单附件限制的前端提示。进入语音房间后，发送成功通过 LiveKit 数据通道广播 `chat.updated` 信号，接收端只据此拉取最新一页并按 messageId 去重合并，不信任数据通道正文。
 - 附件：上传（`authorizeUpload` → `HostDataClient` → `AttachmentUploader`，`File.openRead` 流式分块、进度显示、5 GB 客户端校验）；**当前不支持中途取消，因此界面不提供取消按钮**。下载支持完整流式落盘（默认系统下载目录 `ZFVoice`，同名追加序号）、`.part` 断点续传、Range 起点校验与 SHA-256 完整性校验，失败自动删除临时文件；Range 预览前 1 KB 仍用于附件信息。下载地址缺失或不符合主机数据面形状（`.../v1/host/attachments/{id}`）时界面显示明确错误，不伪造下载成功。删除：`AttachmentsApi.getAttachmentAccess` 读取 `GET /v1/attachments/{id}` 响应头 `X-Attachment-Delete-Token`（仅上传者或服务器 `owner`/`admin` 会收到），再以 `Authorization: Bearer <delete token>` 直连主机 `DELETE /v1/host/attachments/{id}`；无删除令牌、令牌畸形或主机拒绝时如实报错并保留附件，成功后清空本地预览状态。删除令牌不写入日志、仅存于响应头 `onHeaders` 回调；角色降级后已签发令牌最多 5 分钟内仍有效。
@@ -54,7 +54,7 @@ Android 仅作为客户端平台。Windows 除客户端外，还将提供独立�
 ## 环境要求与验证状态
 
 - Flutter SDK 3.24.5（Dart 3.5.4）。
-- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（241 项全部通过）。
+- 已在 Flutter 3.24.5 / Dart 3.5.4 下运行 `flutter pub get`、`flutter analyze`（No issues found）与 `flutter test`（246 项全部通过）。
 - **Android**：`flutter build apk --debug` 已真实构建成功（`build/app/outputs/flutter-apk/app-debug.apk`）。构建需要 `ANDROID_HOME` 指向可用 SDK 且使用 JDK 17–20（默认 JDK 25 与 Gradle 8.3 不兼容会失败）。APK 尚未在真机或模拟器安装运行。
 - **Windows**：`flutter build windows --debug` **未通过**。`flutter doctor -v` 报告 Visual Studio 生成工具 2022 安装不完整，缺少可用 C++ 工具链；未安装任何工具链，Windows 构建与平台 smoke 验证仍未完成。
 - 构建产物不提交仓库；CI 状态以 GitHub Actions 实际结果为准。
