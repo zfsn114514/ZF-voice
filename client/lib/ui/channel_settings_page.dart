@@ -13,6 +13,23 @@ import 'package:zfvoice_client/core/result.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/app_session_controller.dart';
 
+/// 频道设置页的返回结果：保存成功或删除成功。
+sealed class ChannelSettingsOutcome {
+  const ChannelSettingsOutcome();
+}
+
+class ChannelSettingsSaved extends ChannelSettingsOutcome {
+  const ChannelSettingsSaved(this.channel);
+
+  final Channel channel;
+}
+
+class ChannelSettingsDeleted extends ChannelSettingsOutcome {
+  const ChannelSettingsDeleted(this.channelId);
+
+  final String channelId;
+}
+
 class ChannelSettingsPage extends StatefulWidget {
   const ChannelSettingsPage({
     super.key,
@@ -39,6 +56,7 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
   late bool _whitelistEnabled = widget.channel.whitelistEnabled;
   bool _clearPassword = false;
   bool _saving = false;
+  bool _deleting = false;
   String? _error;
 
   bool _loadingWhitelist = true;
@@ -135,7 +153,57 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
     }
     setState(() => _saving = false);
     result.when(
-      success: (Channel value) => Navigator.of(context).pop(value),
+      success: (Channel value) =>
+          Navigator.of(context).pop(ChannelSettingsSaved(value)),
+      failure: (AppError error) => setState(() => _error = error.safeMessage),
+    );
+  }
+
+  /// 删除频道：二次确认后调用 DELETE，成功即带结果返回。
+  Future<void> _deleteChannel() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        key: const Key('channel-delete-dialog'),
+        title: const Text('删除频道'),
+        content: Text(
+          '将永久删除「${widget.channel.name}」及其聊天消息，操作不可撤销。',
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('channel-delete-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('channel-delete-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _deleting = true;
+      _error = null;
+    });
+    final Result<void> result = await widget.session.client.channels.delete(
+      widget.channel.channelId,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _deleting = false);
+    result.when(
+      success: (_) => Navigator.of(context).pop(
+        ChannelSettingsDeleted(widget.channel.channelId),
+      ),
       failure: (AppError error) => setState(() => _error = error.safeMessage),
     );
   }
@@ -418,6 +486,51 @@ class _ChannelSettingsPageState extends State<ChannelSettingsPage> {
                               ? null
                               : () => unawaited(_saveWhitelist()),
                           child: Text(_savingWhitelist ? '保存中…' : '保存白名单'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Card(
+                  margin: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: colors.error.withOpacity(0.4)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '危险操作',
+                          style:
+                              Theme.of(context).textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.error,
+                                  ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '删除频道会移除该频道的聊天消息与语音频道，且无法恢复。',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          key: const Key('channel-delete'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.error,
+                            side: BorderSide(color: colors.error),
+                          ),
+                          onPressed: _saving || _deleting
+                              ? null
+                              : () => unawaited(_deleteChannel()),
+                          icon: const Icon(Icons.delete_outline),
+                          label: Text(_deleting ? '删除中…' : '删除频道'),
                         ),
                       ],
                     ),

@@ -140,21 +140,30 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
   }
 
   Future<void> _openChannelSettings(Channel channel) async {
-    final Channel? updated = await Navigator.of(context).push<Channel>(
-      MaterialPageRoute<Channel>(
+    final ChannelSettingsOutcome? outcome =
+        await Navigator.of(context).push<ChannelSettingsOutcome>(
+      MaterialPageRoute<ChannelSettingsOutcome>(
         builder: (_) => ChannelSettingsPage(
           session: widget.session,
           channel: channel,
         ),
       ),
     );
-    if (updated == null || !mounted) {
+    if (outcome == null || !mounted) {
       return;
     }
-    _controller.replace(updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('频道设置已更新：${updated.name}')),
-    );
+    switch (outcome) {
+      case ChannelSettingsSaved(:final Channel channel):
+        _controller.replace(channel);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('频道设置已更新：${channel.name}')),
+        );
+      case ChannelSettingsDeleted(:final String channelId):
+        _controller.removeChannel(channelId);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('频道已删除')),
+        );
+    }
   }
 
   void _showHostEnrollmentNote() {

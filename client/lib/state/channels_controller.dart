@@ -114,6 +114,31 @@ class ChannelsController extends AsyncController {
     notifyListeners();
   }
 
+  /// 从本地列表移除频道（删除成功后调用，或用于外部已删除的同步）。
+  void removeChannel(String channelId) {
+    final int before = _items.length;
+    _items.removeWhere((Channel item) => item.channelId == channelId);
+    if (_items.length != before) {
+      notifyListeners();
+    }
+  }
+
+  /// 删除频道；成功后从列表移除并返回 true，失败返回 false。
+  Future<bool> deleteChannel(String channelId) async {
+    beginAction();
+    final Result<void> result = await session.client.channels.delete(channelId);
+    bool deleted = false;
+    result.when(
+      success: (_) {
+        deleted = true;
+        removeChannel(channelId);
+        endAction();
+      },
+      failure: applyActionFailure,
+    );
+    return deleted;
+  }
+
   /// 加入频道（密码/白名单/封禁/容量由服务端校验）；成功返回加入结果。
   Future<ChannelJoinResult?> join({
     required String channelId,

@@ -38,7 +38,7 @@ Channel channel({bool passwordRequired = true}) {
   return Channel.fromJson(channelJson(passwordRequired: passwordRequired));
 }
 
-Future<Channel?> pumpSettings(
+Future<ChannelSettingsOutcome?> pumpSettings(
   WidgetTester tester, {
   required AppSessionController session,
   required Channel value,
@@ -48,7 +48,7 @@ Future<Channel?> pumpSettings(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
-  Channel? updated;
+  ChannelSettingsOutcome? updated;
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData.dark(),
@@ -58,8 +58,9 @@ Future<Channel?> pumpSettings(
             child: FilledButton(
               key: const Key('open-channel-settings'),
               onPressed: () async {
-                updated = await Navigator.of(context).push<Channel>(
-                  MaterialPageRoute<Channel>(
+                updated =
+                    await Navigator.of(context).push<ChannelSettingsOutcome>(
+                  MaterialPageRoute<ChannelSettingsOutcome>(
                     builder: (_) => ChannelSettingsPage(
                       session: session,
                       channel: value,
@@ -108,7 +109,7 @@ void main() {
     );
     addTearDown(session.dispose);
 
-    final Channel? result = await pumpSettings(
+    final ChannelSettingsOutcome? result = await pumpSettings(
       tester,
       session: session,
       value: channel(),
@@ -248,5 +249,83 @@ void main() {
 
     expect(find.text('请输入合法的 UUIDv7 用户 ID'), findsOneWidget);
     expect(puts, 0);
+  });
+
+  testWidgets('二次确认后删除频道并返回删除结果', (WidgetTester tester) async {
+    bool deleted = false;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/channels/$kChannelId/whitelist' &&
+            request.method == 'GET') {
+          return jsonResponse(<String, Object?>{
+            'channelId': kChannelId,
+            'userIds': <String>[],
+          });
+        }
+        if (request.uri.path == '/v1/channels/$kChannelId' &&
+            request.method == 'DELETE') {
+          deleted = true;
+          return jsonResponse(<String, Object?>{});
+        }
+        return errorResponse('not_found', 'unexpected path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await pumpSettings(tester, session: session, value: channel());
+    await tester.ensureVisible(find.byKey(const Key('channel-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('channel-delete')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('channel-delete-dialog')), findsOneWidget);
+
+    // 先取消：不应发请求，页面仍在。
+    await tester.tap(find.byKey(const Key('channel-delete-cancel')));
+    await tester.pumpAndSettle();
+    expect(deleted, isFalse);
+    expect(find.byKey(const Key('channel-settings-name')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('channel-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('channel-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(deleted, isTrue);
+    expect(find.byKey(const Key('channel-settings-name')), findsNothing);
+  });
+
+  testWidgets('删除失败时保留页面并展示错误', (WidgetTester tester) async {
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        if (request.uri.path == '/v1/channels/$kChannelId/whitelist' &&
+            request.method == 'GET') {
+          return jsonResponse(<String, Object?>{
+            'channelId': kChannelId,
+            'userIds': <String>[],
+          });
+        }
+        if (request.method == 'DELETE') {
+          return errorResponse(
+            'forbidden',
+            '只有服主或管理员可以删除频道',
+            statusCode: 403,
+          );
+        }
+        return errorResponse('not_found', 'unexpected path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await pumpSettings(tester, session: session, value: channel());
+    await tester.ensureVisible(find.byKey(const Key('channel-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('channel-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('channel-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('channel-settings-error')), findsOneWidget);
+    expect(find.textContaining('只有服主或管理员'), findsOneWidget);
+    expect(find.byKey(const Key('channel-settings-name')), findsOneWidget);
   });
 }
