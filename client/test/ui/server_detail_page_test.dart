@@ -156,4 +156,55 @@ void main() {
     expect(find.text('区域不能超过 32 个字符'), findsOneWidget);
     expect(updates, isEmpty);
   });
+
+  testWidgets('服主可轮换主机令牌并看到一次性新令牌', (WidgetTester tester) async {
+    int rotations = 0;
+    final AppSessionController session = await loggedInController(
+      onSend: (ApiHttpRequest request) {
+        final String path = request.uri.path;
+        if (path == '/v1/servers/$kServerId') {
+          return jsonResponse(loadExampleJson('server'));
+        }
+        if (path == '/v1/servers/$kServerId/channels') {
+          return jsonResponse(pageBody(<Object?>[]));
+        }
+        if (path == '/v1/servers/$kServerId/rotate-host-token' &&
+            request.method == 'POST') {
+          rotations++;
+          return jsonResponse(loadExampleJson('hostTokenRotation'));
+        }
+        return errorResponse('not_found', 'unexpected $path', statusCode: 404);
+      },
+    );
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ServerDetailPage(
+          session: session,
+          serverId: kServerId,
+          serverName: "Alice's Voice Server",
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('rotate-host-token-button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('rotate-host-token-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rotate-host-token-confirm')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('rotate-host-token-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(rotations, 1);
+    expect(find.byKey(const Key('rotated-host-token-dialog')), findsOneWidget);
+    expect(
+      find.text('rotated-host-token-example-0123456789abcdef'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('rotate-host-token-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rotated-host-token-dialog')), findsNothing);
+  });
 }

@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
@@ -489,6 +490,96 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
     );
   }
 
+  Future<void> _rotateHostToken() async {
+    if (_serverBusy) {
+      return;
+    }
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('轮换主机令牌'),
+        content: const Text(
+          '旧主机令牌会立即失效，Go 主机需要更新为新令牌才能继续上报心跳。'
+          '新令牌只显示一次，请立即复制并妥善保存。',
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('rotate-host-token-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('rotate-host-token-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('轮换'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _serverBusy = true);
+    final Result<HostTokenRotationResult> result =
+        await widget.session.client.servers.rotateHostToken(widget.serverId);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _serverBusy = false);
+    result.when(
+      success: (HostTokenRotationResult value) {
+        unawaited(_showRotatedToken(value));
+      },
+      failure: (AppError error) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('轮换失败：${error.safeMessage}')),
+        );
+      },
+    );
+  }
+
+  Future<void> _showRotatedToken(HostTokenRotationResult value) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        key: const Key('rotated-host-token-dialog'),
+        title: const Text('新的主机令牌'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text('此令牌只显示一次，请立即复制并更新 Go 主机配置。'),
+            const SizedBox(height: 12),
+            SelectableText(
+              value.hostToken,
+              key: const Key('rotated-host-token'),
+            ),
+            const SizedBox(height: 8),
+            Text('到期：${value.hostTokenExpiresAt.toLocal()}'),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('copy-rotated-host-token'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: value.hostToken));
+              messenger.showSnackBar(
+                const SnackBar(content: Text('主机令牌已复制')),
+              );
+            },
+            child: const Text('复制'),
+          ),
+          FilledButton(
+            key: const Key('rotate-host-token-close'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -509,6 +600,14 @@ class _ServerDetailPageState extends State<ServerDetailPage> {
             ),
             icon: const Icon(Icons.people_outline),
           ),
+          if (_server?.ownerId == widget.session.session?.user.userId)
+            IconButton(
+              key: const Key('rotate-host-token-button'),
+              tooltip: '轮换主机令牌',
+              onPressed:
+                  _serverBusy ? null : () => unawaited(_rotateHostToken()),
+              icon: const Icon(Icons.vpn_key_outlined),
+            ),
           IconButton(
             key: const Key('host-enrollment-note'),
             tooltip: '主机注册说明',
