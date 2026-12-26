@@ -14,6 +14,7 @@ import 'package:zfvoice_client/state/appearance_controller.dart';
 import 'package:zfvoice_client/state/profile_controller.dart';
 import 'package:zfvoice_client/state/view_status.dart';
 import 'package:zfvoice_client/ui/settings_page.dart';
+import 'package:zfvoice_client/ui/sessions_page.dart';
 import 'package:zfvoice_client/ui/widgets/async_section.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -317,6 +318,18 @@ class _ProfilePageState extends State<ProfilePage> {
               Text(
                 '修改密码后，其他设备上的登录会话会被撤销；当前设备保持登录。',
                 style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('open-sessions-button'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) =>
+                        SessionsPage(session: widget.session),
+                  ),
+                ),
+                icon: const Icon(Icons.devices_outlined),
+                label: const Text('管理登录会话'),
               ),
               const SizedBox(height: 12),
               TextField(
