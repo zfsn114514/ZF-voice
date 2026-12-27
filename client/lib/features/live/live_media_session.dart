@@ -160,12 +160,16 @@ class LivePublishSession extends ChangeNotifier {
   bool _videoPublished = false;
   LivePublishSource _source = LivePublishSource.camera;
   String? _errorMessage;
+  String? _notice;
 
   LiveMediaState get state => _state;
   bool get micPublished => _micPublished;
   bool get videoPublished => _videoPublished;
   LivePublishSource get source => _source;
   String? get errorMessage => _errorMessage;
+
+  /// 非阻塞性提示（如摄像头不可用降级为屏幕共享），供 UI 明示，不静默。
+  String? get notice => _notice;
 
   /// 连接推流房；[token] 为发布令牌。
   Future<void> connect({
@@ -176,6 +180,7 @@ class LivePublishSession extends ChangeNotifier {
     _source = source;
     _state = LiveMediaState.connecting;
     _errorMessage = null;
+    _notice = null;
     _notify();
     try {
       final lk.Room room = _roomFactory();
@@ -210,30 +215,63 @@ class LivePublishSession extends ChangeNotifier {
   }
 
   /// 按所选源发布视频（摄像头或屏幕共享）。
+  ///
+  /// 摄像头发布失败（无摄像头 / 权限拒绝）时自动降级为屏幕共享，并在 [notice]
+  /// 留下明确提示，不在无摄像头的设备上静默保持黑屏。
   Future<void> publishVideo({
     required LiveQualitySpec spec,
   }) async {
-    final lk.LocalParticipant? local = _room?.localParticipant;
-    if (local == null) throw const _LiveMediaException('尚未连接推流房间');
     if (_source == LivePublishSource.screen) {
-      await local.setScreenShareEnabled(
-        true,
-        screenShareCaptureOptions: lk.ScreenShareCaptureOptions(
-          maxFrameRate: spec.fps.toDouble(),
-          params: lk.VideoParameters(
-            dimensions: lk.VideoDimensions(spec.width, spec.height),
-            encoding: lk.VideoEncoding(
-              maxFramerate: spec.fps,
-              maxBitrate: spec.videoBitrate,
-            ),
-          ),
-        ),
-      );
+      await publishScreenTrack(spec);
     } else {
-      await local.setCameraEnabled(true);
+      try {
+        await publishCameraTrack();
+      } catch (_) {
+        // 摄像头不可用：降级屏幕共享，记录明示提示。
+        _source = LivePublishSource.screen;
+        _notice = '未检测到可用摄像头，已自动切换为屏幕共享';
+        await publishScreenTrack(spec);
+      }
     }
     _videoPublished = true;
     _notify();
+  }
+
+  lk.LocalParticipant _requireLocal() {
+    final lk.LocalParticipant? local = _room?.localParticipant;
+    if (local == null) throw const _LiveMediaException('尚未连接推流房间');
+    return local;
+  }
+
+  /// 摄像头发布（保护接缝，测试桩可覆盖以模拟无摄像头）。
+  @protected
+  Future<void> publishCameraTrack() async {
+    await _requireLocal().setCameraEnabled(true);
+  }
+
+  /// 屏幕共享发布（保护接缝，测试桩可覆盖）。
+  @protected
+  Future<void> publishScreenTrack(LiveQualitySpec spec) async {
+    await _publishScreen(_requireLocal(), spec);
+  }
+
+  Future<void> _publishScreen(
+    lk.LocalParticipant local,
+    LiveQualitySpec spec,
+  ) async {
+    await local.setScreenShareEnabled(
+      true,
+      screenShareCaptureOptions: lk.ScreenShareCaptureOptions(
+        maxFrameRate: spec.fps.toDouble(),
+        params: lk.VideoParameters(
+          dimensions: lk.VideoDimensions(spec.width, spec.height),
+          encoding: lk.VideoEncoding(
+            maxFramerate: spec.fps,
+            maxBitrate: spec.videoBitrate,
+          ),
+        ),
+      ),
+    );
   }
 
   /// 停止采集并断开房间；结束直播 / 心跳三次失败时调用。

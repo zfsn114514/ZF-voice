@@ -165,6 +165,9 @@ class BroadcastController extends ChangeNotifier {
       await session.connect(url: publish.livekitUrl!, token: publish.token, source: _source);
       await session.publishMic();
       await session.publishVideo(spec: _specFromQuality(_quality));
+      // 同步会话实际生效的源与降级提示（摄像头不可用会自动落到屏幕共享）。
+      _source = session.source;
+      _notice = session.notice;
     } on Object catch (err) {
       _lastError = err is ApiFailure ? err.safeMessage : '媒体发布失败，请检查摄像头/麦克风权限';
       await _stopPublishSession();
