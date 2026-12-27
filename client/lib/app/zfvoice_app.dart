@@ -29,6 +29,9 @@ import '../features/chat/file_message_cache.dart';
 import '../features/live/broadcast_controller.dart';
 import '../features/live/live_api.dart';
 import '../features/live/live_feed_controller.dart';
+import '../features/live/live_media_session.dart';
+import '../features/live/live_pip_controller.dart';
+import '../features/live/live_pip_overlay.dart';
 import '../features/live/live_view.dart';
 import '../features/profile/profile_api.dart';
 import '../features/profile/profile_controller.dart';
@@ -77,6 +80,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
   late final LiveApi _liveApi;
   late final LiveFeedController _liveFeed;
   late final BroadcastController _broadcast;
+  late final LivePipController _pip;
   late final VideoBackgroundController _backgroundController;
   late final AppearanceController _appearance;
   late final ProfileApi _profileApi;
@@ -123,6 +127,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     );
     _liveFeed = LiveFeedController(api: _liveApi);
     _broadcast = BroadcastController(api: _liveApi);
+    _pip = LivePipController();
     _backgroundController = VideoBackgroundController();
     _appearance = AppearanceController();
     unawaited(_appearance.load());
@@ -164,6 +169,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     _room.dispose();
     _liveFeed.dispose();
     _broadcast.dispose();
+    _pip.dispose();
     _appearance.dispose();
     _profile.dispose();
     _updateChecker.dispose();
@@ -270,6 +276,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       theme: ZFTheme.dark(),
       darkTheme: ZFTheme.dark(),
       themeMode: ThemeMode.dark,
+      builder: (BuildContext context, Widget? child) => Stack(
+        children: <Widget>[
+          if (child != null) child,
+          LivePipOverlay(controller: _pip, onRestore: _restorePip),
+        ],
+      ),
       routes: <String, WidgetBuilder>{
         designPreviewRoute: (_) => const DesignPreviewPage(),
       },
@@ -304,6 +316,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
                 broadcast: _broadcast,
                 api: _liveApi,
                 auth: _auth,
+                pip: _pip,
               ),
               profilePane: _profilePane(),
               onOpenProfile: () => showZFSheet<void>(
@@ -321,6 +334,32 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
             ],
           );
         },
+      ),
+    );
+  }
+
+  /// 小窗「还原」：取回会话快照并重新压入观看页，会话不再由小窗持有。
+  void _restorePip() {
+    final LivePipSnapshot? snapshot = _pip.takeForRestore();
+    if (snapshot == null) return;
+    final BuildContext? panelContext = _panelContext;
+    if (panelContext == null) return;
+    Navigator.of(panelContext).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => LiveWatchPage(
+          api: _liveApi,
+          stream: snapshot.stream,
+          existingSession: snapshot.session,
+          existingCredentials: snapshot.credentials,
+          onEnterPip: (LiveWatchSession session, LiveCredentials? credentials) {
+            _pip.enter(
+              session: session,
+              stream: snapshot.stream,
+              credentials: credentials,
+            );
+            Navigator.of(panelContext).pop();
+          },
+        ),
       ),
     );
   }

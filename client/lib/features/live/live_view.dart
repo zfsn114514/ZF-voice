@@ -16,6 +16,7 @@ import 'broadcast_controller.dart';
 import 'live_api.dart';
 import 'live_feed_controller.dart';
 import 'live_media_session.dart';
+import 'live_pip_controller.dart';
 import 'live_policy.dart';
 
 class LiveView extends StatefulWidget {
@@ -25,12 +26,14 @@ class LiveView extends StatefulWidget {
     required this.broadcast,
     required this.api,
     required this.auth,
+    required this.pip,
   });
 
   final LiveFeedController feed;
   final BroadcastController broadcast;
   final LiveApi api;
   final AuthController auth;
+  final LivePipController pip;
 
   @override
   State<LiveView> createState() => _LiveViewState();
@@ -165,8 +168,14 @@ class _LiveViewState extends State<LiveView> {
   void _openWatch(LiveStreamSummary stream) {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) =>
-            LiveWatchPage(api: widget.api, stream: stream),
+        builder: (BuildContext context) => LiveWatchPage(
+          api: widget.api,
+          stream: stream,
+          onEnterPip: (LiveWatchSession session, LiveCredentials? credentials) {
+            widget.pip.enter(session: session, stream: stream, credentials: credentials);
+            Navigator.of(context).pop();
+          },
+        ),
       ),
     );
   }
@@ -257,9 +266,23 @@ class _BroadcasterCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: ZFSpacing.xs),
-                Text(
-                  '屏幕共享上行不含系统音频，仅麦克风声音',
-                  style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption),
+                Row(
+                  children: <Widget>[
+                    ChoiceChip(
+                      label: Text('共享系统音频',
+                          style:
+                              TextStyle(fontSize: ZFText.caption, color: p.textPrimary)),
+                      selected: false,
+                      onSelected: LivePolicy.systemAudioSupported ? (_) {} : null,
+                    ),
+                    const SizedBox(width: ZFSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        LivePolicy.systemAudioUnsupportedReason,
+                        style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: ZFSpacing.sm),
                 ZFButton(
@@ -376,11 +399,29 @@ class _LiveTile extends StatelessWidget {
 }
 
 /// 观看页：取订阅令牌 → 连 LiveKit 房订阅音视频轨道并真渲染；429 原样提示；断线可重试。
+///
+/// 支持从小窗还原进入（[existingSession] 已由 PiP 控制器接管后交回），
+/// 也可在页面内把会话交给 PiP（[onEnterPip]），页面出栈不断开小窗里的会话。
 class LiveWatchPage extends StatefulWidget {
-  const LiveWatchPage({super.key, required this.api, required this.stream});
+  const LiveWatchPage({
+    super.key,
+    required this.api,
+    required this.stream,
+    this.existingSession,
+    this.existingCredentials,
+    this.onEnterPip,
+  });
 
   final LiveApi api;
   final LiveStreamSummary stream;
+
+  /// 从小窗还原时带回来的既有会话；为空表示本页自行建连。
+  final LiveWatchSession? existingSession;
+  final LiveCredentials? existingCredentials;
+
+  /// 进入小窗回调；参数为当前会话与已取到的凭证。
+  final void Function(LiveWatchSession session, LiveCredentials? credentials)?
+      onEnterPip;
 
   @override
   State<LiveWatchPage> createState() => _LiveWatchPageState();
@@ -393,16 +434,33 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
   bool _loading = true;
   bool _fullscreen = false;
 
+  /// 会话已交给 PiP 控制器：页面 dispose 时不再断开。
+  bool _handoffToPip = false;
+
   @override
   void initState() {
     super.initState();
-    _bootstrap();
+    final LiveWatchSession? existing = widget.existingSession;
+    if (existing != null) {
+      _session = existing;
+      _credentials = widget.existingCredentials;
+      _loading = false;
+    } else {
+      _bootstrap();
+    }
   }
 
   @override
   void dispose() {
-    _session?.dispose();
+    if (!_handoffToPip) _session?.dispose();
     super.dispose();
+  }
+
+  void _enterPip() {
+    final LiveWatchSession? session = _session;
+    if (session == null || widget.onEnterPip == null) return;
+    _handoffToPip = true;
+    widget.onEnterPip!(session, _credentials);
   }
 
   Future<void> _bootstrap() async {
@@ -457,6 +515,12 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
           : AppBar(
               title: Text(widget.stream.title.isEmpty ? '直播' : widget.stream.title),
               actions: <Widget>[
+                if (widget.onEnterPip != null)
+                  IconButton(
+                    tooltip: '小窗播放',
+                    onPressed: _enterPip,
+                    icon: const Icon(Icons.picture_in_picture_alt),
+                  ),
                 IconButton(
                   tooltip: '全屏',
                   onPressed: () => setState(() => _fullscreen = true),

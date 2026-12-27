@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:zfvoice_client/core/errors.dart';
 import 'package:zfvoice_client/core/result.dart';
+import 'package:zfvoice_client/features/chat/attachment_policy.dart';
 import 'package:zfvoice_client/features/control_plane/control_plane.dart';
 import 'package:zfvoice_client/state/async_controller.dart';
 
@@ -257,12 +258,13 @@ class AttachmentController extends AsyncController {
       return null;
     }
     final int length = await file.length();
-    if (length > Contract.maxAttachmentBytes) {
+    // B-4：聊天附件维持 8 MiB 本地拦截（与站点一致）。下面的流式分块上传链路
+    // （AttachmentUploader / HostDataClient）为旧的大文件通道，代码与测试保留，
+    // 但当前客户端不暴露任何入口；恢复入口时再放开上限即可。
+    final String? reject = AttachmentPolicy.rejectionReason(length);
+    if (reject != null) {
       applyActionFailure(
-        const ApiFailure(
-          code: ContractErrorCodes.validationError,
-          message: '文件超过 5 GB 上限',
-        ),
+        ApiFailure(code: ContractErrorCodes.validationError, message: reject),
       );
       return null;
     }

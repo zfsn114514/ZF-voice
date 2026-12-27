@@ -57,6 +57,19 @@ abstract final class LivePolicy {
   static const int defaultVideoBitrate = 2500 * 1000; // 2500 kbps
   static const int defaultAudioBitrate = 64 * 1000; // Opus 64 kbps
 
+  /// 桌面端是否支持「共享系统音频（WASAPI loopback / display audio）」。
+  ///
+  /// 实测依据：flutter_webrtc 0.12.5+hotfix.2 的原生 `GetDisplayMedia`
+  /// （`common/cpp/src/flutter_screen_capture.cc`）对桌面采集只组装视频轨，
+  /// `audioTracks` 列表被硬编码为空，不读取 `audio` 约束，也未实现 loopback 采集。
+  /// 因此桌面端不暴露可勾选的「共享系统音频」开关，界面置灰并写明原因，不假装支持。
+  /// Android 侧 MediaProjection 的音频采集能力不在本常量覆盖范围内。
+  static const bool systemAudioSupported = false;
+
+  /// 系统音频不可用时展示给用户的说明文案。
+  static const String systemAudioUnsupportedReason =
+      '当前桌面环境不支持采集系统音频：屏幕共享仅含画面，声音来自麦克风';
+
   /// 可选编码档位：默认 720p30/2500k，高清 1080p30/4000k。
   static const List<LiveQuality> qualities = <LiveQuality>[
     LiveQuality(

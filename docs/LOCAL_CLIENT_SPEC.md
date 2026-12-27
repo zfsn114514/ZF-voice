@@ -601,9 +601,9 @@ sync_state(k TEXT PK, v TEXT)   -- cursor / last_sync_at / pending_count
 | B-1 | 未登录直接进 `AuthPage`（登录墙） | 免登录墙，启动进主界面 | 改 `app.dart` 根路由：始终 `HomeShell`，未登录走灰态 | 已确认 |
 | B-2 | 头像只能填 URL | 本地选图 → 居中裁方形 → 256 → 上传 | 重写资料页头像区，走 `PATCH /api/voice/me` | 已确认 |
 | B-3 | OAuth 手动回调弹窗 | 系统浏览器 + 回环，无弹窗 | 删 `oauth_dialog.dart`，新增回环接收器 | 已确认 |
-| B-4 | 聊天附件上限 5 GB 分块上传 | 网站聊天附件 8 MB | 聊天入口按 8 MB 拦截；5 GB 通道是否保留给「文件」功能 | **待你确认** |
+| B-4 | 聊天附件上限 5 GB 分块上传 | 网站聊天附件 8 MB | 聊天入口按 8 MB 拦截；5 GB 通道保留代码、不暴露入口 | **已按默认执行（2026-12-27）** |
 | B-5 | 服务端消息落库 + 90 天保留 | 实时 + 本地 200 条，服务端不存 | 停用控制平面 `messages` 路由与 90 天清理 | 已确认（A 方案） |
-| B-6 | 多租户服务器 / 一人一服 / 公开服务器目录 | 网站单站点多频道 | 隐藏/移除 servers 相关页面与路由，只留「频道 + 自建后端」 | **待你最终确认** |
+| B-6 | 多租户服务器 / 一人一服 / 公开服务器目录 | 网站单站点多频道 | 移除 servers 页面/路由/导航/深链，死代码优先删除，只留「频道 + 自建后端」 | **已按默认执行（2026-12-27）** |
 | B-7 | 直播走控制平面登记，未接媒体 | 客户端内推 LiveKit，网页可看 | 重做 `voice-live.js` + 客户端推流/订阅 + 网页 `live.html` | 已确认 |
 | B-8 | 主题仅浅/深 + 强调色 | 软件自有 4 套主题 + 视频背景 | 扩 `appearance_controller` + 新增 `ZFVideoBackground` | 已确认 |
 | B-9 | 无游客 | 真游客可进房说话 | 新增 `/v1/auth/guest` + 客户端入口 | 已确认 |
@@ -611,4 +611,18 @@ sync_state(k TEXT PK, v TEXT)   -- cursor / last_sync_at / pending_count
 | B-11 | 频道列表需登录 | 匿名可读 | 改网站 `GET /api/voice/channels` 为 `optionalUser` | 已确认 |
 | B-12 | 主机状态 / 本地管理 IPC | 本地版不需要主机托管 | 移除或隐藏相关页面 | 低风险，可延后 |
 
-> 说明：附录 B 里标「待你确认」的两项（B-4、B-6）不影响 M0–M2 开工，但会影响 M3 与聊天模块的范围，建议在「开干」前给一句话结论。
+> 说明：B-4、B-6 已于 2026-12-27 按默认决策落地，细则见下。
+
+### B-4 落地细则（2026-12-27）
+
+- 聊天附件维持 **8 MiB** 本地拦截：活跃聊天走 `features/chat/site_files_api.dart`，沿用 `AttachmentPolicy`（`core/config.dart` 的 `maxAttachmentBytes`）。
+- 旧的 5 GB 流式分块通道（`state/attachment_controller.dart` + `features/control_plane/attachment_transfer.dart`、`attachments_api.dart`、`host_data_client.dart`、`sha256.dart`）**代码与单测保留**，但当前客户端**不暴露任何入口**（旧 `channel_page.dart` 已随 B-6 移除）。
+- `AttachmentController.upload` 的本地拦截已对齐到 8 MiB（原先引用 `Contract.maxAttachmentBytes` 5 GB 与「5 GB 上限」文案一并改为策略文案）。
+- 恢复入口方式：若以后要做独立「文件」功能，可重新挂载上传 UI，再放开附件大小上限；控制平面契约层保持原样。
+
+### B-6 落地细则（2026-12-27）
+
+- 多租户 servers 页面/路由/导航/深链从客户端移除；主产品入口 `app/zfvoice_app.dart` 本来就不引用旧链路，旧 `app.dart` 根路由与其整条 legacy 界面链一并判定为死代码删除。
+- 删除的 lib 文件（详见提交清单与调查文档）：`app.dart`、`ui/` 下 servers/服务器详情/成员/旧直播目录/旧频道页/旧资料页/旧设置/会话/第三方回调/旧外壳等全部 legacy 页面，以及 `state/` 下旧 servers、livestreams、voice、chat、channels、unread、profile 控制器与 `features/servers/recent_servers_store.dart`。
+- 保留项：控制平面契约层（`features/control_plane/` 的客户端、模型、API 镜像）；活跃的 `features/channels`、`features/chat`、`features/room`、`features/profile`、`features/live` 控制器与界面不受影响。
+- 站点侧（`D:\ZFSNwebsite`）未做任何改动。

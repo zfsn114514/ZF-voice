@@ -659,6 +659,46 @@ String _decodePayload(String token) {
   return utf8.decode(base64.decode(padded), allowMalformed: true);
 }
 
+/// 系统音频（display audio / WASAPI loopback）采集探针。
+///
+/// 多写法尝试 `getDisplayMedia`，记录返回流里的音频轨数量与 settings；
+/// 由环境变量 `ZF_PROBE_DISPLAY_AUDIO=1` 触发。配合原生源码证据判断：
+/// flutter_webrtc 0.12.5+hotfix.2 桌面 `GetDisplayMedia` 的 `audioTracks` 被
+/// 硬编码为空列表，不读取 audio 约束（common/cpp/src/flutter_screen_capture.cc）。
+Future<void> _probeDisplayAudio() async {
+  final String? sourceId = await _pickScreenSourceId();
+  final List<Object?> variants = <Object?>[
+    'loopback',
+    true,
+    <String, Object?>{'echoCancellation': false, 'noiseSuppression': false},
+  ];
+  for (final Object? audio in variants) {
+    try {
+      // ignore: deprecated_member_use
+      final rtc.MediaStream stream = await rtc.MediaDevices.getDisplayMedia(
+        <String, Object?>{
+          'video': <String, Object?>{
+            'deviceId': <String, Object?>{'exact': sourceId ?? '0'},
+          },
+          'audio': audio,
+        },
+      );
+      final List<rtc.MediaStreamTrack> audioTracks = stream.getAudioTracks();
+      _log('display-audio 探针 audio=$audio => audioTracks=${audioTracks.length} '
+          'videoTracks=${stream.getVideoTracks().length}');
+      for (final rtc.MediaStreamTrack t in audioTracks) {
+        _log('  audio track label=${t.label} enabled=${t.enabled} muted=${t.muted} '
+            'settings=${t.getSettings()}');
+      }
+      for (final rtc.MediaStreamTrack t in stream.getTracks()) {
+        await t.stop();
+      }
+    } catch (error) {
+      _log('display-audio 探针 audio=$audio 失败: $error');
+    }
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final String? outFile = Platform.environment['ZF_CHECK_OUT'];
@@ -674,6 +714,9 @@ Future<void> main() async {
     _log('观众 token payload: ${_decodePayload(probeViewerToken)}');
   } catch (error) {
     _log('观众 token payload 解码忽略: $error');
+  }
+  if (Platform.environment['ZF_PROBE_DISPLAY_AUDIO'] == '1') {
+    await _probeDisplayAudio();
   }
   try {
     await _runRound();
