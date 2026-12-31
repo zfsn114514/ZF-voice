@@ -88,6 +88,7 @@ Android debug APK 已构建出包（见 2.5），未做真机安装验证。
 - 结果：`√ Built build\app\outputs\flutter-apk\app-debug.apk`（Gradle `assembleDebug` 耗时 1333.1 s，首次构建含依赖下载/编译）
 - 产物：**116.0 MB**（debug 包含 arm64-v8a / armeabi-v7a / x86 / x86_64 四套原生库且未裁剪，**不代表 release 体积**；spec 的 Android ≤ 40 MB 预算需在 release 包上另行验证）；已复制到 `dist\ZFVoice-Android-Debug\ZFVoice-Android-debug.apk`
 - 未做：release 签名与构建、真机安装与功能验证
+- 注：此为本轮（Flutter 3.24.5）产物记录；Flutter 3.50.3 + 新 UI 的重新出包结果见 6.1。
 
 ---
 
@@ -142,7 +143,32 @@ dist\ZFVoice-Windows-Cloud\zfvoice_client.exe
 | `461c031` | S1/S2 第一版：`ZFTheme.prismScheme / prismTheme / materialFromPrism`、`ZFPalette` 由 prism 色板派生；`PrismApp` 外壳 + `NavigationSidebar` / `NavigationBar`；`ZFPrismGlyphs` |
 | `d600fa4` | Windows 构建脚本适配 3.50：插件符号链接误报 errno 6 改用 `tools/fix_plugin_symlinks.dart` 补齐；脚本全流程跑通（34 文件 / 51.8 MB），exe 14 秒烟测存活 |
 | `93caa99` | S1 组件换皮（圆角对齐 prism AppCorner、按钮/输入框胶囊化、频道条目主色选中态、36px 紧凑标题栏）+ S2 外观设置（种子色 / 4 档配色风格 / Liquid Glass / 主题模式）接入 prism 主题并持久化 |
+| `abf0160` | S5 直播页 / S6 登录与预览页 FlClash 化换肤（业务逻辑不动） |
+| `2d98956` | 设置页分组卡片改为 FlClash 式分组标题 + 圆角 20 卡片 |
+| `efa1953` | S3 房间页 / S4 聊天页 FlClash 化换肤：房间主卡（频道名 + 大号在线数 + 语音/直播状态胶囊）、成员卡片网格、胶囊控制条；聊天页悬浮胶囊输入条 + 圆形发送按钮 + 附件卡片 + 自绘气泡（同人合并、连续圆角、系统消息胶囊）；`ZFMemberTile` 卡片化 |
 
-- 验证：`flutter analyze` 0 issue；`flutter test` 305 全绿；Windows 包（Flutter 3.50.3）构建成功，`dist\ZFVoice-Windows-Cloud` 51.8 MB。
-- 尚未完成：S3 频道/房间、S4 聊天、S5 直播、S6 设置/我的/登录页的 FlClash 化换肤（业务逻辑不动），以及 Android 包用 3.50.3 重出。
+- 验证（`efa1953` 之后复跑）：`flutter analyze` 0 issue；`flutter test` 305 全绿。
+- Windows 包（Flutter 3.50.3，全量新 UI）：`tools\windows-build.ps1 -ApiBaseUrl https://zfvoice-control-plane.zfsn114514.workers.dev` 重建成功，`dist\ZFVoice-Windows-Cloud` **35 个文件 / 51.8 MB**。
+- Android 包：见下方「6.1 Android 构建配置与重新出包」。
 - 注：`prism_ui` / FlClash 为 GPL-3.0，按用户确认照搬其 UI 库。
+
+### 6.1 Android 构建配置与重新出包
+
+Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、AGP ≥ 9.1.1、Kotlin ≥ 2.4.10），旧配置（Gradle 8.3 / AGP 8.1.0 / Kotlin 1.8.22）无法出包，故随本轮一并升级（提交 `4c274ea`）：
+
+| 项 | 旧 | 新 |
+| --- | --- | --- |
+| Gradle wrapper | 8.3-all | **9.5.0-bin** |
+| Android Gradle Plugin | 8.1.0 | **9.3.1** |
+| Kotlin Gradle Plugin | 1.8.22 | **2.4.20** |
+| Java / Kotlin 编译目标 | 1.8 | **17**（`app/build.gradle` 改 `kotlin { compilerOptions { jvmTarget = JVM_17 } }`） |
+| 子项目 compileSdk | 各插件自带的 31/33 | 统一 **36**（`android/build.gradle` 的 `subprojects.afterEvaluate`） |
+| `flutter_webrtc` | 0.12.5+hotfix.2 | **0.12.12+hotfix.1**（旧版使用 Flutter 3.50 已移除的 v1 嵌入 `PluginRegistry.Registrar`，编译失败；0.12.12 为仍满足 `livekit_client 2.3.3` 约束 `^0.12.5` 的最后一版） |
+| `gradle.properties` | — | 追加 `android.builtInKotlin=false`、`android.newDsl=false`（Flutter migrator 自动写入） |
+
+- 本机环境补齐：Android SDK platform 36、CMake 3.22.1、NDK 28.2.13676358（Flutter 3.50 模板要求的 `flutter.ndkVersion`）。
+- 构建命令（`client/`）：`flutter build apk --debug --no-pub --suppress-analytics`（`JAVA_HOME=D:\Tools\jdk-17`）。
+- 结果：`√ Built build\app\outputs\flutter-apk\app-debug.apk`（Gradle `assembleDebug` 耗时 103.1 s）。
+- 产物：**198.3 MB（207,887,338 字节）**，时间戳 2027-01-01 00:29:09，SHA-256 `53E0EECB56BBAA372715A12D659F233D00906B8965BA467ABC9A8CF00E12275A`；已覆盖复制到 `dist\ZFVoice-Android-Debug\ZFVoice-Android-debug.apk`（旧包为 18:28:24 / 116.0 MB）。体积变大来自 Flutter 3.50 debug 引擎与新版 flutter_webrtc 原生库，debug 含四套 ABI 且未裁剪，**不代表 release 体积**。
+- 升级 `flutter_webrtc` 后复跑：`flutter analyze` `No issues found!`；`flutter test` `+305: All tests passed!`。
+- 注：本机 `dl.google.com` 不可达，构建时曾临时在项目 Gradle 文件中改用阿里云镜像，**镜像未提交**，仓库最终仍为官方 `google()/mavenCentral()` 配置；Windows 包（35 文件 / 51.8 MB）为 `flutter_webrtc` 升级前构建，升级后尚未重出 Windows 包。

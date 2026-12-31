@@ -1,6 +1,7 @@
 # ZFVoice UI 重做方案 — 以 FlClash 为模板
 
-> 状态：**待确认**（还没动代码）。确认后按本方案的阶段开工。
+> 状态：**已全部完成（S1–S6 已合入 main）**。最终采用**路线 B**：升级 Flutter 3.50.3 / Dart 3.14，
+> 直接依赖 `prism_ui`（FlClash 的 UI 库）+ `material_ui`，本文第 1/4/5 节保留最初方案记录作参考。
 > 参考来源：`concord-net/FlClash`（0.9.7，GPL-3.0），已克隆到 `D:\Ref\FlClash`；
 > 其 UI 基础库 `chen08209/prism_ui`（0.2.0，GPL-3.0），已克隆到 `D:\Ref\prism_ui`。
 > 界面截图：`D:\Ref\FlClash\snapshots\preview-dark.png`、`preview.png`。
@@ -13,10 +14,12 @@
 | 版本要求 | Dart ≥ 3.10，Flutter ≥ 3.50 | Dart ≥ 3.10，Flutter ≥ 3.47 | 未达标 |
 | 许可证 | GPL-3.0 | GPL-3.0 | — |
 
-**结论：FlClash 的 UI 包（prism_ui）在当前 Flutter 3.24.5 上不能直接依赖，也不能照搬源码**
-（版本语法不兼容 + GPL-3.0 会传染整个仓库）。可行做法是：**拿它的设计语言当规格，在
-`client/lib/design/` 里自己重写一套同风格的组件与主题**——视觉效果、布局、交互节奏对齐
-FlClash，代码全部是自己的，零许可证风险、不升级工具链。
+**初始结论（路线 A，已被最终决策取代）：FlClash 的 UI 包（prism_ui）在当前 Flutter 3.24.5 上不能直接依赖**
+（版本语法不兼容 + GPL-3.0 会传染整个仓库）；当时建议拿它的设计语言当规格自写组件。
+
+**最终决策（2026-12-31，路线 B）**：用户确认照搬 FlClash 的 UI 库并接受 GPL-3.0，工具链升级到
+Flutter 3.50.3 / Dart 3.14.3，直接依赖 `prism_ui`（git ref `2c76840`）+ 官方 `material_ui`，
+主题与外壳走 `ZFTheme.prismTheme / materialFromPrism` 与 `PrismApp`；S1–S6 已按此路线全部完成并合入 main。
 
 ## 2. 从 FlClash 拆出来的设计语言（要复刻的点）
 
@@ -53,6 +56,9 @@ FlClash，代码全部是自己的，零许可证风险、不升级工具链。
 的 FR/AC 不降低。
 
 ## 4. 实施阶段（每期独立可验收、独立提交推送）
+
+> 注：下表阶段已按**路线 B（升级 Flutter 3.50.3 + 直接依赖 prism_ui）**全部落地，S1–S6 提交见
+> `docs/RELEASE_NOTES_2026-12-31.md` 第六节。
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |

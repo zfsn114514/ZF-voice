@@ -300,7 +300,7 @@ Flutter 客户端
 
 ## 2.5 客户端架构
 
-- Flutter 3.24.5 / Dart 3.5.4（现有唯一可用工具链）。
+- Flutter 3.24.5 / Dart 3.5.4（现有唯一可用工具链）。**2026-12-31 UI 重做轮更新**：工具链已升级到 Flutter 3.50.3 / Dart 3.14.3，客户端依赖 `prism_ui`（FlClash 的 UI 库）+ 官方 `material_ui`（`flutter/material.dart` 自 3.47 起弃用，全仓库改用 `material_ui`），因此要求 Flutter ≥ 3.47。
 - 目录：`lib/{app,core,design,ui,features/{auth,channels,room,chat,live,profile,settings,sync}}`。
 - 状态管理：沿用 `ChangeNotifier + InheritedNotifier`，不引入第三方状态库（降低与旧版 SDK 的冲突风险）。`[ASSUMPTION: 现有项目用 ChangeNotifier，未引入 riverpod/bloc — Impact: MEDIUM]`
 - 网络：`package:http`；WebSocket 用 `dart:io`，心跳 20 s，断线指数退避 1 s→8 s。
