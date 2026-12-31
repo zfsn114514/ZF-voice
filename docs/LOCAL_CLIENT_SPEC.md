@@ -307,7 +307,7 @@ Flutter 客户端
 - 本地库：`sqflite`（Android）+ `sqflite_common_ffi`（Windows）。
 - 安全存储：`flutter_secure_storage`。
 - 图片：`image`（纯 Dart 解码/居中裁方形/缩放/编码）+ `file_selector`（Windows）/`image_picker`（Android）。
-- 视频背景：`media_kit`（Windows）/`video_player`（Android）。`[ASSUMPTION: media_kit 需在 Flutter 3.24.5 上验证；不可用则退化为 GIF 背景 + 抽帧静态图 — Impact: MEDIUM]`
+- 视频背景：`video_player` + `video_player_win`（Windows 走系统 Media Foundation；Android 走 `video_player_android`）。media_kit 已于 2026-12-27 移除（包体 94.0 → 47.2 MB），初始化失败时回退静态图背景。
 - 窗口：`window_manager`（自定义标题栏、无边框、圆角阴影）。
 - 字体：打包 `HarmonyOS_Sans_SC`（Regular/Medium/Bold）+ `JetBrainsMono`（Regular），约 6–8 MB，可用 fonttools 子集化压到 2 MB 内。
 - 依赖准入规则：每个新包先在 3.24.5 上 `pub add` 验证，冲突则替换，不允许为了新包升级 Flutter。
