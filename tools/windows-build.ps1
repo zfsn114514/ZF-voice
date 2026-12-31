@@ -174,19 +174,17 @@ if ($atlHeader) {
 
 Write-Host "[2/8] flutter pub get" -ForegroundColor Cyan
 Push-Location $client
-& $flutter pub get | Out-Null
+# 本机 flutter pub get 创建插件符号链接时会误报 errno 6（句柄无效），链接其实已经建好；
+# 这里容忍它的非零退出码，下一步用 Dart 助手逐个补齐并校验。
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try { & $flutter pub get 2>&1 | Out-Null } finally { $ErrorActionPreference = $prevEap }
 
 Write-Host "[3/8] 重建插件符号链接" -ForegroundColor Cyan
-$deps = Get-Content (Join-Path $client '.flutter-plugins-dependencies') -Raw | ConvertFrom-Json
 $linkDir = Join-Path $client 'windows\flutter\ephemeral\.plugin_symlinks'
-New-Item -ItemType Directory -Force -Path $linkDir | Out-Null
-foreach ($p in $deps.plugins.windows) {
-  $dest = Join-Path $linkDir $p.name
-  if (Test-Path -LiteralPath (Join-Path $dest 'pubspec.yaml')) { continue }
-  if (Test-Path -LiteralPath $dest) { cmd /c rmdir "$dest" 2>$null | Out-Null }
-  cmd /c mklink /D "$dest" "$($p.path)" 2>$null | Out-Null
-  if (-not (Test-Path -LiteralPath (Join-Path $dest 'pubspec.yaml'))) { throw "符号链接创建失败：$($p.name)" }
-}
+$dart = Join-Path $FlutterRoot 'bin\dart.bat'
+& $dart run (Join-Path $repo 'tools\fix_plugin_symlinks.dart') $client
+if ($LASTEXITCODE -ne 0) { throw '插件符号链接修复失败' }
 
 Write-Host "[4/8] 预置 media_kit 原生依赖（libmpv + ANGLE；当前依赖无 media_kit 时跳过）" -ForegroundColor Cyan
 $mediaKitCmake = Join-Path $linkDir 'media_kit_libs_windows_video\windows\CMakeLists.txt'
