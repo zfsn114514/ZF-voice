@@ -171,4 +171,5 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 - 结果：`√ Built build\app\outputs\flutter-apk\app-debug.apk`（Gradle `assembleDebug` 耗时 103.1 s）。
 - 产物：**198.3 MB（207,887,338 字节）**，时间戳 2027-01-01 00:29:09，SHA-256 `53E0EECB56BBAA372715A12D659F233D00906B8965BA467ABC9A8CF00E12275A`；已覆盖复制到 `dist\ZFVoice-Android-Debug\ZFVoice-Android-debug.apk`（旧包为 18:28:24 / 116.0 MB）。体积变大来自 Flutter 3.50 debug 引擎与新版 flutter_webrtc 原生库，debug 含四套 ABI 且未裁剪，**不代表 release 体积**。
 - 升级 `flutter_webrtc` 后复跑：`flutter analyze` `No issues found!`；`flutter test` `+305: All tests passed!`。
-- 注：本机 `dl.google.com` 不可达，构建时曾临时在项目 Gradle 文件中改用阿里云镜像，**镜像未提交**，仓库最终仍为官方 `google()/mavenCentral()` 配置；Windows 包（35 文件 / 51.8 MB）为 `flutter_webrtc` 升级前构建，升级后尚未重出 Windows 包。
+- 注：本机 `dl.google.com` 不可达，构建时曾临时在项目 Gradle 文件中改用阿里云镜像，**镜像未提交**，仓库最终仍为官方 `google()/mavenCentral()` 配置。
+- Windows 包（35 文件 / 51.8 MB）为 `flutter_webrtc` 升级前构建；升级后曾用 `tools\windows-build.ps1` 尝试重出，但在 MSVC 编译阶段因本机缺少 Windows SDK 头文件（`assert.h` / `dxgi.h` 找不到，沙箱内外均如此）失败，属环境问题，未改动产物目录，`dist\ZFVoice-Windows-Cloud` 仍为原 35 文件 / 51.8 MB 包。
