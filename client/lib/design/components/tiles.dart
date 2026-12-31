@@ -106,7 +106,7 @@ class ZFChannelTile extends StatelessWidget {
   }
 }
 
-/// 成员条目：头像、昵称、角色标签、禁言标记、可操作菜单。
+/// 成员条目：头像、昵称、角色标签、禁言标记、说话高亮、可操作菜单。
 class ZFMemberTile extends StatelessWidget {
   const ZFMemberTile({
     super.key,
@@ -128,57 +128,93 @@ class ZFMemberTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(ZFRadius.md),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ZFSpacing.md,
-            vertical: ZFSpacing.xs,
-          ),
-          child: Row(
-            children: <Widget>[
-              ZFAvatar(name: name, presence: presence, radius: 16),
-              const SizedBox(width: ZFSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Flexible(
-                          child: Text(
-                            name,
-                            style: TextStyle(fontSize: ZFText.body, color: p.textPrimary),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+    final Color accent = Theme.of(context).colorScheme.primary;
+    final bool speaking = presence == ZFPresence.online;
+    final BorderRadius radius = BorderRadius.circular(ZFRadius.md);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
+        color: speaking ? accent.withValues(alpha: 0.08) : p.card,
+        borderRadius: radius,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          hoverColor: p.overlay,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ZFSpacing.md,
+              vertical: ZFSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: speaking ? accent.withValues(alpha: 0.45) : p.border,
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                ZFAvatar(name: name, presence: presence, radius: 17),
+                const SizedBox(width: ZFSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              name,
+                              style: TextStyle(
+                                fontSize: ZFText.bodySm + 1,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (roleLabel != null) ...[
+                            const SizedBox(width: ZFSpacing.xs + 2),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: p.overlay,
+                                borderRadius: BorderRadius.circular(ZFRadius.full),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Text(
+                                roleLabel!,
+                                style: TextStyle(fontSize: 9, color: p.textSecondary),
+                              ),
+                            ),
+                          ],
+                          if (speaking) ...[
+                            const SizedBox(width: ZFSpacing.xs),
+                            Icon(Icons.graphic_eq, size: 13, color: accent),
+                          ],
+                        ],
+                      ),
+                      if (muted)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const Icon(Icons.mic_off, size: 12, color: ZFColors.error),
+                              const SizedBox(width: 3),
+                              Text(
+                                '已禁言',
+                                style: TextStyle(fontSize: ZFText.caption, color: ZFColors.error),
+                              ),
+                            ],
                           ),
                         ),
-                        if (roleLabel != null) ...[
-                          const SizedBox(width: ZFSpacing.xs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: p.overlay,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              roleLabel!,
-                              style: TextStyle(fontSize: 9, color: p.textSecondary),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (muted)
-                      Text('已禁言', style: TextStyle(fontSize: ZFText.caption, color: ZFColors.error)),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              if (trailing != null) trailing!,
-            ],
+                if (trailing != null) trailing!,
+              ],
+            ),
           ),
         ),
       ),

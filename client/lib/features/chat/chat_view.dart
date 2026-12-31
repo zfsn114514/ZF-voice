@@ -49,6 +49,7 @@ class _ChatViewState extends State<ChatView> {
   bool _membersTab = false;
   bool _uploading = false;
   ChatAttachment? _pendingAttachment;
+  final Set<String> _downloading = <String>{};
 
   ChatController get _chat => widget.room.chat;
 
@@ -145,6 +146,8 @@ class _ChatViewState extends State<ChatView> {
       ZFToast.show(context, '登录后才能下载附件', error: true);
       return;
     }
+    if (_downloading.contains(attachment.id)) return;
+    setState(() => _downloading.add(attachment.id));
     try {
       final File file = await _files.download(token: token, attachment: attachment);
       if (mounted) ZFToast.show(context, '已保存：${file.path}');
@@ -152,7 +155,18 @@ class _ChatViewState extends State<ChatView> {
       if (mounted) ZFToast.show(context, e.safeMessage, error: true);
     } on Object catch (_) {
       if (mounted) ZFToast.show(context, '下载失败，请重试', error: true);
+    } finally {
+      if (mounted) setState(() => _downloading.remove(attachment.id));
     }
+  }
+
+  bool _groupedWith(ChatMessage previous, ChatMessage current) {
+    if (previous.senderId != current.senderId) return false;
+    if (previous.isSelf != current.isSelf) return false;
+    if (previous.ts > 0 && current.ts > 0 && (current.ts - previous.ts) > 5 * 60 * 1000) {
+      return false;
+    }
+    return true;
   }
 
   @override
@@ -167,10 +181,23 @@ class _ChatViewState extends State<ChatView> {
           children: <Widget>[
             _header(p, inRoom),
             if (_chat.clockSkewWarning)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: ZFSpacing.md, vertical: ZFSpacing.xs),
-                child: Text('本机时间与服务器偏差较大，可能影响消息时间显示，请校准系统时间。',
-                  style: TextStyle(color: ZFColors.away, fontSize: ZFText.caption)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, 0, ZFSpacing.lg, ZFSpacing.xs),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ZFSpacing.md,
+                    vertical: ZFSpacing.xs + 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ZFColors.away.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(ZFRadius.sm),
+                    border: Border.all(color: ZFColors.away.withValues(alpha: 0.35)),
+                  ),
+                  child: const Text(
+                    '本机时间与服务器偏差较大，可能影响消息时间显示，请校准系统时间。',
+                    style: TextStyle(color: ZFColors.away, fontSize: ZFText.caption),
+                  ),
+                ),
               ),
             Expanded(
               child: _membersTab ? _memberList(p) : _messageList(p, inRoom),
@@ -185,23 +212,54 @@ class _ChatViewState extends State<ChatView> {
   Widget _header(ZFPalette p, bool inRoom) {
     final int unread = _chat.totalUnread;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(ZFSpacing.md, ZFSpacing.md, ZFSpacing.sm, ZFSpacing.xs),
+      padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.md, ZFSpacing.lg, ZFSpacing.sm),
       child: Row(
         children: <Widget>[
-          const Text('聊天', style: TextStyle(fontSize: ZFText.title, fontWeight: FontWeight.w600)),
+          const Text(
+            '聊天',
+            style: TextStyle(fontSize: ZFText.title, fontWeight: FontWeight.w700),
+          ),
           const SizedBox(width: ZFSpacing.sm),
-          Text('${_chat.members.length} 人',
-              style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
-          if (unread > 0) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm + 2, vertical: 3),
+            decoration: BoxDecoration(
+              color: p.overlay,
+              borderRadius: BorderRadius.circular(ZFRadius.full),
+            ),
+            child: Text(
+              '${_chat.members.length} 人',
+              style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary),
+            ),
+          ),
+          if (unread > 0) ...<Widget>[
             const SizedBox(width: ZFSpacing.sm),
             ZFBadge(count: unread),
           ],
           const Spacer(),
-          IconButton(
-            tooltip: _membersTab ? '消息' : '成员',
-            onPressed: () => setState(() => _membersTab = !_membersTab),
-            icon: Icon(_membersTab ? Icons.chat_bubble_outline : Icons.group_outlined,
-                size: 18, color: p.textSecondary),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: p.overlay,
+              borderRadius: BorderRadius.circular(ZFRadius.full),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _HeaderTab(
+                  label: '消息',
+                  icon: Icons.chat_bubble_outline,
+                  selected: !_membersTab,
+                  onTap: () => setState(() => _membersTab = false),
+                ),
+                _HeaderTab(
+                  label: '成员',
+                  icon: Icons.group_outlined,
+                  selected: _membersTab,
+                  onTap: () => setState(() => _membersTab = true),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -219,10 +277,13 @@ class _ChatViewState extends State<ChatView> {
     }
     return ListView.builder(
       controller: _scroll,
-      padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md, vertical: ZFSpacing.sm),
+      padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.xs, ZFSpacing.lg, ZFSpacing.sm),
       itemCount: messages.length,
       itemBuilder: (BuildContext context, int index) {
         final ChatMessage m = messages[index];
+        final bool samePrev = index > 0 && _groupedWith(messages[index - 1], m);
+        final bool sameNext =
+            index < messages.length - 1 && _groupedWith(m, messages[index + 1]);
         return ZFMessageBubble(
           senderName: m.senderName,
           body: m.text,
@@ -230,6 +291,10 @@ class _ChatViewState extends State<ChatView> {
           own: m.isSelf,
           hasAttachment: m.hasAttachment,
           attachmentLabel: m.attachment?.name,
+          attachmentSize: m.attachment?.size,
+          attachmentBusy: _downloading.contains(m.id),
+          sameAsPrevious: samePrev,
+          sameAsNext: sameNext,
           onAttachmentTap: m.hasAttachment ? () => _downloadAttachment(m.attachment!) : null,
         );
       },
@@ -242,7 +307,7 @@ class _ChatViewState extends State<ChatView> {
       return const ZFEmptyState(icon: Icons.group_outlined, title: '暂无成员');
     }
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md, vertical: ZFSpacing.sm),
+      padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.xs, ZFSpacing.lg, ZFSpacing.sm),
       itemCount: members.length,
       itemBuilder: (BuildContext context, int index) {
         final RoomMember m = members[index];
@@ -263,6 +328,11 @@ class _ChatViewState extends State<ChatView> {
       enabled: canAdmin,
       tooltip: canAdmin ? '管理成员' : '仅管理员可踢出 / 禁言成员',
       padding: EdgeInsets.zero,
+      color: p.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ZFRadius.md),
+        side: BorderSide(color: p.border),
+      ),
       icon: Icon(Icons.more_horiz, size: 16, color: p.textSecondary),
       onSelected: (String value) {
         if (value == 'kick') _chat.kickMember(member.id);
@@ -279,73 +349,124 @@ class _ChatViewState extends State<ChatView> {
     final String? reason = _chat.validationReason(_input.text);
     final bool canSend = inRoom && reason == null && !_uploading;
     return Padding(
-      padding: const EdgeInsets.all(ZFSpacing.md),
+      padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.xs, ZFSpacing.lg, ZFSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (_pendingAttachment != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: ZFSpacing.sm),
-              child: Row(
-                children: <Widget>[
-                  const Icon(Icons.attachment, size: 14, color: ZFColors.muted),
-                  const SizedBox(width: ZFSpacing.xs),
-                  Expanded(
-                    child: Text(_pendingAttachment!.name,
-                        style: const TextStyle(fontSize: ZFText.caption)),
-                  ),
-                  IconButton(
-                    tooltip: '移除附件',
-                    onPressed: () => setState(() => _pendingAttachment = null),
-                    icon: const Icon(Icons.close, size: 14),
-                  ),
-                ],
-              ),
+          Container(
+            padding: const EdgeInsets.all(ZFSpacing.sm),
+            decoration: BoxDecoration(
+              color: p.card,
+              borderRadius: BorderRadius.circular(ZFRadius.lg),
+              border: Border.all(color: p.border),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: p.brightness == Brightness.dark ? 0.24 : 0.08),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
-          Row(
-            children: <Widget>[
-              IconButton(
-                tooltip: _uploading ? '上传中…' : '发送附件（≤ 8 MB）',
-                onPressed: inRoom && !_uploading ? _pickAndUpload : null,
-                icon: Icon(Icons.attach_file, size: 18, color: p.textSecondary),
-              ),
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: p.overlay,
-                    borderRadius: BorderRadius.circular(ZFRadius.lg),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: TextField(
-                    controller: _input,
-                    enabled: inRoom,
-                    maxLength: AppConfig.maxMessageChars,
-                    minLines: 1,
-                    maxLines: 3,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => canSend ? _send() : null,
-                    onChanged: (_) => setState(() {}),
-                    style: const TextStyle(fontSize: ZFText.bodySm),
-                    decoration: InputDecoration(
-                      hintText: inRoom ? '输入消息…' : '进入房间后可发送消息',
-                      hintStyle: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm),
-                      border: InputBorder.none,
-                      counterText: '',
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: ZFSpacing.md, vertical: ZFSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (_pendingAttachment != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: ZFSpacing.sm),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: ZFSpacing.sm,
+                        vertical: ZFSpacing.xs + 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.overlay,
+                        borderRadius: BorderRadius.circular(ZFRadius.md),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.attachment, size: 15, color: ZFColors.muted),
+                          const SizedBox(width: ZFSpacing.xs),
+                          Expanded(
+                            child: Text(
+                              _pendingAttachment!.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary),
+                            ),
+                          ),
+                          Tooltip(
+                            message: '移除附件',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(ZFRadius.full),
+                              onTap: () => setState(() => _pendingAttachment = null),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: ZFSpacing.sm,
+                                  vertical: 3,
+                                ),
+                                child: Text(
+                                  '取消',
+                                  style: TextStyle(
+                                    fontSize: ZFText.caption,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    _RoundAction(
+                      icon: _uploading ? null : Icons.attach_file,
+                      busy: _uploading,
+                      tooltip: _uploading ? '上传中…' : '发送附件（≤ 8 MB）',
+                      onTap: inRoom && !_uploading ? _pickAndUpload : null,
+                    ),
+                    const SizedBox(width: ZFSpacing.sm),
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        enabled: inRoom,
+                        maxLength: AppConfig.maxMessageChars,
+                        minLines: 1,
+                        maxLines: 3,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => canSend ? _send() : null,
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(fontSize: ZFText.bodySm, color: p.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: inRoom ? '输入消息…' : '进入房间后可发送消息',
+                          hintStyle: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
+                          isCollapsed: true,
+                          counterText: '',
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: ZFSpacing.sm,
+                            vertical: ZFSpacing.sm + 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: ZFSpacing.sm),
+                    _SendButton(enabled: canSend, onTap: canSend ? _send : null),
+                  ],
                 ),
-              ),
-              const SizedBox(width: ZFSpacing.sm),
-              ZFButton(
-                label: '发送',
-                onPressed: canSend ? _send : null,
-              ),
-            ],
+              ],
+            ),
           ),
           Padding(
-            padding: const EdgeInsets.only(top: ZFSpacing.xs),
+            padding: const EdgeInsets.only(top: ZFSpacing.xs, right: ZFSpacing.xs),
             child: Text(
               '${_input.text.runes.length}/${AppConfig.maxMessageChars}',
               style: TextStyle(fontSize: 10, color: p.textSecondary),
@@ -353,6 +474,140 @@ class _ChatViewState extends State<ChatView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 页头消息 / 成员胶囊切换项。
+class _HeaderTab extends StatelessWidget {
+  const _HeaderTab({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color accent = Theme.of(context).colorScheme.primary;
+    final BorderRadius radius = BorderRadius.circular(ZFRadius.full);
+    return Material(
+      color: selected ? accent.withValues(alpha: 0.16) : Colors.transparent,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 14, color: selected ? accent : p.textSecondary),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: ZFText.caption,
+                  color: selected ? p.textPrimary : p.textSecondary,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 输入条左侧圆形操作按钮（附件）。
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final IconData? icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final bool enabled = onTap != null;
+    return Tooltip(
+      message: tooltip,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: Material(
+          color: p.overlay,
+          shape: CircleBorder(side: BorderSide(color: p.border)),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 38,
+              height: 38,
+              child: busy
+                  ? Padding(
+                      padding: const EdgeInsets.all(11),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: p.textSecondary),
+                    )
+                  : Icon(icon ?? Icons.attach_file, size: 18, color: p.textSecondary),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 圆形发送按钮（可发送主色 / 禁用态）。
+class _SendButton extends StatelessWidget {
+  const _SendButton({required this.enabled, required this.onTap});
+
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color accent = Theme.of(context).colorScheme.primary;
+    final Color onAccent =
+        accent.computeLuminance() > 0.5 ? const Color(0xFF101216) : Colors.white;
+    final Color bg = enabled ? accent : p.overlay;
+    final Color fg = enabled ? onAccent : p.textSecondary;
+    return Tooltip(
+      message: '发送',
+      child: AnimatedContainer(
+        duration: ZFMotion.standard,
+        curve: ZFMotion.standardCurve,
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: bg,
+          shape: BoxShape.circle,
+          border: Border.all(color: enabled ? accent : p.border),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Icon(Icons.send_rounded, size: 17, color: fg),
+          ),
+        ),
       ),
     );
   }
