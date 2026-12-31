@@ -57,6 +57,43 @@ $cmake = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\b
 $ninja = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
 $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
 
+# vcvars 通过 `reg query` 读注册表定位 Windows SDK 根目录；若本机安全策略禁用了 reg.exe，
+# 初始化后 INCLUDE/LIB 里只会剩 MSVC 路径，cl 会报 dxgi.h / stddef.h 找不到。
+# 这里按文件系统探测已安装的完整 SDK，并生成一个包装批处理在 vcvars 之后补上路径。
+$winSdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
+$winSdkVer = $null
+$sdkIncludeRoot = Join-Path $winSdkRoot 'Include'
+if (Test-Path -LiteralPath $sdkIncludeRoot) {
+  $candidates = Get-ChildItem -LiteralPath $sdkIncludeRoot -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^10\.' } | Sort-Object Name -Descending
+  foreach ($cand in $candidates) {
+    $ok = (Test-Path -LiteralPath (Join-Path $cand.FullName 'um\windows.h')) -and
+      (Test-Path -LiteralPath (Join-Path $cand.FullName 'shared\dxgi.h')) -and
+      (Test-Path -LiteralPath (Join-Path $cand.FullName 'ucrt\assert.h')) -and
+      (Test-Path -LiteralPath (Join-Path $winSdkRoot "Lib\$($cand.Name)\um\x64\dxgi.lib"))
+    if ($ok) { $winSdkVer = $cand.Name; break }
+  }
+}
+if ($winSdkVer) {
+  $sdkInclude = Join-Path $winSdkRoot "Include\$winSdkVer"
+  $sdkLib = Join-Path $winSdkRoot "Lib\$winSdkVer"
+  $sdkBin = Join-Path $winSdkRoot "bin\$winSdkVer\x64"
+  $vcvarsWrapper = Join-Path $buildDir 'vcvars-sdk.cmd'
+  New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+  $wrapperLines = @(
+    '@echo off',
+    "call `"$vcvars`" >nul",
+    'echo %INCLUDE% | findstr /I /C:"Windows Kits" >nul && goto :sdk_ready',
+    "set `"INCLUDE=%INCLUDE%;$sdkInclude\ucrt;$sdkInclude\um;$sdkInclude\shared;$sdkInclude\winrt`"",
+    "set `"LIB=%LIB%;$sdkLib\um\x64;$sdkLib\ucrt\x64`"",
+    "set `"PATH=%PATH%;$sdkBin`"",
+    ':sdk_ready'
+  )
+  Set-Content -LiteralPath $vcvarsWrapper -Value $wrapperLines -Encoding ASCII
+  $vcvars = $vcvarsWrapper
+  Write-Host "  → 使用文件系统探测的 Windows SDK $winSdkVer（规避 vcvars 的注册表查询）" -ForegroundColor DarkGray
+}
+
 function Test-Atl {
   param([string]$VsPath)
   $root = Join-Path $VsPath 'VC\Tools\MSVC'
@@ -364,7 +401,7 @@ Write-Host "编译完成：$exe" -ForegroundColor Green
 
 if (-not $SkipDistSync) {
   $target = if ($DistDir) { $DistDir } else { Join-Path $repo 'dist\ZFVoice-Windows-Cloud' }
-  if (Test-Path -LiteralPath $target) { Get-ChildItem -LiteralPath $target -Force | Remove-Item -Recurse -Force }
+  if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
   New-Item -ItemType Directory -Force -Path $target | Out-Null
   Copy-Item -Path (Join-Path $buildDir 'runner\*') -Destination $target -Recurse -Force
   foreach ($junk in @('CMakeFiles', 'cmake_install.cmake')) {
