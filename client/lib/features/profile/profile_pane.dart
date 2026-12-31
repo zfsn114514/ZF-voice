@@ -327,22 +327,35 @@ class _ProfilePaneState extends State<ProfilePane> {
     );
   }
 
-  Widget _section(ZFPalette p, String title, List<Widget> children) => Container(
-        margin: const EdgeInsets.only(bottom: ZFSpacing.md),
-        padding: const EdgeInsets.all(ZFSpacing.md),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(ZFRadius.md),
-          border: Border.all(color: p.border),
-        ),
+  Widget _section(ZFPalette p, String title, List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(bottom: ZFSpacing.lg),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(title,
+            Padding(
+              padding: const EdgeInsets.only(left: ZFSpacing.xs, bottom: ZFSpacing.sm),
+              child: Text(
+                title,
                 style: TextStyle(
-                    color: p.textPrimary, fontSize: ZFText.bodySm, fontWeight: FontWeight.w600)),
-            const SizedBox(height: ZFSpacing.sm),
-            ...children,
+                  color: p.textSecondary,
+                  fontSize: ZFText.caption,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(ZFSpacing.md),
+              decoration: BoxDecoration(
+                color: p.card,
+                borderRadius: BorderRadius.circular(ZFRadius.lg),
+                border: Border.all(color: p.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
           ],
         ),
       );
