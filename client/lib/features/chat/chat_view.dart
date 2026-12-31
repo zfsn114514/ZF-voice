@@ -313,7 +313,7 @@ class _ChatViewState extends State<ChatView> {
                 child: Container(
                   decoration: BoxDecoration(
                     color: p.overlay,
-                    borderRadius: BorderRadius.circular(ZFRadius.md),
+                    borderRadius: BorderRadius.circular(ZFRadius.lg),
                     border: Border.all(color: p.border),
                   ),
                   child: TextField(

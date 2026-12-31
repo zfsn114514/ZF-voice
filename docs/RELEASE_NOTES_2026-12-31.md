@@ -131,3 +131,18 @@ flutter build apk --debug          # 产物 build\app\outputs\flutter-apk\app-de
 # 产物
 dist\ZFVoice-Windows-Cloud\zfvoice_client.exe
 ```
+
+---
+
+## 六、UI 重做轮（FlClash 风格 · 路线 B：直接依赖 prism_ui）
+
+| 提交 | 内容 |
+| --- | --- |
+| `d94cdcc` | Flutter 3.24.5 → 3.50.3（Dart 3.14.3）；引入 `prism_ui`（FlClash 的 UI 库）+ `material_ui`；CI `flutter-version` 改 3.50.3 |
+| `461c031` | S1/S2 第一版：`ZFTheme.prismScheme / prismTheme / materialFromPrism`、`ZFPalette` 由 prism 色板派生；`PrismApp` 外壳 + `NavigationSidebar` / `NavigationBar`；`ZFPrismGlyphs` |
+| `d600fa4` | Windows 构建脚本适配 3.50：插件符号链接误报 errno 6 改用 `tools/fix_plugin_symlinks.dart` 补齐；脚本全流程跑通（34 文件 / 51.8 MB），exe 14 秒烟测存活 |
+| `93caa99` | S1 组件换皮（圆角对齐 prism AppCorner、按钮/输入框胶囊化、频道条目主色选中态、36px 紧凑标题栏）+ S2 外观设置（种子色 / 4 档配色风格 / Liquid Glass / 主题模式）接入 prism 主题并持久化 |
+
+- 验证：`flutter analyze` 0 issue；`flutter test` 305 全绿；Windows 包（Flutter 3.50.3）构建成功，`dist\ZFVoice-Windows-Cloud` 51.8 MB。
+- 尚未完成：S3 频道/房间、S4 聊天、S5 直播、S6 设置/我的/登录页的 FlClash 化换肤（业务逻辑不动），以及 Android 包用 3.50.3 重出。
+- 注：`prism_ui` / FlClash 为 GPL-3.0，按用户确认照搬其 UI 库。
