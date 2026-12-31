@@ -188,8 +188,11 @@ foreach ($p in $deps.plugins.windows) {
   if (-not (Test-Path -LiteralPath (Join-Path $dest 'pubspec.yaml'))) { throw "符号链接创建失败：$($p.name)" }
 }
 
-Write-Host "[4/8] 预置 media_kit 原生依赖（libmpv + ANGLE）" -ForegroundColor Cyan
+Write-Host "[4/8] 预置 media_kit 原生依赖（libmpv + ANGLE；当前依赖无 media_kit 时跳过）" -ForegroundColor Cyan
 $mediaKitCmake = Join-Path $linkDir 'media_kit_libs_windows_video\windows\CMakeLists.txt'
+if (-not (Test-Path -LiteralPath $mediaKitCmake)) {
+  Write-Host "  → 未使用 media_kit（视频背景已切 video_player_win / Media Foundation），跳过 mpv+ANGLE 预置" -ForegroundColor DarkGray
+}
 if (Test-Path -LiteralPath $mediaKitCmake) {
   $mkCfg = Get-Content -LiteralPath $mediaKitCmake -Raw
   # 期望 MD5 优先取插件 CMakeLists 里的真实值，避免插件升级后硬编码失效
@@ -234,58 +237,59 @@ if (Test-Path -LiteralPath $mediaKitCmake) {
   Write-Host '  → 未使用 media_kit_libs_windows_video，跳过' -ForegroundColor DarkGray
 }
 
-Write-Host "[5/8] 预置 WIL（audioplayers_windows 依赖）并修正其 CMake" -ForegroundColor Cyan
-$pluginCmake = Join-Path $linkDir 'audioplayers_windows\windows\CMakeLists.txt'
-if (Test-Path -LiteralPath $pluginCmake) {
-  # 1) 先把 NuGet 全局缓存里的 WIL 直接铺到 build\packages，离线也能配置
-  $wilVersion = '1.0.210803.1'
-  $wilTarget = Join-Path $buildDir 'packages\Microsoft.Windows.ImplementationLibrary'
-  $wilCached = Join-Path $env:USERPROFILE ".nuget\packages\microsoft.windows.implementationlibrary\$wilVersion"
-  if (-not (Test-Path -LiteralPath (Join-Path $wilTarget 'include'))) {
-    if (Test-Path -LiteralPath (Join-Path $wilCached 'include')) {
+Write-Host "[5/8] 预置 WIL（audioplayers_windows / video_player_win 依赖）并修正其 CMake" -ForegroundColor Cyan
+$wilTarget = Join-Path $buildDir 'packages\Microsoft.Windows.ImplementationLibrary'
+$wilVersions = @('1.0.220914.1', '1.0.210803.1')
+if (-not (Test-Path -LiteralPath (Join-Path $wilTarget 'include\wil'))) {
+  foreach ($v in $wilVersions) {
+    $cached = Join-Path $env:USERPROFILE ".nuget\packages\microsoft.windows.implementationlibrary\$v"
+    if (Test-Path -LiteralPath (Join-Path $cached 'include\wil')) {
       New-Item -ItemType Directory -Force -Path $wilTarget | Out-Null
-      Copy-Item -Path (Join-Path $wilCached '*') -Destination $wilTarget -Recurse -Force
-      Write-Host "  → 已从 NuGet 全局缓存铺开 WIL $wilVersion（免联网）" -ForegroundColor DarkGray
-    } else {
-      Write-Host "  → 本地无 WIL 缓存，将回落到 nuget install（需要能访问 api.nuget.org）" -ForegroundColor DarkYellow
+      Copy-Item -Path (Join-Path $cached '*') -Destination $wilTarget -Recurse -Force
+      Write-Host "  → 已从 NuGet 全局缓存铺开 WIL $v（免联网）" -ForegroundColor DarkGray
+      break
     }
   }
+  if (-not (Test-Path -LiteralPath (Join-Path $wilTarget 'include\wil'))) {
+    Write-Host '  → 本地无 WIL 缓存，将回落到 nuget install（需要能访问 api.nuget.org）' -ForegroundColor DarkYellow
+  }
+}
 
-  # 2) 打两个幂等补丁：WIL 用 include 目录而非 .targets；WIL 已就位时跳过 nuget 联网
-  $text = Get-Content -LiteralPath $pluginCmake -Raw
-  $text = $text -replace "`r`n", "`n"
+foreach ($pluginName in @('audioplayers_windows', 'video_player_win')) {
+  $pluginCmake = Join-Path $linkDir "$pluginName\windows\CMakeLists.txt"
+  if (-not (Test-Path -LiteralPath $pluginCmake)) { continue }
+
+  # WIL 在 Ninja 下不能用 MSBuild 的 .targets，统一换成 include 目录；并跳过 nuget 联网安装
+  $text = (Get-Content -LiteralPath $pluginCmake -Raw) -replace "`r`n", "`n"
   $orig = $text
 
   $oldTargets = 'target_link_libraries(${PLUGIN_NAME} PRIVATE ${CMAKE_BINARY_DIR}/packages/Microsoft.Windows.ImplementationLibrary/build/native/Microsoft.Windows.ImplementationLibrary.targets)'
   $newInclude = 'target_include_directories(${PLUGIN_NAME} PRIVATE ${CMAKE_BINARY_DIR}/packages/Microsoft.Windows.ImplementationLibrary/include)'
   if ($text.Contains($oldTargets)) { $text = $text.Replace($oldTargets, $newInclude) }
 
-  $nugetFetchOld = @'
+  $text = $text.Replace(@'
 find_program(NUGET nuget)
 if (NOT NUGET)
     message(STATUS "Nuget.exe not found, trying to download or use cached version.")
     FetchContent_MakeAvailable(nuget)
     set(NUGET ${nuget_SOURCE_DIR}/nuget.exe)
 endif()
-'@
-  $nugetFetchNew = @'
+'@, @'
 find_program(NUGET nuget)
 if (NOT NUGET AND NOT EXISTS "${CMAKE_BINARY_DIR}/packages/Microsoft.Windows.ImplementationLibrary/include")
     message(STATUS "Nuget.exe not found, trying to download or use cached version.")
     FetchContent_MakeAvailable(nuget)
     set(NUGET ${nuget_SOURCE_DIR}/nuget.exe)
 endif()
-'@
-  if ($text.Contains($nugetFetchOld)) { $text = $text.Replace($nugetFetchOld, $nugetFetchNew) }
+'@)
 
-  $nugetInstallOld = @'
+  $text = $text.Replace(@'
 execute_process(COMMAND
     ${NUGET} install Microsoft.Windows.ImplementationLibrary -Version ${WIL_VERSION} -ExcludeVersion -OutputDirectory ${CMAKE_BINARY_DIR}/packages
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     RESULT_VARIABLE ret)
 if (NOT ret EQUAL 0)
-'@
-  $nugetInstallNew = @'
+'@, @'
 if (NOT EXISTS "${CMAKE_BINARY_DIR}/packages/Microsoft.Windows.ImplementationLibrary/include")
     execute_process(COMMAND
         ${NUGET} install Microsoft.Windows.ImplementationLibrary -Version ${WIL_VERSION} -ExcludeVersion -OutputDirectory ${CMAKE_BINARY_DIR}/packages
@@ -295,12 +299,21 @@ else()
     set(ret 0)
 endif()
 if (NOT ret EQUAL 0)
-'@
-  if ($text.Contains($nugetInstallOld)) { $text = $text.Replace($nugetInstallOld, $nugetInstallNew) }
+'@)
 
   if ($text -ne $orig) {
     Set-Content -LiteralPath $pluginCmake -Value $text -NoNewline -Encoding utf8
-    Write-Host '  → 已应用 audioplayers_windows 的 WIL/NuGet 补丁' -ForegroundColor DarkGray
+    Write-Host "  → 已应用 $pluginName 的 WIL/NuGet 补丁" -ForegroundColor DarkGray
+  }
+}
+
+# video_player_win 走 add_custom_command 安装 WIL：WIL 已就位时用 stamp 文件跳过联网步骤
+$vpwCmake = Join-Path $linkDir 'video_player_win\windows\CMakeLists.txt'
+if (Test-Path -LiteralPath $vpwCmake) {
+  $stamp = Join-Path $buildDir 'wil_download.stamp'
+  if ((Test-Path -LiteralPath (Join-Path $wilTarget 'include\wil')) -and -not (Test-Path -LiteralPath $stamp)) {
+    New-Item -ItemType File -Path $stamp -Force | Out-Null
+    Write-Host '  → 已预置 video_player_win 的 WIL stamp（跳过运行时 nuget 下载）' -ForegroundColor DarkGray
   }
 }
 
@@ -337,6 +350,12 @@ cmd /c "call `"$vcvars`" >nul && `"$cmake`" --build `"$buildDir`" --target flutt
 if ($LASTEXITCODE -ne 0) { throw 'flutter_assemble 失败' }
 
 Write-Host "[8/8] 编译安装" -ForegroundColor Cyan
+# Flutter 的 install 规则会无条件安装 ../native_assets/windows（部分依赖组合下该目录不会被创建），
+# 先兜底建空目录，避免 file INSTALL cannot find 失败。
+$nativeAssets = Join-Path $client 'build\native_assets\windows'
+if (-not (Test-Path -LiteralPath $nativeAssets)) {
+  New-Item -ItemType Directory -Force -Path $nativeAssets | Out-Null
+}
 cmd /c "call `"$vcvars`" >nul && `"$cmake`" --build `"$buildDir`" --target install -- -j $Jobs"
 if ($LASTEXITCODE -ne 0) { throw '编译失败' }
 

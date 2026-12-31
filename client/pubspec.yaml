@@ -33,10 +33,11 @@ dependencies:
   ffi: 2.1.3
   # 头像本地解码/居中裁方形/缩放 256（纯 Dart，无原生依赖）。
   image: 4.5.4
-  # 视频背景播放（Windows 捆绑 mpv 原生库，不依赖 ATL；Android/iOS 走 media_kit 原生）。
-  media_kit: 1.2.6
-  media_kit_video: 2.0.1
-  media_kit_libs_windows_video: 1.0.11
+  # 视频背景播放：video_player 提供统一 API，Windows 侧由 video_player_win
+  # 走系统 Media Foundation 实现（不捆绑 mpv / ANGLE，包体比 media_kit 小约 36 MB），
+  # Android 侧由 video_player_android 实现。
+  video_player: 2.9.1
+  video_player_win: 3.3.2
   # 本地选图（Windows/Android），不提供 URL 输入。
   file_selector: 1.0.3
   # 社交登录拉起系统默认浏览器。

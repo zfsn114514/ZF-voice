@@ -80,7 +80,9 @@ class _AppShellState extends State<AppShell> {
       builder: (BuildContext context, _) {
         final bool authed = widget.auth.isAuthenticated;
         return Scaffold(
-          backgroundColor: p.background,
+          // 透明：让外壳之下的 ZFVideoBackground（视频/图片背景）透出来；
+          // 主题纯色底由上层 Stack 的 ColoredBox 提供。
+          backgroundColor: Colors.transparent,
           body: SafeArea(
             child: Column(
               children: <Widget>[

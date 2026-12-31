@@ -1,7 +1,8 @@
 /// 视频/图片背景（spec FR-12 / AC-23）：失焦或最小化时暂停，回前台恢复。
 ///
 /// 播放控制抽象为 [VideoBackgroundController]，便于单元测试验证暂停/恢复逻辑；
-/// 视频图层由 [BackgroundVideo]（media_kit）承载，静态图/GIF 走 [Image.file]。
+/// 视频图层由 [BackgroundVideo]（video_player / Windows 走 video_player_win）
+/// 承载，静态图/GIF 走 [Image.file]，视频不可用时回退到图片。
 library;
 
 import 'dart:io';
@@ -98,8 +99,18 @@ class ZFVideoBackground extends StatelessWidget {
   Widget _source() {
     if (videoChild != null) return videoChild!;
     if (videoPath != null && videoPath!.trim().isNotEmpty) {
-      return BackgroundVideo(path: videoPath!, paused: paused);
+      return BackgroundVideo(
+        path: videoPath!,
+        paused: paused,
+        fallback: _imageFallback(),
+      );
     }
+    return _imageFallback();
+  }
+
+  /// 静态图/GIF 兜底；无图片时返回空占位。
+  Widget _imageFallback() {
+    if (imagePath == null || imagePath!.isEmpty) return const SizedBox.shrink();
     final File file = File(imagePath!);
     return Image.file(
       file,

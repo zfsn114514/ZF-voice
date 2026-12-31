@@ -288,9 +288,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       home: Builder(
         builder: (BuildContext context) {
           _panelContext = context;
+          final ZFPalette palette = ZFPaletteExtension.of(context).palette;
           return Stack(
           fit: StackFit.expand,
           children: <Widget>[
+            // 纯色底：背景层（视频/图片）透明或被遮挡时仍保证主题底色。
+            ColoredBox(color: palette.background),
             ListenableBuilder(
               listenable: _backgroundController,
               builder: (BuildContext context, _) => ListenableBuilder(
