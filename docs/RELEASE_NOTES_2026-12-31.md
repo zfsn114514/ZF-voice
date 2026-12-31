@@ -116,7 +116,7 @@ Android debug APK 已构建出包（见 2.5），未做真机安装验证。
 | L-8 | 直播音频 E2E | **已验证**：修复诊断工具统计键冲突（`outbound-rtp:null` 撞键覆盖音频）后，raw 模式 主播 outbound 45,948 / 观众 inbound 23,596 字节；默认 3A 25,812 / 17,062 字节（见 6.2） |
 | L-9 | 屏幕共享系统音频 | 仍不支持（当前固定 `flutter_webrtc 0.12.12+hotfix.1` 桌面 `GetDisplayMedia` 的 `audioTracks` 硬编码为空，探针三种写法均 0 音频轨），已置灰并更新证据注释；上游 1.8.0 已支持 loopback，但需 `livekit_client 2.16.x` 升级，留作独立任务 |
 | L-10 | Android | **release 已签名出包**：89.3 MB（93,660,413 字节），v2 签名校验通过，产物 `dist\ZFVoice-Android-Release\ZFVoice-Android-release.apk`；真机安装与功能验证因本机无设备/无模拟器仍待完成（见 6.2） |
-| L-11 | 登录/频道接口偶发 | 2026-12-31 复测时 `https://www.zfsnnb.dpdns.org/api/voice/channels` 出现一次 Empty reply（21 s 超时），客户端走本地缓存仍显示频道；需留意隧道稳定性 |
+| L-11 | 登录/频道接口偶发 | 2026-12-31 复测时 `https://www.zfsnnb.dpdns.org/api/voice/channels` 出现一次 Empty reply（21 s 超时），客户端走本地缓存仍显示频道；2027-01-01 03:02 复测连续 3 次均 200（1.8–4.4 s），未复现，继续留意隧道稳定性 |
 
 ---
 
