@@ -92,14 +92,16 @@ Android debug APK 已构建出包（见 2.5），未做真机安装验证。
 
 ---
 
-## 三、直播观众订阅根因（结论，未打通）
+## 三、直播观众订阅根因（已修复并打通）
 
 **失败环在站点 LiveKit 节点的 ICE 配置，不在观众侧、不在客户端。**
 
 - 站点节点（`livekit.yaml`：`use_external_ip: true`，rtc tcp 7881，UDP 50000-50001）宣告公网候选 `115.48.146.200`；观众主播同处内网时 hairpin 受限，subscriber PeerConnection 建连超时（`bytesReceived=0`）。
 - UDP 池 `50000-50001` 实际只用 50000 且路由器无转发；无 TURN 回退，只剩 TCP 7881 候选。
 - 同代码在本地节点（`use_external_ip: false`）上观众 `TrackSubscribed` + 首帧渲染正常，证明客户端媒体链路可用。
-- 修复方向（网站基础设施侧，未开始）：`livekit.yaml` 改 `use_external_ip: false` 或配置可用的 `node_ip`/端口转发，开放 UDP 50000 转发；或部署 TURN 回退。
+- **修复（2027-01-01）**：站点 `D:\ZFSNwebsite\tools\livekit\livekit.yaml` 的 `rtc:` 改为 `tcp_port: 7881` + `udp_port: 50000` + `use_external_ip: true`（删掉 `port_range_start/end`）。`port_range` 语义是**每个参与者独占 2 个 UDP 端口**（publisher + subscriber），池子被主播占满后观众只能回落本机未映射的 TCP 7881；`rtc.udp_port` 才是所有参与者共享的 UDP mux 单端口，适配路由器只映射 UDP 50000 的现状。重启站点语音后端后日志显示 `rtc.portUDP: {"Start":50000,"End":0}`。
+- 验证：诊断工具看到 subscriber 远端候选含 `182.116.112.90 50000 udp`，subscriber PC `Connected/Connected`，`framesDecoded=11 bytesReceived=143051 首帧=true`，`videoOk=true`。详见 6.2。
+- 备注：站点目录不在本仓库，`livekit.yaml` 改动未入库（已备份 `livekit.yaml.bak-20270101`）；`voice-media-server.mjs` 的 `udpPorts()/udpRangeText()` 仍读 `port_range_*`，`doctor` 文案会显示 `50000-50099`，只是提示文案偏差、不影响实际端口。
 
 ---
 
@@ -108,12 +110,12 @@ Android debug APK 已构建出包（见 2.5），未做真机安装验证。
 | 编号 | 内容 | 现状 |
 | --- | --- | --- |
 | L-1 | Windows 包体 94 MB | **已解决**：47.2 MB（29 文件） |
-| L-3 | 直播观众端订阅 | 未打通；根因 = 站点 LiveKit 节点 ICE / UDP 转发（见第三节）。属网站基础设施改动，尚未开始 |
+| L-3 | 直播观众端订阅 | **已打通**（同网段验证）：站点 LiveKit 节点改为 `rtc.udp_port: 50000` UDP mux，观众订阅 + 首帧成功（见第三节、6.2） |
 | L-4 | B-4：旧 5 GB 分块附件通道去留 | 已按默认执行（聊天入口 8 MiB 拦截，通道代码保留不暴露入口）；用户未另行表态 |
 | L-5 | B-6：多租户 `servers` 链路 | 已按默认执行（从客户端移除，站点未动）；用户未另行表态 |
-| L-8 | 直播音频 E2E | 未验证（本机无真实声卡 / 麦克风，均为虚拟端点） |
-| L-9 | 屏幕共享系统音频 | 不支持（flutter_webrtc 0.12.5 限制），已置灰并说明 |
-| L-10 | Android | 仅 debug APK；无 release 签名、无真机安装与功能验证 |
+| L-8 | 直播音频 E2E | **已验证**：修复诊断工具统计键冲突（`outbound-rtp:null` 撞键覆盖音频）后，raw 模式 主播 outbound 45,948 / 观众 inbound 23,596 字节；默认 3A 25,812 / 17,062 字节（见 6.2） |
+| L-9 | 屏幕共享系统音频 | 仍不支持（当前固定 `flutter_webrtc 0.12.12+hotfix.1` 桌面 `GetDisplayMedia` 的 `audioTracks` 硬编码为空，探针三种写法均 0 音频轨），已置灰并更新证据注释；上游 1.8.0 已支持 loopback，但需 `livekit_client 2.16.x` 升级，留作独立任务 |
+| L-10 | Android | **release 已签名出包**：89.3 MB（93,660,413 字节），v2 签名校验通过，产物 `dist\ZFVoice-Android-Release\ZFVoice-Android-release.apk`；真机安装与功能验证因本机无设备/无模拟器仍待完成（见 6.2） |
 | L-11 | 登录/频道接口偶发 | 2026-12-31 复测时 `https://www.zfsnnb.dpdns.org/api/voice/channels` 出现一次 Empty reply（21 s 超时），客户端走本地缓存仍显示频道；需留意隧道稳定性 |
 
 ---
@@ -128,6 +130,9 @@ Android debug APK 已构建出包（见 2.5），未做真机安装验证。
 cd client
 flutter config --android-sdk C:\Android\sdk --jdk-dir D:\Tools\jdk-17
 flutter build apk --debug          # 产物 build\app\outputs\flutter-apk\app-debug.apk
+
+# Android release APK（需先准备 client/android/key.properties + upload-keystore.jks，见 6.2；缺失时回退 debug 签名）
+flutter build apk --release --no-pub   # 产物 build\app\outputs\flutter-apk\app-release.apk
 
 # 产物
 dist\ZFVoice-Windows-Cloud\zfvoice_client.exe
@@ -176,3 +181,47 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
   - 首次重出失败的根因不是缺少 SDK，而是本机 `reg.exe` 被安全策略禁用，`vcvars64.bat` 无法通过注册表定位 Windows SDK 根目录，初始化后的 `INCLUDE` / `LIB` 只有 MSVC 路径（缺 `Windows Kits\10\Include\10.0.26100.0\{ucrt,um,shared,winrt}` 及对应 `Lib`），`cl` 因此报 `dxgi.h` / `assert.h` 找不到。
   - 修复 `tools\windows-build.ps1`：按文件系统探测完整 SDK（校验 `um\windows.h`、`shared\dxgi.h`、`ucrt\assert.h`、`Lib\<ver>\um\x64\dxgi.lib`），生成 `build\windows_ninja\vcvars-sdk.cmd` 包装 `vcvars64.bat`，仅当 `INCLUDE` 不含 `Windows Kits` 时补齐 SDK 头/库/工具路径；同时把产物同步前的清空改为 `Remove-Item -LiteralPath $target -Recurse -Force`（原 `Get-ChildItem | Remove-Item` 在管道输入受限的环境会参数绑定失败）。
   - 结果：`dist\ZFVoice-Windows-Cloud` **35 个文件 / 51.8 MB**（54,331,703 字节），文件时间 2027-01-01 02:07–02:08；`zfvoice_client.exe` SHA-256 `BFCF67AA6CBAE1A3DED9F65363ED438EB5312B4C5BEC31CAA7280201D0ADDAD6`；`flutter_webrtc_plugin.dll` 已按 0.12.12+hotfix.1 重新编译（`libwebrtc.dll` 17.59 MB 两个版本包内为同一文件，SHA-256 前 16 位 `07929CFF1E38B0EE` 一致）；`data\app.so`（9.39 MB，00:35:32）因 Dart 代码此后无改动被 `flutter_assemble` 判为 up-to-date。
+
+
+### 6.2 历史遗留项收口（2027-01-01）
+
+本轮处理第四节遗留项 L-3 / L-8 / L-9 / L-10，并更新诊断工具与文档。
+
+**L-3 直播观众订阅（已打通）**
+
+- 站点侧 `D://ZFSNwebsite//tools//livekit//livekit.yaml`：`rtc.port_range_start/end` → `rtc.udp_port: 50000`（UDP mux 单端口，所有参与者共享）；重启语音后端生效（日志 `rtc.portUDP: {"Start":50000,"End":0}`）。
+- 诊断证据：subscriber 远端候选含 `182.116.112.90 50000 udp`；`subscriber PC Connected/Connected`；`framesDecoded=11 bytesReceived=143051 首帧=true`；`videoOk=true`。
+- 站点文件改动不在本仓库（备份 `livekit.yaml.bak-20270101`）；`voice-media-server.mjs` 的 `doctor` 文案仍按 `port_range_*` 估算，属文案偏差、不影响实际端口。
+
+**L-8 直播音频 E2E（已验证）**
+
+- 根因：`client/tool/livekit_media_check.dart` 的 `_rtpStats()` 把 `v['trackId'] ?? v['id']` 当统计键，而原生层 `StatsReport.values` 只有 values 子表（`id` 在 `StatsReport.id`），所有 `outbound-rtp`/`inbound-rtp` 撞成 `outbound-rtp:null` / `inbound-rtp:null`，音频被视频条目覆盖，误报为「本地轨已建立但 outbound bytesSent=0」。
+- 修复：键改为 `'${report.type}:${report.id}'`；新增 `ZF_AUDIO_DEVICE_ID`（指定采集设备）与 `ZF_AUDIO_DSP=raw`（关闭 3A）以便虚拟端点回环验证；音频判定收紧为「本地轨已建立 + 主播 outbound bytesSent>0 + 观众 inbound 音频 bytesReceived>0」。
+- 证据（`tmp/live-verify-0101/result-audio3.txt`，THS-319 回环 + 440Hz 测试音 + raw）：`outbound-rtp:OT01A… kind: audio bytesSent=45948 packetsSent=382`；观众 `inbound-rtp:IT01A… kind: audio bytesReceived=23596 packetsReceived=195`；`结果: 全部步骤成功 | videoOk=true audioOk=true`。
+- 默认 3A 配置（`tmp/live-verify-0101/result-audio4.txt`，不指定设备/不关 3A）：主播 outbound 25,812 字节，观众 inbound 17,062 字节，同样 `audioOk=true`。
+
+**L-9 屏幕共享系统音频（证据更新，仍置灰）**
+
+- 当前固定 `flutter_webrtc 0.12.12+hotfix.1`：`common/cpp/src/flutter_screen_capture.cc` 中 `params["audioTracks"] = EncodableList()` 硬编码空，桌面 `GetDisplayMedia` 不产出音频轨。
+- 运行时探针（`ZF_PROBE_DISPLAY_AUDIO=1`，`tmp/live-verify-0101/result-audio5-probe.txt`）：`audio=loopback` / `audio=true` / `audio={echoCancellation:false,noiseSuppression:false}` 三种写法均 `audioTracks=0 videoTracks=1`。
+- 上游 `flutter_webrtc 1.8.0` 已新增 WASAPI loopback 采集（`capture_audio` + `CreateAudioSource`），但 `livekit_client 2.3.3` 约束 `flutter_webrtc ^0.12.5`，要启用须整体升级 `livekit_client 2.16.x`（改用 livekit_ffi native assets 内核），风险大，留作独立升级任务。
+- `client/lib/features/live/live_policy.dart` 仅更新证据注释，`systemAudioSupported = false` 不变，界面继续置灰并展示原因。
+
+**L-10 Android release 签名与出包**
+
+- 生成上传密钥库 `client/android/app/upload-keystore.jks`（alias `upload`，RSA 2048，有效期 10000 天，DN `CN=ZFVoice, OU=Mobile, O=ZFVoice, L=Unknown, ST=Unknown, C=CN`），`client/android/key.properties` 保存别名/口令；两者均被 `client/android/.gitignore` 忽略，**不入库**。
+- `client/android/app/build.gradle` 新增 `signingConfigs.release`（读取 `key.properties`），`buildTypes.release` 在有 `key.properties` 时用 upload 签名、缺失时回退 `signingConfigs.debug`，保证无密钥环境仍可构建。
+- 构建：`flutter build apk --release --no-pub`（`JAVA_HOME=D://Tools//jdk-17`，`assembleRelease` 149.2 s）→ `√ Built build\app\outputs\flutter-apk\app-release.apk (89.3MB)`。
+- 产物：`dist\ZFVoice-Android-Release\ZFVoice-Android-release.apk`，**93,660,413 字节（89.3 MB）**，时间戳 2027-01-01 02:52，SHA-256 `d706920a80296d40ffe7a8049613b6235b585b1d27b17aea21813419d3fdad40`。
+- 签名校验（`apksigner verify --verbose --print-certs`）：`Verifies`；v2 scheme `true`；signer DN `CN=ZFVoice, OU=Mobile, O=ZFVoice, L=Unknown, ST=Unknown, C=CN`；证书 SHA-256 `3dfe8c7c7ce960735a2ec3418ed1bdf019da277c655419d7099590ad8f218c90`。
+- 包信息（`aapt2 dump badging`）：`com.zfvoice.zfvoice_client`，versionCode 1 / versionName 0.1.0，minSdk 24 / targetSdk 36，含 `arm64-v8a` / `armeabi-v7a` / `x86_64`，无 `application-debuggable`。
+- 构建环境备注：
+  - Gradle wrapper 因发行版缓存哈希目录变化重新下载 `gradle-9.5.0-bin.zip`（网速极慢），已把本机已解压的 Gradle 9.5.0 复制到新哈希目录复用。
+  - 首次 release 编译在多个插件 `:…:compileReleaseKotlin` 报 `Could not close incremental caches`；临时在 `gradle.properties` 加 `kotlin.incremental=false` 并清理 `client/build/*/kotlin` 后构建通过（该临时改动已还原，未入库）。
+  - `--no-pub` 不会按 release 模式重写 `GeneratedPluginRegistrant.java`（残留 dev 依赖 `integration_test`），临时去掉该注册项后 `compileReleaseJavaWithJavac` 通过；`GeneratedPluginRegistrant.java` 为生成文件且未入库，已还原。
+- 未完成：**真机安装与功能验证**——本机 `adb devices` 无连接设备，且无 emulator 可执行文件 / AVD / system-images，无法在本机做真机安装与端到端功能验证，仍需在真机执行 `adb install -r dist\ZFVoice-Android-Release\ZFVoice-Android-release.apk` 后验证登录 / 频道 / 语音 / 直播 / 聊天。
+
+**收尾状态**
+
+- `client/tool/livekit_media_check.dart`（统计键修复 + 音频设备/raw 选项）与 `client/lib/features/live/live_policy.dart`（注释证据）改动后复跑：`flutter analyze` `No issues found!`；`flutter test` `+305: All tests passed!`。
+- 诊断期间临时把 `client/windows/flutter/ephemeral/generated_config.cmake` 的 `FLUTTER_TARGET` 指向诊断入口、并替换了 `client/build/windows_ninja/runner/data/app.so`；收尾已还原为 `lib/main.dart` 与正式包 `app.so`（9,847,768 字节，取自 `dist\ZFVoice-Windows-Cloud\data\app.so`），临时脚本/结果均在 `tmp/`、`dist/`（已 gitignore）。

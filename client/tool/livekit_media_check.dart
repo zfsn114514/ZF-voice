@@ -145,7 +145,9 @@ Future<Map<String, Object?>> _rtpStats(rtc.RTCPeerConnection? pc) async {
     for (final rtc.StatsReport report in reports) {
       if (report.type != 'outbound-rtp' && report.type != 'inbound-rtp') continue;
       final Map<dynamic, dynamic> v = report.values;
-      final String key = '${report.type}:${v['trackId'] ?? v['id']}';
+      // 键必须用 StatsReport.id（原生层只把 values 子表放进 report.values，
+      // 里面没有 id；若用 v['id'] 会让所有同类报告撞成同一个键，音频被视频覆盖）。
+      final String key = '${report.type}:${report.id}';
       out[key] = <String, Object?>{
         'kind': v['kind'],
         if (v['bytesSent'] != null) 'bytesSent': v['bytesSent'],
@@ -277,8 +279,25 @@ Future<void> _runRound() async {
   );
   final String httpBase = _httpBase(_url);
 
+  // 音频输入可通过环境变量指定设备与是否关闭 3A 处理：
+  //   ZF_AUDIO_DEVICE_ID = WebRTC 采集设备 deviceId（缺省用系统默认麦克风）
+  //   ZF_AUDIO_DSP=raw   = 关闭 echoCancellation / noiseSuppression / autoGainControl
+  // 无真实声卡时可用「虚拟端点回环」验证音频链路：把测试音播到与采集设备成对的
+  // 虚拟播放端点，AEC 会把同一张声卡的播放当成回声消掉，故 raw 模式下验证。
+  final String audioDeviceId = (Platform.environment['ZF_AUDIO_DEVICE_ID'] ?? '').trim();
+  final bool rawAudio = (Platform.environment['ZF_AUDIO_DSP'] ?? '').toLowerCase() == 'raw';
+
   final lk.Room pubRoom = lk.Room(
-    roomOptions: const lk.RoomOptions(adaptiveStream: false, dynacast: false),
+    roomOptions: lk.RoomOptions(
+      adaptiveStream: false,
+      dynacast: false,
+      defaultAudioCaptureOptions: lk.AudioCaptureOptions(
+        deviceId: audioDeviceId.isEmpty ? null : audioDeviceId,
+        echoCancellation: !rawAudio,
+        noiseSuppression: !rawAudio,
+        autoGainControl: !rawAudio,
+      ),
+    ),
   );
   final lk.Room viewerRoom = lk.Room(
     roomOptions: const lk.RoomOptions(adaptiveStream: false, dynacast: false),
@@ -513,9 +532,17 @@ Future<void> _runRound() async {
         inboundVideoBytesReceived > 0 &&
         firstFrame;
 
-    _audioOk = audioPublished && (audioBytesSent ?? 0) > 0;
-    if (_audioOk == false && audioPublished) {
+    // 音频 E2E 判定：主播确实发出音频 RTP，且观众端确实收到音频 RTP。
+    _audioOk = audioPublished &&
+        (audioBytesSent ?? 0) > 0 &&
+        inboundAudioBytesReceived > 0;
+    if (audioPublished && (audioBytesSent ?? 0) <= 0) {
       _audioNote = '本地轨已建立但 outbound bytesSent=0（虚拟端点可能不产帧）';
+    } else if (audioPublished && inboundAudioBytesReceived <= 0) {
+      _audioNote = '主播已发出音频，但观众端未收到音频 RTP';
+    } else if (_audioOk == true) {
+      _audioNote = '主播 outbound bytesSent=$audioBytesSent，'
+          '观众 inbound audio bytesReceived=$inboundAudioBytesReceived';
     }
     _record('观众订阅并上屏视频', _videoOk,
         'framesDecoded=$inboundVideoFramesDecoded '
@@ -663,7 +690,7 @@ String _decodePayload(String token) {
 ///
 /// 多写法尝试 `getDisplayMedia`，记录返回流里的音频轨数量与 settings；
 /// 由环境变量 `ZF_PROBE_DISPLAY_AUDIO=1` 触发。配合原生源码证据判断：
-/// flutter_webrtc 0.12.5+hotfix.2 桌面 `GetDisplayMedia` 的 `audioTracks` 被
+/// flutter_webrtc 0.12.12+hotfix.1 桌面 `GetDisplayMedia` 的 `audioTracks` 被
 /// 硬编码为空列表，不读取 audio 约束（common/cpp/src/flutter_screen_capture.cc）。
 Future<void> _probeDisplayAudio() async {
   final String? sourceId = await _pickScreenSourceId();

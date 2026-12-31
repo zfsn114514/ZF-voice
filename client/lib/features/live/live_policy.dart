@@ -59,9 +59,14 @@ abstract final class LivePolicy {
 
   /// 桌面端是否支持「共享系统音频（WASAPI loopback / display audio）」。
   ///
-  /// 实测依据：flutter_webrtc 0.12.5+hotfix.2 的原生 `GetDisplayMedia`
+  /// 实测依据（本仓库固定 flutter_webrtc 0.12.12+hotfix.1）：原生 `GetDisplayMedia`
   /// （`common/cpp/src/flutter_screen_capture.cc`）对桌面采集只组装视频轨，
-  /// `audioTracks` 列表被硬编码为空，不读取 `audio` 约束，也未实现 loopback 采集。
+  /// `params["audioTracks"]` 被硬编码为空列表，不读取 `audio` 约束，也未实现 loopback
+  /// 采集；诊断工具探针（`ZF_PROBE_DISPLAY_AUDIO=1`，audio 取 `loopback`/`true`/
+  /// 约束 Map 三种写法）均只拿到 1 条视频轨、0 条音频轨。
+  /// upstream flutter_webrtc 1.8.0 已新增 WASAPI loopback 采集，但当前
+  /// livekit_client 2.3.3 约束 `flutter_webrtc ^0.12.5`，要启用须整体升级到
+  /// livekit_client 2.16.x（换成 livekit_ffi native assets 内核），属独立升级任务。
   /// 因此桌面端不暴露可勾选的「共享系统音频」开关，界面置灰并写明原因，不假装支持。
   /// Android 侧 MediaProjection 的音频采集能力不在本常量覆盖范围内。
   static const bool systemAudioSupported = false;
