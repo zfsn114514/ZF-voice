@@ -148,7 +148,7 @@ dist\ZFVoice-Windows-Cloud\zfvoice_client.exe
 | `efa1953` | S3 房间页 / S4 聊天页 FlClash 化换肤：房间主卡（频道名 + 大号在线数 + 语音/直播状态胶囊）、成员卡片网格、胶囊控制条；聊天页悬浮胶囊输入条 + 圆形发送按钮 + 附件卡片 + 自绘气泡（同人合并、连续圆角、系统消息胶囊）；`ZFMemberTile` 卡片化 |
 
 - 验证（`efa1953` 之后复跑）：`flutter analyze` 0 issue；`flutter test` 305 全绿。
-- Windows 包（Flutter 3.50.3，全量新 UI）：`tools\windows-build.ps1 -ApiBaseUrl https://zfvoice-control-plane.zfsn114514.workers.dev` 重建成功，`dist\ZFVoice-Windows-Cloud` **35 个文件 / 51.8 MB**。
+- Windows 包（Flutter 3.50.3，全量新 UI）：`tools\windows-build.ps1 -ApiBaseUrl https://zfvoice-control-plane.zfsn114514.workers.dev` 重建成功，`dist\ZFVoice-Windows-Cloud` **35 个文件 / 51.8 MB**（`flutter_webrtc` 升级到 0.12.12+hotfix.1 后于 2027-01-01 02:08 再次全量重出，见 6.1）。
 - Android 包：见下方「6.1 Android 构建配置与重新出包」。
 - 注：`prism_ui` / FlClash 为 GPL-3.0，按用户确认照搬其 UI 库。
 
@@ -172,4 +172,7 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 - 产物：**198.3 MB（207,887,338 字节）**，时间戳 2027-01-01 00:29:09，SHA-256 `53E0EECB56BBAA372715A12D659F233D00906B8965BA467ABC9A8CF00E12275A`；已覆盖复制到 `dist\ZFVoice-Android-Debug\ZFVoice-Android-debug.apk`（旧包为 18:28:24 / 116.0 MB）。体积变大来自 Flutter 3.50 debug 引擎与新版 flutter_webrtc 原生库，debug 含四套 ABI 且未裁剪，**不代表 release 体积**。
 - 升级 `flutter_webrtc` 后复跑：`flutter analyze` `No issues found!`；`flutter test` `+305: All tests passed!`。
 - 注：本机 `dl.google.com` 不可达，构建时曾临时在项目 Gradle 文件中改用阿里云镜像，**镜像未提交**，仓库最终仍为官方 `google()/mavenCentral()` 配置。
-- Windows 包（35 文件 / 51.8 MB）为 `flutter_webrtc` 升级前构建；升级后曾用 `tools\windows-build.ps1` 尝试重出，但在 MSVC 编译阶段因本机缺少 Windows SDK 头文件（`assert.h` / `dxgi.h` 找不到，沙箱内外均如此）失败，属环境问题，未改动产物目录，`dist\ZFVoice-Windows-Cloud` 仍为原 35 文件 / 51.8 MB 包。
+- Windows 包已在 `flutter_webrtc` 升级后重新出包：
+  - 首次重出失败的根因不是缺少 SDK，而是本机 `reg.exe` 被安全策略禁用，`vcvars64.bat` 无法通过注册表定位 Windows SDK 根目录，初始化后的 `INCLUDE` / `LIB` 只有 MSVC 路径（缺 `Windows Kits\10\Include\10.0.26100.0\{ucrt,um,shared,winrt}` 及对应 `Lib`），`cl` 因此报 `dxgi.h` / `assert.h` 找不到。
+  - 修复 `tools\windows-build.ps1`：按文件系统探测完整 SDK（校验 `um\windows.h`、`shared\dxgi.h`、`ucrt\assert.h`、`Lib\<ver>\um\x64\dxgi.lib`），生成 `build\windows_ninja\vcvars-sdk.cmd` 包装 `vcvars64.bat`，仅当 `INCLUDE` 不含 `Windows Kits` 时补齐 SDK 头/库/工具路径；同时把产物同步前的清空改为 `Remove-Item -LiteralPath $target -Recurse -Force`（原 `Get-ChildItem | Remove-Item` 在管道输入受限的环境会参数绑定失败）。
+  - 结果：`dist\ZFVoice-Windows-Cloud` **35 个文件 / 51.8 MB**（54,331,703 字节），文件时间 2027-01-01 02:07–02:08；`zfvoice_client.exe` SHA-256 `BFCF67AA6CBAE1A3DED9F65363ED438EB5312B4C5BEC31CAA7280201D0ADDAD6`；`flutter_webrtc_plugin.dll` 已按 0.12.12+hotfix.1 重新编译（`libwebrtc.dll` 17.59 MB 两个版本包内为同一文件，SHA-256 前 16 位 `07929CFF1E38B0EE` 一致）；`data\app.so`（9.39 MB，00:35:32）因 Dart 代码此后无改动被 `flutter_assemble` 判为 up-to-date。
