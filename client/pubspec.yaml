@@ -12,6 +12,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # PrismApp 是 WidgetsApp（不带 Material 本地化）；旧页面里的 Material 组件
+  # （showModalBottomSheet / TextField 等）需要 GlobalMaterialLocalizations。
+  flutter_localizations:
+    sdk: flutter
   # Flutter 3.47+ 起 flutter/material.dart 标记为弃用，Material 组件改由官方 material_ui 提供。
   material_ui: ^1.14.0
   prism_ui:

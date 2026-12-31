@@ -1,32 +1,86 @@
-/// 主题构建：深/浅 + 强调色（spec 2.6.1 / 任务 11）。
+/// 主题构建（照搬 FlClash）：单一种子色 + 4 档风格（ColorStyle）+ Liquid Glass。
+///
+/// 颜色全部由 prism_ui 的种子色算法（seededColorScheme / HCT）生成；
+/// 旧的 ZFPalette / ZFPaletteExtension 保留（全仓库大量读取），改为从 prism 的
+/// ColorScheme 派生。旧的 Material ThemeData 也继续提供（仍依赖 Material 组件的
+/// 旧页面），同时新增 [prismTheme] 给 PrismApp 使用。
 library;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' as m;
+import 'package:prism_ui/prism_ui.dart' as p;
 
 import 'tokens.dart';
 
 abstract final class ZFTheme {
-  static ThemeData dark([ZFAccent accent = ZFAccent.blue]) =>
-      _build(ZFPalette.dark, accent);
+  /// prism_ui 色板：种子色 + 4 档风格 + 明/暗。
+  static p.ColorScheme prismScheme(
+    ZFAccent accent,
+    Brightness brightness, [
+    ZFColorStyle style = ZFColorStyle.soft,
+  ]) {
+    final ZFColorStyle effective =
+        accent == ZFAccent.monochrome ? ZFColorStyle.monochrome : style;
+    return p.seededColorScheme(
+      seedColor: accent.seedColor,
+      brightness: brightness,
+      style: effective.style,
+    );
+  }
 
-  static ThemeData light([ZFAccent accent = ZFAccent.blue]) =>
-      _build(ZFPalette.light, accent);
+  /// 从 prism ColorScheme 派生旧 ZFPalette。
+  static ZFPalette paletteOf(p.ColorScheme s) => ZFPalette(
+        background: p.SurfaceLevel.page.colorOf(s),
+        card: p.SurfaceLevel.card.colorOf(s),
+        overlay: p.SurfaceLevel.block.colorOf(s),
+        border: s.outlineVariant,
+        textPrimary: s.onSurface,
+        textSecondary: s.onSurfaceVariant,
+        brightness: s.brightness,
+      );
 
-  static ThemeData _build(ZFPalette palette, ZFAccent accent) {
-    final ColorScheme scheme = ColorScheme(
+  /// PrismApp 的主题（FlClash 同款 ThemeData）。
+  static p.ThemeData prismTheme({
+    Brightness brightness = Brightness.dark,
+    ZFAccent accent = ZFAccent.blue,
+    ZFColorStyle style = ZFColorStyle.soft,
+  }) =>
+      p.ThemeData(colorScheme: prismScheme(accent, brightness, style));
+
+  static m.ThemeData dark([
+    ZFAccent accent = ZFAccent.blue,
+    ZFColorStyle style = ZFColorStyle.soft,
+  ]) =>
+      _build(paletteOf(prismScheme(accent, Brightness.dark, style)), accent.color);
+
+  static m.ThemeData light([
+    ZFAccent accent = ZFAccent.blue,
+    ZFColorStyle style = ZFColorStyle.soft,
+  ]) =>
+      _build(paletteOf(prismScheme(accent, Brightness.light, style)), accent.color);
+
+  /// 把 prism 主题桥接成 Material ThemeData：旧页面照旧 `Theme.of(context)` /
+  /// `ZFPaletteExtension.of(context)` 就能取到与 prism 一致的 FlClash 色板。
+  static m.ThemeData materialFromPrism(BuildContext context) {
+    final p.ColorScheme s = p.Theme.of(context).colorScheme;
+    return _build(paletteOf(s), s.primary, onPrimary: s.onPrimary);
+  }
+
+  static m.ThemeData _build(ZFPalette palette, Color primary, {Color onPrimary = m.Colors.white}) {
+    final m.ColorScheme scheme = m.ColorScheme(
       brightness: palette.brightness,
-      primary: accent.color,
-      onPrimary: Colors.white,
-      secondary: accent.color.withValues(alpha: 0.75),
-      onSecondary: Colors.white,
+      primary: primary,
+      onPrimary: onPrimary,
+      secondary: primary.withValues(alpha: 0.75),
+      onSecondary: onPrimary,
       surface: palette.card,
       onSurface: palette.textPrimary,
       error: ZFColors.error,
-      onError: Colors.white,
+      onError: m.Colors.white,
       outline: palette.border,
     );
 
-    final TextTheme textTheme = TextTheme(
+    final m.TextTheme textTheme = m.TextTheme(
       bodyLarge: TextStyle(
         fontSize: ZFText.body,
         height: ZFText.lineHeight,
@@ -56,16 +110,16 @@ abstract final class ZFTheme {
       ),
     );
 
-    return ThemeData(
+    return m.ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: palette.background,
       cardColor: palette.card,
       dividerColor: palette.border,
       textTheme: textTheme,
-      iconTheme: IconThemeData(color: palette.textSecondary, size: 20),
-      splashFactory: InkSparkle.splashFactory,
-      tooltipTheme: TooltipThemeData(
+      iconTheme: m.IconThemeData(color: palette.textSecondary, size: 20),
+      splashFactory: m.InkSparkle.splashFactory,
+      tooltipTheme: m.TooltipThemeData(
         decoration: BoxDecoration(
           color: palette.overlay,
           borderRadius: BorderRadius.circular(ZFRadius.sm),
@@ -76,7 +130,7 @@ abstract final class ZFTheme {
           color: palette.textPrimary,
         ),
       ),
-      extensions: <ThemeExtension<ZFPaletteExtension>>[
+      extensions: <m.ThemeExtension<ZFPaletteExtension>>[
         ZFPaletteExtension(palette),
       ],
     );
@@ -85,7 +139,7 @@ abstract final class ZFTheme {
 
 /// 让组件通过 `Theme.of(context).extension<ZFPaletteExtension>()` 取色板。
 @immutable
-class ZFPaletteExtension extends ThemeExtension<ZFPaletteExtension> {
+class ZFPaletteExtension extends m.ThemeExtension<ZFPaletteExtension> {
   const ZFPaletteExtension(this.palette);
 
   final ZFPalette palette;
@@ -95,10 +149,10 @@ class ZFPaletteExtension extends ThemeExtension<ZFPaletteExtension> {
       ZFPaletteExtension(palette ?? this.palette);
 
   @override
-  ZFPaletteExtension lerp(ThemeExtension<ZFPaletteExtension>? other, double t) =>
+  ZFPaletteExtension lerp(m.ThemeExtension<ZFPaletteExtension>? other, double t) =>
       this;
 
   static ZFPaletteExtension of(BuildContext context) =>
-      Theme.of(context).extension<ZFPaletteExtension>() ??
+      m.Theme.of(context).extension<ZFPaletteExtension>() ??
       const ZFPaletteExtension(ZFPalette.dark);
 }

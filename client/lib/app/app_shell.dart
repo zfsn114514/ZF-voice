@@ -1,7 +1,8 @@
-/// 应用外壳（spec 2.6.3 / FR-01 / AC-02 / AC-03 / 任务 13）。
+/// 应用外壳（spec 2.6.3 / FR-01 / AC-02 / AC-03 / 任务 13）—— 照搬 FlClash 风格。
 ///
 /// - 免登录墙：始终进入主界面；未登录为灰态 + 登录入口；
-/// - 宽屏三段式：240 频道栏 ｜ 主区 ｜ 320 聊天；窄屏底部 4 Tab；
+/// - 桌面宽屏（≥900）：左侧 prism NavigationSidebar（图标+标签，可收起）+ 内容页（页头 + 正文）；
+/// - 窄屏：底部 prism NavigationBar（5 个目的地：频道 / 房间 / 聊天 / 直播 / 我的）；
 /// - 自绘标题栏负责拖动 / 最小化 / 关闭；
 /// - 同步失败横幅 + 同步状态面板（上次同步时间 / 待重试条数 / 手动重试）。
 library;
@@ -9,12 +10,14 @@ library;
 import 'dart:async' show unawaited;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/prism_ui.dart' as p;
 
 import '../core/errors.dart';
 import '../design/components/basic.dart';
 import '../design/components/panel.dart';
 import '../design/components/tiles.dart';
 import '../design/components/window_bar.dart';
+import '../design/prism_glyphs.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../features/auth/auth_controller.dart';
@@ -69,59 +72,77 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _tab = 0;
+  bool _sidebarExpanded = true;
   bool _searchOpen = false;
   String? _selectedChannelId;
 
+  /// 5 个目的地：频道 / 房间 / 聊天 / 直播 / 我的（图标取自 FlClash 的 Glyph 集）。
+  static const List<p.NavigationDestination> _destinations = <p.NavigationDestination>[
+    p.NavigationDestination(glyph: ZFPrismGlyphs.dashboard, label: '频道'),
+    p.NavigationDestination(glyph: ZFPrismGlyphs.proxies, label: '房间'),
+    p.NavigationDestination(glyph: ZFPrismGlyphs.requests, label: '聊天'),
+    p.NavigationDestination(glyph: ZFPrismGlyphs.camera, label: '直播'),
+    p.NavigationDestination(glyph: ZFPrismGlyphs.account, label: '我的'),
+  ];
+
+  void _selectTab(int index) {
+    setState(() => _tab = index);
+    final RoomController? room = widget.roomController;
+    if (room != null) {
+      room.chat.markActiveChannel(index == 2 ? room.activeChannelId : null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
     return ListenableBuilder(
       listenable: widget.auth,
       builder: (BuildContext context, _) {
         final bool authed = widget.auth.isAuthenticated;
-        return Scaffold(
-          // 透明：让外壳之下的 ZFVideoBackground（视频/图片背景）透出来；
-          // 主题纯色底由上层 Stack 的 ColoredBox 提供。
-          backgroundColor: Colors.transparent,
-          body: SafeArea(
-            child: Column(
-              children: <Widget>[
-                ZFWindowBar(
-                  title: 'ZFVoice',
-                  onDrag: widget.onDrag,
-                  onMinimize: widget.onMinimize,
-                  onClose: widget.onClose,
-                  trailing: <Widget>[
-                    if (widget.onOpenPreview != null)
-                      IconButton(
-                        tooltip: '组件预览',
-                        onPressed: widget.onOpenPreview,
-                        icon: const Icon(Icons.palette_outlined, size: 16),
-                      ),
-                    if (widget.bootstrap != null)
-                      _SyncStatusChip(bootstrap: widget.bootstrap!, onTap: _openSyncSheet),
-                    ...widget.trailing,
-                    if (widget.onOpenProfile != null)
-                      IconButton(
-                        tooltip: '我的 / 设置',
-                        onPressed: widget.onOpenProfile,
-                        icon: const Icon(Icons.person_outline, size: 16),
-                      ),
-                    _AuthStatusButton(auth: widget.auth, onLoginEntry: widget.onLoginEntry),
-                  ],
-                ),
-                if (widget.bootstrap != null && widget.bootstrap!.hasError)
-                  _SyncBanner(bootstrap: widget.bootstrap!),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (BuildContext context, BoxConstraints constraints) {
-                      final bool wide = constraints.maxWidth >= 900;
-                      if (wide) return _wideLayout(p, authed);
-                      return _mobileLayout(p, authed);
-                    },
+        return p.Surface.transparent(
+          // 透明 Material 祖先：旧组件里的 InkWell / IconButton / TextField 仍可用，
+          // 同时不挡下面的视频背景层。
+          child: Material(
+            type: MaterialType.transparency,
+            child: SafeArea(
+              child: Column(
+                children: <Widget>[
+                  ZFWindowBar(
+                    title: 'ZFVoice',
+                    onDrag: widget.onDrag,
+                    onMinimize: widget.onMinimize,
+                    onClose: widget.onClose,
+                    trailing: <Widget>[
+                      if (widget.onOpenPreview != null)
+                        IconButton(
+                          tooltip: '组件预览',
+                          onPressed: widget.onOpenPreview,
+                          icon: const Icon(Icons.palette_outlined, size: 16),
+                        ),
+                      if (widget.bootstrap != null)
+                        _SyncStatusChip(bootstrap: widget.bootstrap!, onTap: _openSyncSheet),
+                      ...widget.trailing,
+                      if (widget.onOpenProfile != null)
+                        IconButton(
+                          tooltip: '我的 / 设置',
+                          onPressed: widget.onOpenProfile,
+                          icon: const Icon(Icons.person_outline, size: 16),
+                        ),
+                      _AuthStatusButton(auth: widget.auth, onLoginEntry: widget.onLoginEntry),
+                    ],
                   ),
-                ),
-              ],
+                  if (widget.bootstrap != null && widget.bootstrap!.hasError)
+                    _SyncBanner(bootstrap: widget.bootstrap!),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (BuildContext context, BoxConstraints constraints) {
+                        final bool wide = constraints.maxWidth >= 900;
+                        return wide ? _wideLayout(authed) : _mobileLayout(authed);
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -129,75 +150,94 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _wideLayout(ZFPalette p, bool authed) {
+  Widget _wideLayout(bool authed) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SizedBox(width: 240, child: _channelSidebar(p, authed)),
-        const VerticalDivider(width: 1),
-        Expanded(child: _mainPane(p)),
-        const VerticalDivider(width: 1),
-        SizedBox(width: 320, child: _chatPane(p)),
+        p.NavigationSidebar(
+          destinations: _destinations,
+          selectedIndex: _tab,
+          expanded: _sidebarExpanded,
+          onSelected: _selectTab,
+          onToggle: () => setState(() => _sidebarExpanded = !_sidebarExpanded),
+        ),
+        Expanded(child: _pageBody(authed)),
       ],
     );
   }
 
-  Widget _mobileLayout(ZFPalette p, bool authed) {
+  Widget _mobileLayout(bool authed) {
     return Column(
       children: <Widget>[
-        Expanded(
-          child: switch (_tab) {
-            0 => _channelSidebar(p, authed),
-            1 => _roomPane(p),
-            2 => _chatPane(p),
-            3 => widget.livePane ?? _panePlaceholder(p, Icons.video_call_outlined, '直播'),
-            _ => _profilePane(p),
-          },
+        Expanded(child: _pageBody(authed)),
+        p.NavigationBar(
+          destinations: _destinations,
+          selectedIndex: _tab,
+          onDestinationSelected: _selectTab,
         ),
-        _bottomNav(p),
       ],
     );
   }
 
-  List<ChannelSummary> _visibleChannels() {
-    final ChannelsController? controller = widget.channelsController;
-    if (controller != null) {
-      final List<ChannelSummary> fromController = controller.visibleChannels;
-      if (fromController.isNotEmpty) return fromController;
-    }
-    return widget.bootstrap != null ? widget.bootstrap!.channels : widget.channels;
+  Widget _pageBody(bool authed) {
+    return switch (_tab) {
+      0 => _channelsPage(authed),
+      1 => _roomPage(),
+      2 => _chatPage(),
+      3 => _livePage(),
+      _ => _profilePage(),
+    };
   }
 
-  Widget _channelSidebar(ZFPalette p, bool authed) {
+  Widget _pageHeader(String title, {List<Widget> trailing = const <Widget>[]}) {
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(ZFSpacing.xl, ZFSpacing.lg, ZFSpacing.xl, ZFSpacing.sm),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: ZFText.headline,
+                fontWeight: FontWeight.w700,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+          ...trailing,
+        ],
+      ),
+    );
+  }
+
+  Widget _channelsPage(bool authed) {
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
     final List<ChannelSummary> channels = _visibleChannels();
     final ChannelsController? controller = widget.channelsController;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.all(ZFSpacing.md),
-          child: Row(
-            children: <Widget>[
-              const Text('频道', style: TextStyle(fontSize: ZFText.title, fontWeight: FontWeight.w600)),
-              const Spacer(),
-              if (controller != null) ...[
-                IconButton(
-                  tooltip: '搜索',
-                  onPressed: () => setState(() => _searchOpen = !_searchOpen),
-                  icon: Icon(Icons.search, size: 18, color: p.textSecondary),
-                ),
-                IconButton(
-                  tooltip: '创建频道',
-                  onPressed: authed ? () => _openCreateChannel() : widget.onLoginEntry,
-                  icon: Icon(Icons.add, size: 18, color: p.textSecondary),
-                ),
-              ],
+        _pageHeader(
+          '频道',
+          trailing: <Widget>[
+            if (controller != null) ...<Widget>[
+              IconButton(
+                tooltip: '搜索',
+                onPressed: () => setState(() => _searchOpen = !_searchOpen),
+                icon: Icon(Icons.search, size: 18, color: palette.textSecondary),
+              ),
+              IconButton(
+                tooltip: '创建频道',
+                onPressed: authed ? () => _openCreateChannel() : widget.onLoginEntry,
+                icon: Icon(Icons.add, size: 18, color: palette.textSecondary),
+              ),
             ],
-          ),
+          ],
         ),
         if (controller != null && _searchOpen)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm, vertical: ZFSpacing.xs),
+            padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.xl, vertical: ZFSpacing.xs),
             child: ZFTextField(
               hint: '搜索频道',
               prefixIcon: Icons.search,
@@ -212,7 +252,7 @@ class _AppShellState extends State<AppShell> {
                   subtitle: authed ? '稍后刷新重试' : '登录后可看到全部可见频道',
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm),
+                  padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.lg, vertical: ZFSpacing.xs),
                   itemCount: channels.length,
                   itemBuilder: (BuildContext context, int index) {
                     final ChannelSummary channel = channels[index];
@@ -238,6 +278,15 @@ class _AppShellState extends State<AppShell> {
         ),
       ],
     );
+  }
+
+  List<ChannelSummary> _visibleChannels() {
+    final ChannelsController? controller = widget.channelsController;
+    if (controller != null) {
+      final List<ChannelSummary> fromController = controller.visibleChannels;
+      if (fromController.isNotEmpty) return fromController;
+    }
+    return widget.bootstrap != null ? widget.bootstrap!.channels : widget.channels;
   }
 
   void _onChannelTap(ChannelSummary channel, bool authed) {
@@ -407,11 +456,11 @@ class _AppShellState extends State<AppShell> {
                 value: backend,
                 onChanged: (String v) => setState(() => backend = v),
               ),
-              if (visibility == 'private') ...[
+              if (visibility == 'private') ...<Widget>[
                 const SizedBox(height: ZFSpacing.sm),
                 ZFTextField(controller: pwdCtl, label: '口令', hint: '私有频道口令（可选）', obscure: true),
               ],
-              if (backend == 'self_hosted') ...[
+              if (backend == 'self_hosted') ...<Widget>[
                 const SizedBox(height: ZFSpacing.sm),
                 Row(children: <Widget>[
                   Expanded(child: ZFTextField(controller: hostCtl, label: '主机', hint: 'host 或 IP')),
@@ -444,7 +493,7 @@ class _AppShellState extends State<AppShell> {
                         },
                 ),
               ],
-              if (testMessage != null) ...[
+              if (testMessage != null) ...<Widget>[
                 const SizedBox(height: ZFSpacing.sm),
                 Text(testMessage!, style: TextStyle(color: ZFColors.error, fontSize: ZFText.caption)),
               ],
@@ -483,76 +532,71 @@ class _AppShellState extends State<AppShell> {
     pwdCtl.dispose();
   }
 
-  Widget _mainPane(ZFPalette p) {
+  Widget _roomPage() {
     final RoomController? room = widget.roomController;
-    if (room != null) return RoomPanel(room: room);
-    return widget.livePane ??
-        _panePlaceholder(p, Icons.headset_mic, '进入房间后在这里说话、听声、看共享');
-  }
-
-  Widget _roomPane(ZFPalette p) {
-    final RoomController? room = widget.roomController;
-    if (room != null) return RoomPanel(room: room);
-    return _panePlaceholder(p, Icons.room, '房间');
-  }
-  Widget _chatPane(ZFPalette p) {
-    final RoomController? room = widget.roomController;
-    if (room != null) return ChatView(room: room, auth: widget.auth);
-    return _panePlaceholder(p, Icons.chat_bubble_outline, '聊天');
-  }
-  Widget _profilePane(ZFPalette p) =>
-      widget.profilePane ?? _panePlaceholder(p, Icons.person_outline, '我的');
-
-  Widget _panePlaceholder(ZFPalette p, IconData icon, String text) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 40, color: p.textSecondary),
-            const SizedBox(height: ZFSpacing.md),
-            Text(text, style: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm)),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _pageHeader('房间'),
+        Expanded(
+          child: room != null
+              ? RoomPanel(room: room)
+              : _panePlaceholder(Icons.headset_mic, '进入房间后在这里说话、听声、看共享'),
         ),
-      );
+      ],
+    );
+  }
 
-  Widget _bottomNav(ZFPalette p) {
-    final List<(IconData, String)> items = const <(IconData, String)>[
-      (Icons.headset, '频道'),
-      (Icons.room, '房间'),
-      (Icons.chat_bubble_outline, '聊天'),
-      (Icons.video_call_outlined, '直播'),
-      (Icons.person_outline, '我的'),
-    ];
-    final List<Widget> children = <Widget>[];
-    for (int i = 0; i < items.length; i++) {
-      final (IconData icon, String label) = items[i];
-      children.add(Expanded(
-        child: InkWell(
-          onTap: () {
-            setState(() => _tab = i);
-            final RoomController? room = widget.roomController;
-            if (room != null) {
-              room.chat.markActiveChannel(i == 2 ? room.activeChannelId : null);
-            }
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: ZFSpacing.sm),
-            child: Column(
-              children: <Widget>[
-                Icon(icon, size: 20, color: _tab == i ? p.textPrimary : p.textSecondary),
-                const SizedBox(height: 2),
-                Text(label, style: TextStyle(fontSize: 10, color: _tab == i ? p.textPrimary : p.textSecondary)),
-              ],
-            ),
-          ),
+  Widget _chatPage() {
+    final RoomController? room = widget.roomController;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _pageHeader('聊天'),
+        Expanded(
+          child: room != null
+              ? ChatView(room: room, auth: widget.auth)
+              : _panePlaceholder(Icons.chat_bubble_outline, '进入房间后在这里聊天'),
         ),
-      ));
-    }
-    return Container(
-      decoration: BoxDecoration(
-        color: p.card,
-        border: Border(top: BorderSide(color: p.border)),
+      ],
+    );
+  }
+
+  Widget _livePage() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _pageHeader('直播'),
+        Expanded(
+          child: widget.livePane ?? _panePlaceholder(Icons.video_call_outlined, '直播'),
+        ),
+      ],
+    );
+  }
+
+  Widget _profilePage() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _pageHeader('我的'),
+        Expanded(
+          child: widget.profilePane ?? _panePlaceholder(Icons.person_outline, '我的'),
+        ),
+      ],
+    );
+  }
+
+  Widget _panePlaceholder(IconData icon, String text) {
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 40, color: palette.textSecondary),
+          const SizedBox(height: ZFSpacing.md),
+          Text(text, style: TextStyle(color: palette.textSecondary, fontSize: ZFText.bodySm)),
+        ],
       ),
-      child: SafeArea(top: false, child: Row(children: children)),
     );
   }
 
@@ -575,12 +619,12 @@ class _SyncBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
     return Container(
       margin: const EdgeInsets.fromLTRB(ZFSpacing.md, ZFSpacing.sm, ZFSpacing.md, 0),
       padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md, vertical: ZFSpacing.sm),
       decoration: BoxDecoration(
-        color: p.card,
+        color: palette.card,
         borderRadius: BorderRadius.circular(ZFRadius.md),
         border: Border.all(color: ZFColors.error),
       ),
@@ -591,7 +635,7 @@ class _SyncBanner extends StatelessWidget {
           Expanded(
             child: Text(
               '同步暂不可用，将使用本地缓存',
-              style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm),
+              style: TextStyle(color: palette.textPrimary, fontSize: ZFText.bodySm),
             ),
           ),
           ZFButton(label: '重试', variant: ZFButtonVariant.subtle, onPressed: bootstrap.retryNow),
@@ -610,14 +654,14 @@ class _SyncStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
     final DateTime? last = bootstrap.lastSyncedAt;
     final String label = bootstrap.pendingRetries > 0
         ? '待重试 ${bootstrap.pendingRetries}'
         : last == null
             ? '未同步'
             : '已同步 ${_format(last)}';
-    final Color color = bootstrap.hasError ? ZFColors.error : p.textSecondary;
+    final Color color = bootstrap.hasError ? ZFColors.error : palette.textSecondary;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(ZFRadius.sm),
@@ -686,12 +730,12 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
     return Row(
       children: <Widget>[
-        Text(label, style: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm)),
+        Text(label, style: TextStyle(color: palette.textSecondary, fontSize: ZFText.bodySm)),
         const Spacer(),
-        Text(value, style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm)),
+        Text(value, style: TextStyle(color: palette.textPrimary, fontSize: ZFText.bodySm)),
       ],
     );
   }
@@ -735,7 +779,7 @@ class _ChoiceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
     return Row(
       children: <Widget>[
         for (final MapEntry<String, String> entry in options.entries)
@@ -745,7 +789,7 @@ class _ChoiceRow extends StatelessWidget {
               label: Text(entry.value),
               selected: value == entry.key,
               onSelected: (_) => onChanged(entry.key),
-              labelStyle: TextStyle(fontSize: ZFText.caption, color: p.textPrimary),
+              labelStyle: TextStyle(fontSize: ZFText.caption, color: palette.textPrimary),
             ),
           ),
       ],
@@ -761,18 +805,18 @@ class _AuthStatusButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final ZFPalette palette = ZFPaletteExtension.of(context).palette;
     if (auth.isAuthenticated) {
       final String name = auth.user?.displayName ?? auth.user?.username ?? '';
       return Row(
         children: <Widget>[
           CircleAvatar(
             radius: 12,
-            backgroundColor: p.overlay,
+            backgroundColor: palette.overlay,
             child: Text(name.isEmpty ? '?' : name.characters.first, style: const TextStyle(fontSize: 11)),
           ),
           const SizedBox(width: ZFSpacing.sm),
-          Text(name, style: TextStyle(fontSize: ZFText.bodySm, color: p.textPrimary)),
+          Text(name, style: TextStyle(fontSize: ZFText.bodySm, color: palette.textPrimary)),
         ],
       );
     }

@@ -4,19 +4,25 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/prism_ui.dart' as p;
 
-/// 强调色（spec 2.6.1）：默认蓝，另提供青 / 紫 / 橙 / 绿四套可选。
+/// 强调色 / 种子色（spec 2.6.1 + 照搬 FlClash 的单种子色模型）：
+/// 默认蓝，另提供青 / 紫 / 橙 / 绿四套可选；[monochrome] 为 ZFColorStyle.monochrome 专用。
 enum ZFAccent {
   blue('默认蓝', Color(0xFF6E8BFF)),
   cyan('青', Color(0xFF35D0BA)),
   purple('紫', Color(0xFFA78BFA)),
   orange('橙', Color(0xFFFF9F45)),
-  green('绿', Color(0xFF3DDC97));
+  green('绿', Color(0xFF3DDC97)),
+  monochrome('单色', Color(0xFF8A8F99));
 
   const ZFAccent(this.label, this.color);
 
   final String label;
   final Color color;
+
+  /// 作为 prism_ui seededColorScheme 的种子色（单色模式用中性种子，实际由 ColorStyle 决定）。
+  Color get seedColor => color;
 
   static ZFAccent fromStorage(Object? raw) {
     if (raw is! String) return ZFAccent.blue;
@@ -24,6 +30,47 @@ enum ZFAccent {
       if (accent.name == raw) return accent;
     }
     return ZFAccent.blue;
+  }
+}
+
+/// FlClash 的 4 档配色风格（照搬 prism_ui ColorStyle）。
+enum ZFColorStyle {
+  vivid('鲜艳', p.ColorStyle.vivid),
+  tinted('着色', p.ColorStyle.tinted),
+  soft('柔和', p.ColorStyle.soft),
+  monochrome('单色', p.ColorStyle.monochrome);
+
+  const ZFColorStyle(this.label, this.style);
+
+  final String label;
+  final p.ColorStyle style;
+
+  static ZFColorStyle fromStorage(Object? raw) {
+    if (raw is! String) return ZFColorStyle.soft;
+    for (final ZFColorStyle s in values) {
+      if (s.name == raw) return s;
+    }
+    return ZFColorStyle.soft;
+  }
+}
+
+/// 照搬 FlClash 的 Liquid Glass 三档。
+enum ZFGlass {
+  off('关闭', null),
+  standard('标准', p.LiquidGlassQuality.standard),
+  ultra('极致', p.LiquidGlassQuality.ultra);
+
+  const ZFGlass(this.label, this.quality);
+
+  final String label;
+  final p.LiquidGlassQuality? quality;
+
+  static ZFGlass fromStorage(Object? raw) {
+    if (raw is! String) return ZFGlass.standard;
+    for (final ZFGlass g in values) {
+      if (g.name == raw) return g;
+    }
+    return ZFGlass.standard;
   }
 }
 

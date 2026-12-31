@@ -4,7 +4,10 @@ library;
 
 import 'dart:async' show unawaited;
 
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
+import 'package:prism_ui/prism_ui.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
 import '../core/runtime_config.dart';
@@ -270,21 +273,39 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return p.PrismApp(
       title: 'ZFVoice',
       debugShowCheckedModeBanner: false,
-      theme: ZFTheme.dark(),
-      darkTheme: ZFTheme.dark(),
-      themeMode: ThemeMode.dark,
-      builder: (BuildContext context, Widget? child) => Stack(
-        children: <Widget>[
-          if (child != null) child,
-          LivePipOverlay(controller: _pip, onRestore: _restorePip),
-        ],
-      ),
-      routes: <String, WidgetBuilder>{
-        designPreviewRoute: (_) => const DesignPreviewPage(),
+      themeMode: p.ThemeMode.dark,
+      theme: ZFTheme.prismTheme(brightness: Brightness.light),
+      darkTheme: ZFTheme.prismTheme(brightness: Brightness.dark),
+      liquidGlass: p.LiquidGlassQuality.standard,
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
+      localizationsDelegates: const <LocalizationsDelegate<Object>>[
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      onGenerateRoute: (RouteSettings settings) {
+        if (settings.name == designPreviewRoute) {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => const DesignPreviewPage(),
+          );
+        }
+        return null;
       },
+      // 把 prism 主题桥接成 Material ThemeData：旧页面照旧 Theme.of(context) /
+      // ZFPaletteExtension.of(context) 就能拿到与 FlClash 一致的色板。
+      builder: (BuildContext context, Widget? child) => Theme(
+        data: ZFTheme.materialFromPrism(context),
+        child: Stack(
+          children: <Widget>[
+            if (child != null) child,
+            LivePipOverlay(controller: _pip, onRestore: _restorePip),
+          ],
+        ),
+      ),
       home: Builder(
         builder: (BuildContext context) {
           _panelContext = context;
