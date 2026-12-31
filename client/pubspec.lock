@@ -374,10 +374,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_webrtc
-      sha256: e82ffd0d0b79621c5554eed73509d7f5bd286d57fef29a573846785c65237fb1
+      sha256: b832dc76c0d1577f14aaf35e9c38d4ed7667cbc89c492b7bf4505d8d5f62e08b
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.12.5+hotfix.2"
+    version: "0.12.12+hotfix.1"
   fuchsia_remote_debug_protocol:
     dependency: transitive
     description: flutter
