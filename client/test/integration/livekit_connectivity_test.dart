@@ -3,8 +3,8 @@
 /// 运行方式（在 client/ 目录）：
 ///   $env:ZF_LIVEKIT_CHECK='1'
 ///   $env:ZF_LIVEKIT_URL='ws://127.0.0.1:7880'
-///   $env:ZF_LIVEKIT_KEY='<API Key>'
-///   $env:ZF_LIVEKIT_SECRET='<API Secret>'
+///   $env:ZF_LIVEKIT_KEY='`<API Key>`'
+///   $env:ZF_LIVEKIT_SECRET='`<API Secret>`'
 ///   flutter test test/integration/livekit_connectivity_test.dart
 ///
 /// 未设置 ZF_LIVEKIT_CHECK 时本文件直接跳过，保证常规 `flutter test` 全绿。

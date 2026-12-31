@@ -8,7 +8,7 @@ library;
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'background_video.dart';
 
@@ -91,7 +91,7 @@ class ZFVideoBackground extends StatelessWidget {
               : _source(),
         ),
         // 遮罩：保证前景文字对比度（无障碍 ≥ 4.5:1）。
-        Container(color: Colors.black.withOpacity(maskOpacity)),
+        Container(color: Colors.black.withValues(alpha: maskOpacity)),
       ],
     );
   }

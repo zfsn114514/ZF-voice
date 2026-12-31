@@ -8,6 +8,9 @@ analyzer:
   exclude:
     - "**/*.g.dart"
     - "**/*.freezed.dart"
+    - build/**
+    - android/**
+    - windows/**
 
 # 在 flutter_lints 之上启用的严格规则；不忽略任何 analyzer 错误。
 lints:

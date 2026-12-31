@@ -1,7 +1,7 @@
 /// 面板、对话框与轻提示（spec 2.6.2 / 2.6.1 动效）。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import '../tokens.dart';

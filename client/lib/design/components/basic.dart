@@ -2,7 +2,7 @@
 /// 电平表、滑杆、提示条。禁止裸露 Material 默认控件样式。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import '../tokens.dart';

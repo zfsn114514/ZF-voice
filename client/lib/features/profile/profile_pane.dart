@@ -7,7 +7,7 @@ import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_info.dart';
 import '../../design/components/avatar.dart';

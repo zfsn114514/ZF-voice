@@ -67,7 +67,7 @@ class SocialLoginFlow {
       if (code == null || code.isEmpty) {
         throw SocialLoginException('授权回调缺少 code');
       }
-      return api.exchangeSocial(code);
+      return await api.exchangeSocial(code);
     } finally {
       await server.close(force: true);
     }

@@ -4,7 +4,7 @@
 /// 便于单元测试在无原生窗口环境下渲染。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import '../tokens.dart';
@@ -75,7 +75,7 @@ class _BarButton extends StatelessWidget {
       tooltip: danger ? '关闭' : '最小化',
       onPressed: onTap,
       icon: Icon(icon, size: 16, color: p.textSecondary),
-      hoverColor: danger ? ZFColors.error.withOpacity(0.2) : p.overlay,
+      hoverColor: danger ? ZFColors.error.withValues(alpha: 0.2) : p.overlay,
     );
   }
 }

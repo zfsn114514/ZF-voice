@@ -5,7 +5,7 @@
 /// 控制器只负责持有会话、位置与状态，不直接碰 UI；界面见 [LivePipOverlay]。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'live_api.dart';
 import 'live_media_session.dart';

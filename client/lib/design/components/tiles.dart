@@ -1,7 +1,7 @@
 /// 频道条目与成员条目（spec 2.6.2）。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import '../tokens.dart';

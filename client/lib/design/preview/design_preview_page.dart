@@ -1,7 +1,7 @@
 /// 组件库预览页（任务 12）：逐项查看自绘组件，便于回归视觉与交互。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../components/avatar.dart';
 import '../components/basic.dart';

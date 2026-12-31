@@ -34,12 +34,13 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
-      # 固定 Flutter 3.24.5（Dart 3.5.4），满足 client/pubspec.yaml 的 sdk: ">=3.5.0 <4.0.0"
+      # 固定 Flutter 3.50.3（Dart 3.14），满足 client/pubspec.yaml 的 sdk: ">=3.10.0 <4.0.0"
+      # 与 prism_ui 要求的 flutter >=3.47.0（UI 照搬 FlClash 走 prism_ui）。
       - name: 设置 Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: "3.24.5"
+          flutter-version: "3.50.3"
           cache: true
       - name: 拉取依赖
         run: flutter pub get
@@ -76,7 +77,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: "3.24.5"
+          flutter-version: "3.50.3"
           cache: true
       - name: 拉取依赖
         run: flutter pub get

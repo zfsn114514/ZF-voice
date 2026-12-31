@@ -1,7 +1,7 @@
 /// 主题构建：深/浅 + 强调色（spec 2.6.1 / 任务 11）。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
@@ -17,7 +17,7 @@ abstract final class ZFTheme {
       brightness: palette.brightness,
       primary: accent.color,
       onPrimary: Colors.white,
-      secondary: accent.color.withOpacity(0.75),
+      secondary: accent.color.withValues(alpha: 0.75),
       onSecondary: Colors.white,
       surface: palette.card,
       onSurface: palette.textPrimary,

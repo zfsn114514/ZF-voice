@@ -3,7 +3,7 @@
 /// 媒体画面渲染复用语音链路；本文件只做站点登记、令牌获取、状态与提示。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/errors.dart';
 import '../../design/components/basic.dart';

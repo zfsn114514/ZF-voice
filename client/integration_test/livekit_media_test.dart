@@ -5,8 +5,8 @@
 ///
 ///   flutter test integration_test/livekit_media_test.dart -d windows \
 ///     --dart-define=ZF_LIVEKIT_URL=ws://127.0.0.1:7880 \
-///     --dart-define=ZF_LIVEKIT_KEY=<API Key> \
-///     --dart-define=ZF_LIVEKIT_SECRET=<API Secret>
+///     --dart-define=ZF_LIVEKIT_KEY=`<API Key>` \
+///     --dart-define=ZF_LIVEKIT_SECRET=`<API Secret>`
 ///
 /// 覆盖：
 /// 1. 语音房：签令牌 → connect → 发布本地轨（麦克风优先，失败退化数据通道）→

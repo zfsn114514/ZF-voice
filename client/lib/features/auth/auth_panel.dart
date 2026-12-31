@@ -3,7 +3,7 @@
 /// 内部弹出，不是登录墙：主界面始终可见。无验证码、无邀请码、无手动回调弹窗。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../design/components/basic.dart';
 import '../../design/components/panel.dart';

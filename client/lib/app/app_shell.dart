@@ -8,7 +8,7 @@ library;
 
 import 'dart:async' show unawaited;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/errors.dart';
 import '../design/components/basic.dart';

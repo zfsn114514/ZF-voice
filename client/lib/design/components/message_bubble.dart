@@ -1,7 +1,7 @@
 /// 聊天气泡（spec 2.6.2）。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import '../tokens.dart';
@@ -62,7 +62,7 @@ class ZFMessageBubble extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(ZFSpacing.md),
                   decoration: BoxDecoration(
-                    color: own ? accent.withOpacity(0.18) : p.overlay,
+                    color: own ? accent.withValues(alpha: 0.18) : p.overlay,
                     borderRadius: BorderRadius.circular(ZFRadius.md),
                     border: Border.all(color: p.border),
                   ),

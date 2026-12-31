@@ -4,7 +4,7 @@
 /// 仍通过不透明 `Object?` 引用轨道。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:livekit_client/livekit_client.dart'
     show VideoTrack, VideoTrackRenderer;
 

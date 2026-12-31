@@ -4,7 +4,7 @@
 /// 会话与位置由 [LivePipController] 持有，路由切换不会销毁小窗。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../voice/voice_screen_view.dart';
 import 'live_media_session.dart';

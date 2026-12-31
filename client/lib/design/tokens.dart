@@ -3,7 +3,7 @@
 /// 本文件为唯一视觉常量来源，禁止在业务代码里硬编码色值或魔法数字间距。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 强调色（spec 2.6.1）：默认蓝，另提供青 / 紫 / 橙 / 绿四套可选。
 enum ZFAccent {

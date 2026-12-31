@@ -694,26 +694,26 @@ class AttachmentController extends AsyncController {
       return false;
     }
 
+    final Result<void> result;
     try {
-      final Result<void> result =
-          await host.deleteAttachment(attachmentId, deleteToken: deleteToken);
-      return result.when(
-        success: (_) {
-          _lastDeletedAttachmentId = attachmentId;
-          _previewLength = null;
-          _previewContentType = null;
-          _previewPartial = false;
-          endAction();
-          return true;
-        },
-        failure: (AppError error) {
-          applyActionFailure(error);
-          return false;
-        },
-      );
+      result = await host.deleteAttachment(attachmentId, deleteToken: deleteToken);
     } finally {
       host.close();
     }
+    return result.when(
+      success: (_) {
+        _lastDeletedAttachmentId = attachmentId;
+        _previewLength = null;
+        _previewContentType = null;
+        _previewPartial = false;
+        endAction();
+        return true;
+      },
+      failure: (AppError error) {
+        applyActionFailure(error);
+        return false;
+      },
+    );
   }
 
   /// 依据已接收字节与起始时间估算平均速率（不足 0.5 秒不估算）。
