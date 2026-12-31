@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../design/components/basic.dart';
 import '../../design/components/panel.dart';
+import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import 'auth_controller.dart';
 import 'social_login.dart';
@@ -82,14 +83,9 @@ class _AuthPanelViewState extends State<AuthPanelView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            SegmentedButton<bool>(
-              segments: const <ButtonSegment<bool>>[
-                ButtonSegment<bool>(value: false, label: Text('登录')),
-                ButtonSegment<bool>(value: true, label: Text('注册')),
-              ],
-              selected: <bool>{_registerMode},
-              onSelectionChanged: (Set<bool> value) =>
-                  setState(() => _registerMode = value.first),
+            _AuthSegment(
+              registerMode: _registerMode,
+              onChanged: (bool register) => setState(() => _registerMode = register),
             ),
             const SizedBox(height: ZFSpacing.lg),
             ZFTextField(
@@ -126,7 +122,26 @@ class _AuthPanelViewState extends State<AuthPanelView> {
             ],
             if (error != null) ...[
               const SizedBox(height: ZFSpacing.md),
-              Text(error, style: const TextStyle(color: ZFColors.error, fontSize: ZFText.bodySm)),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: ZFSpacing.md, vertical: ZFSpacing.sm),
+                decoration: BoxDecoration(
+                  color: ZFColors.error.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(ZFRadius.sm + 2),
+                  border: Border.all(color: ZFColors.error.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(Icons.error_outline, size: 16, color: ZFColors.error),
+                    const SizedBox(width: ZFSpacing.sm),
+                    Expanded(
+                      child: Text(error,
+                          style: const TextStyle(
+                              color: ZFColors.error, fontSize: ZFText.bodySm)),
+                    ),
+                  ],
+                ),
+              ),
             ],
             const SizedBox(height: ZFSpacing.lg),
             ZFButton(
@@ -176,6 +191,71 @@ class _AuthPanelViewState extends State<AuthPanelView> {
           ],
         );
       },
+    );
+  }
+}
+
+/// 胶囊分段（登录 / 注册）：滑块式指示，FlClash 的 segmented 观感。
+class _AuthSegment extends StatelessWidget {
+  const _AuthSegment({required this.registerMode, required this.onChanged});
+
+  final bool registerMode;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color accent = Theme.of(context).colorScheme.primary;
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: p.overlay,
+        borderRadius: BorderRadius.circular(ZFRadius.full),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: <Widget>[
+          _tab(context, label: '登录', selected: !registerMode, accent: accent,
+              onTap: () => onChanged(false)),
+          _tab(context, label: '注册', selected: registerMode, accent: accent,
+              onTap: () => onChanged(true)),
+        ],
+      ),
+    );
+  }
+
+  Widget _tab(
+    BuildContext context, {
+    required String label,
+    required bool selected,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: ZFMotion.standard,
+          curve: ZFMotion.standardCurve,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? accent.withValues(alpha: 0.18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(ZFRadius.full),
+            border: Border.all(color: selected ? accent : Colors.transparent),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: ZFText.bodySm,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? p.textPrimary : p.textSecondary,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

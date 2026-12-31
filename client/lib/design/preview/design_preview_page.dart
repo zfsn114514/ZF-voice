@@ -93,6 +93,51 @@ class DesignPreviewPage extends StatelessWidget {
               ],
             )),
             _Section(title: '标题栏', child: ZFWindowBar(title: 'ZFVoice', onDrag: () {}, onMinimize: () {}, onClose: () {})),
+            _Section(title: '种子色（FlClash 单种子色模型）', child: Wrap(
+              spacing: ZFSpacing.lg,
+              runSpacing: ZFSpacing.md,
+              children: <Widget>[
+                for (final ZFAccent seed in ZFAccent.values)
+                  Column(
+                    children: <Widget>[
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: seed.color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(seed.label, style: const TextStyle(fontSize: ZFText.caption)),
+                    ],
+                  ),
+              ],
+            )),
+            _Section(title: '配色风格（vivid / tinted / soft / monochrome）', child: Wrap(
+              spacing: ZFSpacing.lg,
+              runSpacing: ZFSpacing.md,
+              children: <Widget>[
+                for (final ZFColorStyle style in ZFColorStyle.values)
+                  Builder(builder: (BuildContext context) {
+                    final scheme = ZFTheme.prismScheme(ZFAccent.blue, Brightness.dark, style);
+                    return Column(
+                      children: <Widget>[
+                        Container(
+                          width: 56,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: scheme.primary,
+                            borderRadius: BorderRadius.circular(ZFRadius.sm),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(style.label, style: const TextStyle(fontSize: ZFText.caption)),
+                      ],
+                    );
+                  }),
+              ],
+            )),
             _Section(title: '色板', child: Wrap(
               spacing: ZFSpacing.sm,
               runSpacing: ZFSpacing.sm,

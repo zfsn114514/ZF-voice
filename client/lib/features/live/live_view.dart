@@ -97,22 +97,28 @@ class _LiveViewState extends State<LiveView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.all(ZFSpacing.md),
+              padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.md, ZFSpacing.md, ZFSpacing.sm),
               child: Row(
                 children: <Widget>[
                   const Text('直播',
-                      style: TextStyle(fontSize: ZFText.title, fontWeight: FontWeight.w600)),
+                      style: TextStyle(
+                          fontSize: ZFText.headline,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3)),
+                  const SizedBox(width: ZFSpacing.sm),
+                  if (widget.feed.items.isNotEmpty)
+                    _CountPill(text: '${widget.feed.items.length} 场进行中'),
                   const Spacer(),
-                  IconButton(
+                  _RoundIcon(
+                    icon: Icons.refresh,
                     tooltip: '刷新',
-                    onPressed: () => widget.feed.refresh(),
-                    icon: Icon(Icons.refresh, size: 18, color: p.textSecondary),
+                    onTap: () => widget.feed.refresh(),
                   ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md),
+              padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.lg),
               child: ZFTextField(
                 hint: '搜索直播',
                 prefixIcon: Icons.search,
@@ -122,7 +128,7 @@ class _LiveViewState extends State<LiveView> {
             const SizedBox(height: ZFSpacing.sm),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md),
+                padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.xs, ZFSpacing.lg, ZFSpacing.lg),
                 children: <Widget>[
                   _BroadcasterCard(
                     authed: authed,
@@ -137,7 +143,7 @@ class _LiveViewState extends State<LiveView> {
                     onEnd: _end,
                     broadcast: widget.broadcast,
                   ),
-                  const SizedBox(height: ZFSpacing.md),
+                  const SizedBox(height: ZFSpacing.lg),
                   if (widget.feed.lastError != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: ZFSpacing.sm),
@@ -150,12 +156,21 @@ class _LiveViewState extends State<LiveView> {
                       title: '暂无进行中的直播',
                       subtitle: authed ? '开播后会出现在这里' : '登录后可开播',
                     )
-                  else
+                  else ...<Widget>[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: ZFSpacing.sm),
+                      child: Text('正在直播',
+                          style: TextStyle(
+                              fontSize: ZFText.caption,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary)),
+                    ),
                     for (final LiveStreamSummary item in widget.feed.visibleItems)
                       _LiveTile(
                         item: item,
                         onWatch: () => _openWatch(item),
                       ),
+                  ],
                 ],
               ),
             ),
@@ -213,10 +228,10 @@ class _BroadcasterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
     return Container(
-      padding: const EdgeInsets.all(ZFSpacing.md),
+      padding: const EdgeInsets.all(ZFSpacing.lg),
       decoration: BoxDecoration(
         color: p.card,
-        borderRadius: BorderRadius.circular(ZFRadius.md),
+        borderRadius: BorderRadius.circular(ZFRadius.lg),
         border: Border.all(color: p.border),
       ),
       child: broadcasting
@@ -224,6 +239,21 @@ class _BroadcasterCard extends StatelessWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(Icons.videocam_outlined, size: 18, color: p.textSecondary),
+                    const SizedBox(width: ZFSpacing.sm),
+                    Text('开播',
+                        style: TextStyle(
+                            fontSize: ZFText.bodySm,
+                            fontWeight: FontWeight.w600,
+                            color: p.textPrimary)),
+                    const Spacer(),
+                    Text('观众上限 ${LivePolicy.viewerSoftLimit} 人',
+                        style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
+                  ],
+                ),
+                const SizedBox(height: ZFSpacing.md),
                 ZFTextField(
                   controller: titleController,
                   label: '直播标题',
@@ -236,45 +266,29 @@ class _BroadcasterCard extends StatelessWidget {
                     child: Text(titleError!,
                         style: TextStyle(color: ZFColors.error, fontSize: ZFText.caption)),
                   ),
-                const SizedBox(height: ZFSpacing.sm),
-                Wrap(
-                  spacing: ZFSpacing.sm,
-                  children: <Widget>[
-                    for (final MapEntry<LivePublishSource, String> entry in const <LivePublishSource, String>{
-                      LivePublishSource.camera: '摄像头',
-                      LivePublishSource.screen: '屏幕共享',
-                    }.entries)
-                      ChoiceChip(
-                        label: Text(entry.value,
-                            style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary)),
-                        selected: source == entry.key,
-                        onSelected: (_) => onSourceChanged(entry.key),
-                      ),
-                  ],
+                const SizedBox(height: ZFSpacing.md),
+                _PickRow(
+                  label: '画面来源',
+                  options: const <String, LivePublishSource>{
+                    '摄像头': LivePublishSource.camera,
+                    '屏幕共享': LivePublishSource.screen,
+                  },
+                  isSelected: (LivePublishSource s) => source == s,
+                  onPick: onSourceChanged,
                 ),
                 const SizedBox(height: ZFSpacing.sm),
-                Wrap(
-                  spacing: ZFSpacing.sm,
-                  children: <Widget>[
-                    for (final LiveQuality q in LivePolicy.qualities)
-                      ChoiceChip(
-                        label: Text(q.label,
-                            style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary)),
-                        selected: q.key == quality.key,
-                        onSelected: (_) => onQualityChanged(q),
-                      ),
-                  ],
+                _PickRow(
+                  label: '画质',
+                  options: <String, LiveQuality>{
+                    for (final LiveQuality q in LivePolicy.qualities) q.label: q,
+                  },
+                  isSelected: (LiveQuality q) => q.key == quality.key,
+                  onPick: onQualityChanged,
                 ),
-                const SizedBox(height: ZFSpacing.xs),
+                const SizedBox(height: ZFSpacing.sm),
                 Row(
                   children: <Widget>[
-                    ChoiceChip(
-                      label: Text('共享系统音频',
-                          style:
-                              TextStyle(fontSize: ZFText.caption, color: p.textPrimary)),
-                      selected: false,
-                      onSelected: LivePolicy.systemAudioSupported ? (_) {} : null,
-                    ),
+                    const _PickPill(label: '共享系统音频', selected: false, disabled: true),
                     const SizedBox(width: ZFSpacing.sm),
                     Expanded(
                       child: Text(
@@ -284,9 +298,11 @@ class _BroadcasterCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: ZFSpacing.sm),
+                const SizedBox(height: ZFSpacing.lg),
                 ZFButton(
                   label: authed ? '开播' : '登录后开播',
+                  icon: Icons.sensors,
+                  expand: true,
                   onPressed: authed ? onStart : null,
                 ),
               ],
@@ -309,40 +325,42 @@ class _LiveStatus extends StatelessWidget {
       children: <Widget>[
         Row(
           children: <Widget>[
-            const Icon(Icons.circle, size: 10, color: ZFColors.live),
+            const _LivePill(),
             const SizedBox(width: ZFSpacing.sm),
             Expanded(
               child: Text(broadcast.title ?? '直播中',
-                  style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: p.textPrimary, fontSize: ZFText.body, fontWeight: FontWeight.w600)),
             ),
-            Text('心跳 ${broadcast.heartbeatFailures}/${LivePolicy.maxHeartbeatFailures}',
-                style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
+            _CountPill(text: '心跳 ${broadcast.heartbeatFailures}/${LivePolicy.maxHeartbeatFailures}'),
           ],
         ),
         if (broadcast.notice != null)
           Padding(
-            padding: const EdgeInsets.only(top: ZFSpacing.xs),
+            padding: const EdgeInsets.only(top: ZFSpacing.sm),
             child: Text(broadcast.notice!,
                 style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
           ),
-        const SizedBox(height: ZFSpacing.xs),
+        const SizedBox(height: ZFSpacing.md),
         Row(
           children: <Widget>[
-            Icon(
-              broadcast.publishingMic ? Icons.mic : Icons.mic_off,
-              size: 14,
-              color: broadcast.publishingMic ? ZFColors.online : ZFColors.muted,
+            _StatusDot(
+              icon: broadcast.publishingMic ? Icons.mic : Icons.mic_off,
+              label: broadcast.publishingMic ? '麦克风已发布' : '麦克风未发布',
+              on: broadcast.publishingMic,
             ),
-            const SizedBox(width: ZFSpacing.xs),
-            Icon(
-              broadcast.publishingVideo ? Icons.videocam : Icons.videocam_off,
-              size: 14,
-              color: broadcast.publishingVideo ? ZFColors.online : ZFColors.muted,
+            const SizedBox(width: ZFSpacing.sm),
+            _StatusDot(
+              icon: broadcast.publishingVideo ? Icons.videocam : Icons.videocam_off,
+              label: broadcast.publishingVideo ? '画面已发布' : '画面未发布',
+              on: broadcast.publishingVideo,
             ),
           ],
         ),
-        const SizedBox(height: ZFSpacing.sm),
-        ZFButton(label: '结束直播', variant: ZFButtonVariant.danger, onPressed: onEnd),
+        const SizedBox(height: ZFSpacing.lg),
+        ZFButton(label: '结束直播', variant: ZFButtonVariant.danger, expand: true, onPressed: onEnd),
       ],
     );
   }
@@ -357,42 +375,280 @@ class _LiveTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
-    return Container(
-      margin: const EdgeInsets.only(bottom: ZFSpacing.sm),
-      padding: const EdgeInsets.all(ZFSpacing.sm),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ZFSpacing.sm),
+      child: Material(
         color: p.card,
-        borderRadius: BorderRadius.circular(ZFRadius.md),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 72,
-            height: 44,
+        borderRadius: BorderRadius.circular(ZFRadius.lg),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(ZFRadius.lg),
+          hoverColor: p.overlay,
+          onTap: onWatch,
+          child: Container(
+            padding: const EdgeInsets.all(ZFSpacing.sm + 2),
             decoration: BoxDecoration(
-              color: p.overlay,
-              borderRadius: BorderRadius.circular(ZFRadius.sm),
+              borderRadius: BorderRadius.circular(ZFRadius.lg),
+              border: Border.all(color: p.border),
             ),
-            child: const Icon(Icons.video_call_outlined, size: 22, color: ZFColors.muted),
-          ),
-          const SizedBox(width: ZFSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: <Widget>[
-                Text(item.title.isEmpty ? '未命名直播' : item.title,
-                    style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm)),
-                const SizedBox(height: 2),
-                Text(
-                  '${item.ownerName ?? '匿名主播'} · ${item.viewerCount} 人观看',
-                  style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption),
+                Container(
+                  width: 88,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: p.overlay,
+                    borderRadius: BorderRadius.circular(ZFRadius.sm + 2),
+                  ),
+                  child: const Icon(Icons.videocam_outlined, size: 24, color: ZFColors.muted),
                 ),
+                const SizedBox(width: ZFSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          const _LivePill(),
+                          const SizedBox(width: ZFSpacing.xs + 2),
+                          Expanded(
+                            child: Text(item.title.isEmpty ? '未命名直播' : item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontSize: ZFText.bodySm + 1,
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: <Widget>[
+                          Icon(Icons.person_outline, size: 13, color: p.textSecondary),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(item.ownerName ?? '匿名主播',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
+                          ),
+                          const SizedBox(width: ZFSpacing.sm),
+                          Icon(Icons.visibility_outlined, size: 13, color: p.textSecondary),
+                          const SizedBox(width: 3),
+                          Text('${item.viewerCount} 人观看',
+                              style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: ZFSpacing.sm),
+                ZFButton(label: '观看', variant: ZFButtonVariant.subtle, onPressed: onWatch),
               ],
             ),
           ),
-          ZFButton(label: '观看', variant: ZFButtonVariant.subtle, onPressed: onWatch),
+        ),
+      ),
+    );
+  }
+}
+
+/// 页头计数胶囊。
+class _CountPill extends StatelessWidget {
+  const _CountPill({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm + 2, vertical: 3),
+      decoration: BoxDecoration(
+        color: p.overlay,
+        borderRadius: BorderRadius.circular(ZFRadius.full),
+      ),
+      child: Text(text, style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
+    );
+  }
+}
+
+/// 圆形图标按钮（FlClash 页头用的轻量按钮）。
+class _RoundIcon extends StatelessWidget {
+  const _RoundIcon({required this.icon, required this.tooltip, required this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: p.overlay,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: Icon(icon, size: 18, color: p.textPrimary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 「直播中」红色胶囊徽标。
+class _LivePill extends StatelessWidget {
+  const _LivePill();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: ZFColors.live.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(ZFRadius.full),
+        border: Border.all(color: ZFColors.live.withValues(alpha: 0.5)),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.circle, size: 7, color: ZFColors.live),
+          SizedBox(width: 4),
+          Text('直播中',
+              style: TextStyle(
+                  fontSize: 10, fontWeight: FontWeight.w700, color: ZFColors.live)),
         ],
+      ),
+    );
+  }
+}
+
+/// 推流状态胶囊（麦克风 / 画面）。
+class _StatusDot extends StatelessWidget {
+  const _StatusDot({required this.icon, required this.label, required this.on});
+
+  final IconData icon;
+  final String label;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color fg = on ? ZFColors.online : ZFColors.muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm, vertical: 5),
+      decoration: BoxDecoration(
+        color: on ? ZFColors.online.withValues(alpha: 0.14) : p.overlay,
+        borderRadius: BorderRadius.circular(ZFRadius.full),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 5),
+          Text(label,
+              style: TextStyle(
+                  fontSize: ZFText.caption,
+                  color: on ? p.textPrimary : p.textSecondary,
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 胶囊选择行：标签 + 一组 _PickPill。
+class _PickRow<T> extends StatelessWidget {
+  const _PickRow({
+    required this.label,
+    required this.options,
+    required this.isSelected,
+    required this.onPick,
+  });
+
+  final String label;
+  final Map<String, T> options;
+  final bool Function(T value) isSelected;
+  final ValueChanged<T> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        SizedBox(
+          width: 64,
+          child: Text(label, style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
+        ),
+        Expanded(
+          child: Wrap(
+            spacing: ZFSpacing.sm,
+            runSpacing: ZFSpacing.xs,
+            children: <Widget>[
+              for (final MapEntry<String, T> entry in options.entries)
+                _PickPill(
+                  label: entry.key,
+                  selected: isSelected(entry.value),
+                  onTap: () => onPick(entry.value),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 胶囊选项（选中态主色描边 + 半透明填充）。
+class _PickPill extends StatelessWidget {
+  const _PickPill({
+    required this.label,
+    required this.selected,
+    this.onTap,
+    this.disabled = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final bool disabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color primary = Theme.of(context).colorScheme.primary;
+    return Opacity(
+      opacity: disabled ? 0.4 : 1,
+      child: Material(
+        color: selected ? primary.withValues(alpha: 0.16) : p.overlay,
+        borderRadius: BorderRadius.circular(ZFRadius.full),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(ZFRadius.full),
+          onTap: disabled ? null : onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md, vertical: 5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(ZFRadius.full),
+              border: Border.all(color: selected ? primary : p.border),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: ZFText.caption,
+                color: selected ? p.textPrimary : p.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -508,32 +764,31 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
     final LiveWatchSession? session = _session;
+    final String title = widget.stream.title.isEmpty ? '直播' : widget.stream.title;
     return Scaffold(
-      backgroundColor: p.background,
-      appBar: _fullscreen
-          ? null
-          : AppBar(
-              title: Text(widget.stream.title.isEmpty ? '直播' : widget.stream.title),
-              actions: <Widget>[
-                if (widget.onEnterPip != null)
-                  IconButton(
-                    tooltip: '小窗播放',
-                    onPressed: _enterPip,
-                    icon: const Icon(Icons.picture_in_picture_alt),
-                  ),
-                IconButton(
-                  tooltip: '全屏',
-                  onPressed: () => setState(() => _fullscreen = true),
-                  icon: const Icon(Icons.fullscreen),
-                ),
-              ],
-            ),
+      backgroundColor: Colors.black,
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white70),
+                  const SizedBox(height: ZFSpacing.md),
+                  Text('正在连接直播…',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: ZFText.bodySm)),
+                ],
+              ),
+            )
           : _error != null
               ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(ZFSpacing.lg),
+                  child: Container(
+                    margin: const EdgeInsets.all(ZFSpacing.xl),
+                    padding: const EdgeInsets.all(ZFSpacing.xl),
+                    decoration: BoxDecoration(
+                      color: p.card,
+                      borderRadius: BorderRadius.circular(ZFRadius.lg),
+                      border: Border.all(color: p.border),
+                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
@@ -542,7 +797,7 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
                         Text(_error!,
                             textAlign: TextAlign.center,
                             style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm)),
-                        const SizedBox(height: ZFSpacing.md),
+                        const SizedBox(height: ZFSpacing.lg),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
@@ -559,65 +814,167 @@ class _LiveWatchPageState extends State<LiveWatchPage> {
                     ),
                   ),
                 )
-              : Column(
+              : Stack(
+                  fit: StackFit.expand,
                   children: <Widget>[
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          ColoredBox(
-                            color: Colors.black,
-                            child: session == null
-                                ? const SizedBox.shrink()
-                                : ListenableBuilder(
-                                    listenable: session,
-                                    builder: (BuildContext context, _) =>
-                                        session.hasVideo
-                                            ? VoiceScreenView(track: session.videoTrack)
-                                            : const Center(
-                                                child: Text('等待直播画面…',
-                                                    style: TextStyle(color: ZFColors.muted)),
-                                              ),
-                                  ),
-                          ),
-                          if (session?.state == LiveMediaState.closed)
-                            const Center(
-                              child: Text('直播已断开',
-                                  style: TextStyle(color: ZFColors.muted)),
+                    ColoredBox(
+                      color: Colors.black,
+                      child: session == null
+                          ? const SizedBox.shrink()
+                          : ListenableBuilder(
+                              listenable: session,
+                              builder: (BuildContext context, _) => session.hasVideo
+                                  ? VoiceScreenView(track: session.videoTrack)
+                                  : const Center(
+                                      child: Text('等待直播画面…',
+                                          style: TextStyle(color: ZFColors.muted)),
+                                    ),
                             ),
-                          if (_fullscreen)
-                            Positioned(
-                              top: ZFSpacing.sm,
-                              right: ZFSpacing.sm,
-                              child: IconButton(
-                                tooltip: '退出全屏',
-                                onPressed: () => setState(() => _fullscreen = false),
-                                icon: const Icon(Icons.fullscreen_exit, color: Colors.white),
+                    ),
+                    if (session?.state == LiveMediaState.closed)
+                      const Center(
+                        child: Text('直播已断开', style: TextStyle(color: ZFColors.muted)),
+                      ),
+                    // 顶部悬浮控制层（FlClash 观看页观感：圆角图标 + 标题 + 直播胶囊）
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: _GlassBar(
+                        child: Row(
+                          children: <Widget>[
+                            _WatchIcon(
+                              icon: _fullscreen ? Icons.fullscreen_exit : Icons.arrow_back,
+                              tooltip: _fullscreen ? '退出全屏' : '返回',
+                              onTap: () {
+                                if (_fullscreen) {
+                                  setState(() => _fullscreen = false);
+                                } else {
+                                  Navigator.of(context).maybePop();
+                                }
+                              },
+                            ),
+                            const SizedBox(width: ZFSpacing.sm),
+                            const _LivePill(),
+                            const SizedBox(width: ZFSpacing.sm),
+                            Expanded(
+                              child: Text(title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: ZFText.bodySm,
+                                      fontWeight: FontWeight.w600)),
+                            ),
+                            if (widget.onEnterPip != null)
+                              _WatchIcon(
+                                icon: Icons.picture_in_picture_alt,
+                                tooltip: '小窗播放',
+                                onTap: _enterPip,
                               ),
-                            ),
-                        ],
+                            if (!_fullscreen) ...[
+                              const SizedBox(width: ZFSpacing.xs),
+                              _WatchIcon(
+                                icon: Icons.fullscreen,
+                                tooltip: '全屏',
+                                onTap: () => setState(() => _fullscreen = true),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.all(ZFSpacing.md),
-                      color: p.card,
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              '${widget.stream.ownerName ?? '匿名主播'} · ${_credentials?.viewerCount ?? 0} 人观看',
-                              style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption),
+                    // 底部信息条
+                    Positioned(
+                      left: ZFSpacing.md,
+                      right: ZFSpacing.md,
+                      bottom: ZFSpacing.md,
+                      child: _GlassBar(
+                        radius: ZFRadius.lg,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: ZFSpacing.md, vertical: ZFSpacing.sm),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(Icons.person_outline, size: 15, color: Colors.white70),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                widget.stream.ownerName ?? '匿名主播',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: ZFText.caption),
+                              ),
                             ),
-                          ),
-                          const Icon(Icons.wifi_off, size: 14, color: ZFColors.muted),
-                          const SizedBox(width: ZFSpacing.xs),
-                          Text('弱网时画质档位自动下调',
-                              style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
-                        ],
+                            const SizedBox(width: ZFSpacing.md),
+                            const Icon(Icons.visibility_outlined, size: 15, color: Colors.white70),
+                            const SizedBox(width: 4),
+                            Text('${_credentials?.viewerCount ?? 0} 人观看',
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: ZFText.caption)),
+                            const Spacer(),
+                            const Icon(Icons.wifi_off, size: 13, color: Colors.white54),
+                            const SizedBox(width: 4),
+                            const Text('弱网时画质档位自动下调',
+                                style: TextStyle(color: Colors.white60, fontSize: 10)),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
+    );
+  }
+}
+
+/// 观看页顶/底浮层底板：半透明黑 + 模糊，圆角胶囊观感。
+class _GlassBar extends StatelessWidget {
+  const _GlassBar({
+    required this.child,
+    this.radius = ZFRadius.full,
+    this.padding = const EdgeInsets.symmetric(horizontal: ZFSpacing.sm, vertical: ZFSpacing.xs),
+  });
+
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.all(ZFSpacing.sm),
+      padding: padding,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// 观看页悬浮图标按钮。
+class _WatchIcon extends StatelessWidget {
+  const _WatchIcon({required this.icon, required this.tooltip, required this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: Icon(icon, size: 19, color: Colors.white, semanticLabel: tooltip),
+        ),
+      ),
     );
   }
 }

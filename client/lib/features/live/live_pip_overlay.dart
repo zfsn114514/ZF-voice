@@ -35,60 +35,76 @@ class LivePipOverlay extends StatelessWidget {
               bounds,
             ),
             child: Material(
-              elevation: 10,
-              borderRadius: BorderRadius.circular(12),
+              elevation: 0,
+              borderRadius: BorderRadius.circular(16),
               clipBehavior: Clip.antiAlias,
               color: Colors.black,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Expanded(
-                    child: session == null || !session.hasVideo
-                        ? const Center(
-                            child: Text('等待直播画面…',
-                                style: TextStyle(color: Colors.white70, fontSize: 12)),
-                          )
-                        : VoiceScreenView(track: session.videoTrack),
-                  ),
-                  Container(
-                    height: 34,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    color: Colors.black54,
-                    child: Row(
-                      children: <Widget>[
-                        const Icon(Icons.picture_in_picture_alt,
-                            size: 14, color: Colors.white70),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            controller.title ?? '直播',
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 12),
-                          ),
-                        ),
-                        IconButton(
-                          // 浮层位于 Navigator 之上，没有 Overlay 祖先，不能用 Tooltip。
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          onPressed: onRestore,
-                          icon: const Icon(Icons.open_in_full,
-                              size: 16, color: Colors.white,
-                              semanticLabel: '还原到观看页'),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          onPressed: controller.close,
-                          icon: const Icon(Icons.close,
-                              size: 16, color: Colors.white,
-                              semanticLabel: '关闭小窗'),
-                        ),
-                      ],
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Expanded(
+                      child: session == null || !session.hasVideo
+                          ? const Center(
+                              child: Text('等待直播画面…',
+                                  style: TextStyle(color: Colors.white70, fontSize: 12)),
+                            )
+                          : VoiceScreenView(track: session.videoTrack),
                     ),
-                  ),
-                ],
+                    Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      color: Colors.black.withValues(alpha: 0.55),
+                      child: Row(
+                        children: <Widget>[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF3B5C).withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(100),
+                            ),
+                            child: const Text('直播中',
+                                style: TextStyle(
+                                    color: Color(0xFFFF5C77),
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700)),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              controller.title ?? '直播',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 12),
+                            ),
+                          ),
+                          IconButton(
+                            // 浮层位于 Navigator 之上，没有 Overlay 祖先，不能用 Tooltip。
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: onRestore,
+                            icon: const Icon(Icons.open_in_full,
+                                size: 16, color: Colors.white,
+                                semanticLabel: '还原到观看页'),
+                          ),
+                          const SizedBox(width: 10),
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: controller.close,
+                            icon: const Icon(Icons.close,
+                                size: 16, color: Colors.white,
+                                semanticLabel: '关闭小窗'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
