@@ -152,12 +152,14 @@ abstract final class ZFSpacing {
   static const double xxl = 32;
 }
 
-/// 圆角阶梯（spec 2.6.1）。
+/// 圆角阶梯（照搬 prism_ui 的 AppCorner：xs 4 / sm 8 / md 16 / lg 20 / xl 24 / full 胶囊）。
 abstract final class ZFRadius {
-  static const double sm = 10;
-  static const double md = 14;
+  /// 胶囊圆角（输入框、按钮、徽章、选中的列表行）。
+  static const double full = 1000;
+  static const double sm = 8;
+  static const double md = 16;
   static const double lg = 20;
-  static const double xl = 28;
+  static const double xl = 24;
 }
 
 /// 字号阶梯（spec 2.6.1），行高 1.45。

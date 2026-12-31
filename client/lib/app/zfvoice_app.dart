@@ -273,13 +273,34 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // prism 主题随外观设置（种子色 / 配色风格 / 玻璃 / 主题模式）实时重建。
+    return ListenableBuilder(
+      listenable: _appearance,
+      builder: (BuildContext context, _) => _buildPrismApp(),
+    );
+  }
+
+  Widget _buildPrismApp() {
+    final p.ThemeMode themeMode = switch (_appearance.mode) {
+      AppAppearanceMode.system => p.ThemeMode.system,
+      AppAppearanceMode.light => p.ThemeMode.light,
+      AppAppearanceMode.dark => p.ThemeMode.dark,
+    };
     return p.PrismApp(
       title: 'ZFVoice',
       debugShowCheckedModeBanner: false,
-      themeMode: p.ThemeMode.dark,
-      theme: ZFTheme.prismTheme(brightness: Brightness.light),
-      darkTheme: ZFTheme.prismTheme(brightness: Brightness.dark),
-      liquidGlass: p.LiquidGlassQuality.standard,
+      themeMode: themeMode,
+      theme: ZFTheme.prismTheme(
+        brightness: Brightness.light,
+        accent: _appearance.seed,
+        style: _appearance.colorStyle,
+      ),
+      darkTheme: ZFTheme.prismTheme(
+        brightness: Brightness.dark,
+        accent: _appearance.seed,
+        style: _appearance.colorStyle,
+      ),
+      liquidGlass: _appearance.glass.quality,
       locale: const Locale('zh', 'CN'),
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: const <LocalizationsDelegate<Object>>[

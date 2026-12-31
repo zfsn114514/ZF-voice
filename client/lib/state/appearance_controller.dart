@@ -12,6 +12,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../design/tokens.dart';
+
 enum AppAppearanceMode {
   system('跟随系统'),
   light('浅色'),
@@ -74,6 +76,9 @@ class AppearanceSettings {
   const AppearanceSettings({
     this.mode = AppAppearanceMode.dark,
     this.accent = AppAppearanceAccent.violet,
+    this.seed = ZFAccent.blue,
+    this.colorStyle = ZFColorStyle.soft,
+    this.glass = ZFGlass.standard,
     this.reduceMotion = false,
     this.backgroundPath,
     this.backgroundOpacity = defaultBackgroundOpacity,
@@ -96,6 +101,11 @@ class AppearanceSettings {
 
   final AppAppearanceMode mode;
   final AppAppearanceAccent accent;
+
+  /// FlClash 模型：单一种子色 + 4 档配色风格 + Liquid Glass 质量。
+  final ZFAccent seed;
+  final ZFColorStyle colorStyle;
+  final ZFGlass glass;
   final bool reduceMotion;
 
   /// 本机背景图片/GIF 绝对路径；为空表示使用纯色主题背景。
@@ -114,6 +124,9 @@ class AppearanceSettings {
   AppearanceSettings copyWith({
     AppAppearanceMode? mode,
     AppAppearanceAccent? accent,
+    ZFAccent? seed,
+    ZFColorStyle? colorStyle,
+    ZFGlass? glass,
     bool? reduceMotion,
     String? backgroundPath,
     bool clearBackground = false,
@@ -126,6 +139,9 @@ class AppearanceSettings {
     return AppearanceSettings(
       mode: mode ?? this.mode,
       accent: accent ?? this.accent,
+      seed: seed ?? this.seed,
+      colorStyle: colorStyle ?? this.colorStyle,
+      glass: glass ?? this.glass,
       reduceMotion: reduceMotion ?? this.reduceMotion,
       backgroundPath:
           clearBackground ? null : (backgroundPath ?? this.backgroundPath),
@@ -140,9 +156,12 @@ class AppearanceSettings {
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
-      'version': 3,
+      'version': 4,
       'mode': mode.name,
       'accent': accent.name,
+      'seed': seed.name,
+      'colorStyle': colorStyle.name,
+      'glass': glass.name,
       'reduceMotion': reduceMotion,
       'backgroundPath': backgroundPath,
       'backgroundVideoPath': backgroundVideoPath,
@@ -162,6 +181,9 @@ class AppearanceSettings {
     return AppearanceSettings(
       mode: AppAppearanceMode.fromStorage(json['mode']),
       accent: AppAppearanceAccent.fromStorage(json['accent']),
+      seed: ZFAccent.fromStorage(json['seed']),
+      colorStyle: ZFColorStyle.fromStorage(json['colorStyle']),
+      glass: ZFGlass.fromStorage(json['glass']),
       reduceMotion: json['reduceMotion'] == true,
       backgroundPath: path,
       backgroundVideoPath: videoPath,
@@ -260,6 +282,9 @@ class AppearanceController extends ChangeNotifier {
 
   AppAppearanceMode get mode => _settings.mode;
   AppAppearanceAccent get accent => _settings.accent;
+  ZFAccent get seed => _settings.seed;
+  ZFColorStyle get colorStyle => _settings.colorStyle;
+  ZFGlass get glass => _settings.glass;
   bool get reduceMotion => _settings.reduceMotion;
   String? get backgroundPath => _settings.backgroundPath;
   String? get backgroundVideoPath => _settings.backgroundVideoPath;
@@ -294,6 +319,39 @@ class AppearanceController extends ChangeNotifier {
       return;
     }
     _settings = _settings.copyWith(accent: accent);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// 种子色（FlClash 的单种子色模型）。
+  Future<void> setSeed(ZFAccent seed) async {
+    if (seed == _settings.seed) {
+      return;
+    }
+    _settings = _settings.copyWith(seed: seed);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// 配色风格：vivid / tinted / soft / monochrome。
+  Future<void> setColorStyle(ZFColorStyle style) async {
+    if (style == _settings.colorStyle) {
+      return;
+    }
+    _settings = _settings.copyWith(colorStyle: style);
+    _revision++;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Liquid Glass 质量：off / standard / ultra。
+  Future<void> setGlass(ZFGlass glass) async {
+    if (glass == _settings.glass) {
+      return;
+    }
+    _settings = _settings.copyWith(glass: glass);
     _revision++;
     notifyListeners();
     await _persist();

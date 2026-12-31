@@ -36,13 +36,16 @@ class ZFChannelTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color accent = Theme.of(context).colorScheme.primary;
+    final BorderRadius radius = BorderRadius.circular(ZFRadius.md);
     return Opacity(
       opacity: enabled ? 1 : 0.55,
       child: Material(
-        color: selected ? p.overlay : Colors.transparent,
-        borderRadius: BorderRadius.circular(ZFRadius.md),
+        color: selected ? accent.withValues(alpha: 0.14) : Colors.transparent,
+        borderRadius: radius,
         child: InkWell(
-          borderRadius: BorderRadius.circular(ZFRadius.md),
+          borderRadius: radius,
+          hoverColor: p.overlay,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(
@@ -51,10 +54,22 @@ class ZFChannelTile extends StatelessWidget {
             ),
             child: Row(
               children: <Widget>[
-                Icon(
-                  live ? Icons.campaign : Icons.headset,
-                  size: 18,
-                  color: live ? ZFColors.live : p.textSecondary,
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: live
+                        ? ZFColors.live.withValues(alpha: 0.16)
+                        : p.overlay,
+                    borderRadius: BorderRadius.circular(ZFRadius.sm),
+                  ),
+                  child: Icon(
+                    live ? Icons.campaign : Icons.headset,
+                    size: 18,
+                    color: live
+                        ? ZFColors.live
+                        : (selected ? accent : p.textSecondary),
+                  ),
                 ),
                 const SizedBox(width: ZFSpacing.md),
                 Expanded(
@@ -64,9 +79,9 @@ class ZFChannelTile extends StatelessWidget {
                       Text(
                         name,
                         style: TextStyle(
-                          fontSize: ZFText.body,
-                          color: p.textPrimary,
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                          fontSize: ZFText.bodySm + 1,
+                          color: selected ? accent : p.textPrimary,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

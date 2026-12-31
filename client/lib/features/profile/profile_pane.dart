@@ -169,6 +169,72 @@ class _ProfilePaneState extends State<ProfilePane> {
                 ],
               ),
             ]),
+            _section(p, '外观（FlClash 风格）', <Widget>[
+              _label(p, '主题模式'),
+              const SizedBox(height: ZFSpacing.xs),
+              Wrap(
+                spacing: ZFSpacing.sm,
+                runSpacing: ZFSpacing.sm,
+                children: <Widget>[
+                  for (final AppAppearanceMode mode in AppAppearanceMode.values)
+                    _Choice(
+                      label: mode.label,
+                      selected: widget.appearance.mode == mode,
+                      onTap: () => widget.appearance.setMode(mode),
+                    ),
+                ],
+              ),
+              const SizedBox(height: ZFSpacing.md),
+              _label(p, '种子色'),
+              const SizedBox(height: ZFSpacing.xs),
+              Wrap(
+                spacing: ZFSpacing.sm,
+                runSpacing: ZFSpacing.sm,
+                children: <Widget>[
+                  for (final ZFAccent seed in ZFAccent.values)
+                    _SeedDot(
+                      label: seed.label,
+                      color: seed.color,
+                      selected: widget.appearance.seed == seed,
+                      onTap: () => widget.appearance.setSeed(seed),
+                    ),
+                ],
+              ),
+              const SizedBox(height: ZFSpacing.md),
+              _label(p, '配色风格'),
+              const SizedBox(height: ZFSpacing.xs),
+              Wrap(
+                spacing: ZFSpacing.sm,
+                runSpacing: ZFSpacing.sm,
+                children: <Widget>[
+                  for (final ZFColorStyle style in ZFColorStyle.values)
+                    _Choice(
+                      label: style.label,
+                      selected: widget.appearance.seed == ZFAccent.monochrome
+                          ? style == ZFColorStyle.monochrome
+                          : widget.appearance.colorStyle == style,
+                      onTap: widget.appearance.seed == ZFAccent.monochrome
+                          ? null
+                          : () => widget.appearance.setColorStyle(style),
+                    ),
+                ],
+              ),
+              const SizedBox(height: ZFSpacing.md),
+              _label(p, 'Liquid Glass 毛玻璃'),
+              const SizedBox(height: ZFSpacing.xs),
+              Wrap(
+                spacing: ZFSpacing.sm,
+                runSpacing: ZFSpacing.sm,
+                children: <Widget>[
+                  for (final ZFGlass glass in ZFGlass.values)
+                    _Choice(
+                      label: glass.label,
+                      selected: widget.appearance.glass == glass,
+                      onTap: () => widget.appearance.setGlass(glass),
+                    ),
+                ],
+              ),
+            ]),
             _section(p, '背景', <Widget>[
               ZFSlider(
                 label: '不透明度',
@@ -280,6 +346,109 @@ class _ProfilePaneState extends State<ProfilePane> {
           ],
         ),
       );
+}
+
+Widget _label(ZFPalette p, String text) => Text(
+      text,
+      style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption),
+    );
+
+/// 轻量胶囊选择项（FlClash 风格：选中态用主色描边 + 半透明填充）。
+class _Choice extends StatelessWidget {
+  const _Choice({required this.label, required this.selected, this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color primary = Theme.of(context).colorScheme.primary;
+    return Opacity(
+      opacity: onTap == null ? 0.45 : 1,
+      child: Material(
+        color: selected ? primary.withValues(alpha: 0.16) : p.overlay,
+        borderRadius: BorderRadius.circular(ZFRadius.sm),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(ZFRadius.sm),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ZFSpacing.md,
+              vertical: ZFSpacing.xs + 2,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(ZFRadius.sm),
+              border: Border.all(
+                color: selected ? primary : p.border,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: ZFText.bodySm,
+                color: selected ? p.textPrimary : p.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 种子色圆点项：色点 + 名称。
+class _SeedDot extends StatelessWidget {
+  const _SeedDot({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          AnimatedContainer(
+            duration: ZFMotion.standard,
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? p.textPrimary : Colors.transparent,
+                width: 2,
+              ),
+            ),
+            child: selected
+                ? const Icon(Icons.check, size: 16, color: Colors.white)
+                : null,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              color: selected ? p.textPrimary : p.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _RowInfo extends StatelessWidget {

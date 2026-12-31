@@ -38,7 +38,7 @@ class _ZFButtonState extends State<ZFButton> {
   ({Color bg, Color fg, Border? border}) _style(ZFPalette p, Color accent) {
     switch (widget.variant) {
       case ZFButtonVariant.primary:
-        return (bg: accent, fg: Colors.white, border: null);
+        return (bg: accent, fg: _onAccent(accent), border: null);
       case ZFButtonVariant.ghost:
         return (bg: Colors.transparent, fg: p.textPrimary, border: null);
       case ZFButtonVariant.danger:
@@ -52,37 +52,45 @@ class _ZFButtonState extends State<ZFButton> {
     }
   }
 
+  /// 主色底上取深/浅反色文字（prism 的 onPrimary 语义）。
+  Color _onAccent(Color accent) =>
+      accent.computeLuminance() > 0.5 ? const Color(0xFF101216) : Colors.white;
+
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
     final Color accent = Theme.of(context).colorScheme.primary;
     final (:Color bg, :Color fg, :Border? border) = _style(p, accent);
     final bool disabled = !widget.enabled || widget.onPressed == null;
+    final BorderRadius radius = BorderRadius.circular(ZFRadius.full);
 
     return AnimatedScale(
       scale: _pressed && !disabled ? ZFMotion.pressScale : 1,
       duration: ZFMotion.press,
       curve: ZFMotion.pressCurve,
       child: Opacity(
-        opacity: disabled ? 0.5 : 1,
+        opacity: disabled ? 0.45 : 1,
         child: Material(
           color: bg,
-          borderRadius: BorderRadius.circular(ZFRadius.md),
+          borderRadius: radius,
           child: InkWell(
-            borderRadius: BorderRadius.circular(ZFRadius.md),
+            borderRadius: radius,
+            hoverColor: widget.variant == ZFButtonVariant.primary
+                ? Colors.white.withValues(alpha: 0.12)
+                : p.overlay,
             onTap: disabled ? null : widget.onPressed,
             onTapDown: (_) => setState(() => _pressed = true),
             onTapUp: (_) => setState(() => _pressed = false),
             onTapCancel: () => setState(() => _pressed = false),
             child: Container(
-              constraints: BoxConstraints(minHeight: 42),
+              constraints: const BoxConstraints(minHeight: 38),
               decoration: BoxDecoration(
                 border: border,
-                borderRadius: BorderRadius.circular(ZFRadius.md),
+                borderRadius: radius,
               ),
               padding: const EdgeInsets.symmetric(
                 horizontal: ZFSpacing.lg,
-                vertical: ZFSpacing.sm,
+                vertical: ZFSpacing.xs + 2,
               ),
               child: Row(
                 mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
@@ -175,10 +183,10 @@ class _ZFTextFieldState extends State<ZFTextField> {
         Container(
           decoration: BoxDecoration(
             color: p.overlay,
-            borderRadius: BorderRadius.circular(ZFRadius.md),
+            borderRadius: BorderRadius.circular(ZFRadius.full),
             border: Border.all(
               color: _focused ? Theme.of(context).colorScheme.primary : p.border,
-              width: _focused ? 1.2 : 1,
+              width: _focused ? 1.4 : 1,
             ),
           ),
           child: Row(
