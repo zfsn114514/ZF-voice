@@ -240,3 +240,22 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 **注意**：runner 目录源码须保持纯 ASCII——MSVC 按 GBK(936) 解析非 ASCII 注释会报 C4819，`/WX` 下升级为 C2220 编译错误（本次构建曾因此失败）。
 
 **验证**：`tools\windows-build.ps1` 重新出包成功（35 文件 / 51.8 MB，2027-01-01 09:49），暖启动实测进程启动到窗口标题出现 **1.13 秒**（旧逻辑同环境 1.43 秒）；冷启动收益更大——从「数秒完全无反馈」变为「立即出现深色启动窗」。Dart 层未改动，`main()` 本就立即 `runApp`。
+
+### 6.4 宽屏主界面空白与设置弹层空卡片修复（2027-01-01）
+
+**现象**（Windows 真实窗口首次目视验收发现）：窗口打开后只有顶部深色标题栏，主区域整块纯灰；点「我的 / 设置」弹出深色空卡片（只有标题）；标题栏「组件预览」页却正常。
+
+**根因**：
+- `PrismApp.localizationsDelegates` 只注册了 Material / Widgets 两个委托，缺 prism_ui 的 `UiLocalizations`。桌面窗口宽 ≥900 走 `NavigationSidebar`，`_SidebarPane` 调 `UiLocalizations.of(context).showLess`；release 下断言被剔除后空值抛错，侧栏 + 页面整棵子树被 ErrorWidget 顶成灰块。单测默认 800×600 走窄屏 `NavigationBar`，从不经过侧栏，所以此前 305 个用例全绿也未暴露。
+- 同时缺 prism_ui 要求的 `ViewScope`（prism 的 Scaffold / Sheet / 滚动行为会读取）。
+- `showZFSheet` 用 `SingleChildScrollView + Column` 包内容，而 `ProfilePane` 根节点是 `ListView`，无界高度触发布局异常 → 弹层只剩标题。
+
+**修复**：
+- 新增 `client/lib/app/ui_localizations.dart`：`ZfUiLocalizations` 实现 `UiLocalizations` 20 条文案（中文对齐 FlClash，其余语言回落英文）及其 `delegate`，注册进 `localizationsDelegates`。
+- `PrismApp.builder` 外层包 `p.ViewScope(size, isMobile: width < 600)`。
+- `ProfilePane` 新增 `embedded` 参数：嵌入弹层时 `shrinkWrap: true` + 禁止自滚，由 showZFSheet 的滚动容器负责滚动。
+- 回归测试：`test/app/ui_localizations_test.dart`；`zfvoice_app_test.dart` 新增宽屏（1920×1080）用例，断言侧栏、频道页与设置弹层内容渲染且无异常。
+
+**验证**：`flutter analyze` 0 issue；`flutter test` 307 全绿；`tools\windows-build.ps1` 重新出包（35 文件 / 51.8 MB，2027-01-01 10:02），实机目视 频道 / 房间 / 聊天 / 直播 / 我的 / 登录面板 / 我的-设置弹层 均正常渲染。
+
+**遗留**：窗口仍保留 Windows 原生白色标题栏，与自绘 `ZFWindowBar` 形成双标题栏；去原生框需同时补最大化按钮与拖拽缩放，留作后续 UI 收口项。

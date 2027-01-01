@@ -48,6 +48,7 @@ import '../features/voice/livekit_voice_gateway.dart';
 import '../features/voice/voice_settings.dart';
 import '../state/appearance_controller.dart';
 import 'app_shell.dart';
+import 'ui_localizations.dart';
 
 class ZFVoiceApp extends StatefulWidget {
   const ZFVoiceApp({
@@ -306,6 +307,8 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       localizationsDelegates: const <LocalizationsDelegate<Object>>[
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
+        // prism_ui 组件（NavigationSidebar 等）的文案来源，缺失时宽屏主界面直接抛错。
+        ZfUiLocalizations.delegate,
       ],
       onGenerateRoute: (RouteSettings settings) {
         if (settings.name == designPreviewRoute) {
@@ -318,15 +321,23 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       },
       // 把 prism 主题桥接成 Material ThemeData：旧页面照旧 Theme.of(context) /
       // ZFPaletteExtension.of(context) 就能拿到与 FlClash 一致的色板。
-      builder: (BuildContext context, Widget? child) => Theme(
-        data: ZFTheme.materialFromPrism(context),
-        child: Stack(
-          children: <Widget>[
-            if (child != null) child,
-            LivePipOverlay(controller: _pip, onRestore: _restorePip),
-          ],
-        ),
-      ),
+      builder: (BuildContext context, Widget? child) {
+        final Size viewSize = MediaQuery.sizeOf(context);
+        // prism_ui 的 Scaffold / Sheet / 滚动行为会读取 ViewScope，缺失时同样抛错。
+        return p.ViewScope(
+          size: viewSize,
+          isMobile: viewSize.width < 600,
+          child: Theme(
+            data: ZFTheme.materialFromPrism(context),
+            child: Stack(
+              children: <Widget>[
+                if (child != null) child,
+                LivePipOverlay(controller: _pip, onRestore: _restorePip),
+              ],
+            ),
+          ),
+        );
+      },
       home: Builder(
         builder: (BuildContext context) {
           _panelContext = context;
@@ -367,7 +378,8 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
               onOpenProfile: () => showZFSheet<void>(
                 context: context,
                 title: '我的 / 设置',
-                builder: (_) => _profilePane(),
+                // 弹层内部由 showZFSheet 自带的滚动容器负责滚动，这里不再嵌套 ListView 滚动。
+                builder: (_) => _profilePane(embedded: true),
               ),
               onLoginEntry: () => _openAuthPanel(context),
               onChannelTap: _onChannelTap,
@@ -409,11 +421,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     );
   }
 
-  ProfilePane _profilePane() => ProfilePane(
+  ProfilePane _profilePane({bool embedded = false}) => ProfilePane(
         profile: _profile,
         appearance: _appearance,
         updateChecker: _updateChecker,
         auth: _auth,
+        embedded: embedded,
       );
 
   Future<void> _minimize() async {

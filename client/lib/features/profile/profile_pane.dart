@@ -28,12 +28,17 @@ class ProfilePane extends StatefulWidget {
     required this.appearance,
     required this.updateChecker,
     required this.auth,
+    this.embedded = false,
   });
 
   final ProfileController profile;
   final AppearanceController appearance;
   final UpdateChecker updateChecker;
   final AuthController auth;
+
+  /// true：嵌入外部滚动容器（如 showZFSheet 的 SingleChildScrollView）时，
+  /// 自身列表不再滚动、按内容撑开，避免「ListView 高度无界」布局异常导致弹层空白。
+  final bool embedded;
 
   @override
   State<ProfilePane> createState() => _ProfilePaneState();
@@ -118,6 +123,8 @@ class _ProfilePaneState extends State<ProfilePane> {
         final AuthUser? user = auth.user;
         return ListView(
           padding: const EdgeInsets.all(ZFSpacing.md),
+          shrinkWrap: widget.embedded,
+          physics: widget.embedded ? const NeverScrollableScrollPhysics() : null,
           children: <Widget>[
             _section(p, '账号', <Widget>[
               Row(

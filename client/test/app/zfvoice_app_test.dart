@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -94,5 +95,41 @@ void main() {
     expect(auth.isAuthenticated, isTrue);
     expect(find.text('Alice'), findsOneWidget);
     expect(find.text('登录'), findsNothing);
+  });
+
+  testWidgets('宽屏桌面窗口（≥900）：侧栏与主页面正常渲染，设置弹层内容可见且无异常', (tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final AuthApi authApi = AuthApi(
+      client: _FakeClient((_) => _resp(<String, Object?>{})),
+      controlPlaneBaseUrl: 'https://mirror.test',
+      siteBaseUrl: 'https://site.test',
+    );
+    final AuthController auth = AuthController(api: authApi, tokenStore: MemoryTokenStore());
+    final BootstrapApi bootstrapApi = BootstrapApi(
+      client: _FakeClient((_) => _resp(_bootstrapBody())),
+      siteBaseUrl: 'https://site.test',
+    );
+
+    await tester.pumpWidget(ZFVoiceApp(authController: auth, bootstrapApi: bootstrapApi));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 缺 UiLocalizations / ViewScope 时侧栏会抛错，整页退化为灰块。
+    expect(tester.takeException(), isNull);
+    expect(find.text('频道'), findsWidgets);
+    expect(find.text('房间'), findsOneWidget);
+    expect(find.text('聊天'), findsOneWidget);
+    expect(find.text('综合频道'), findsOneWidget);
+
+    // 标题栏「我的 / 设置」弹层：内容（账号 / 外观分区）必须渲染出来，而非空白卡片。
+    await tester.tap(find.byTooltip('我的 / 设置'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(find.text('账号'), findsWidgets);
+    expect(find.text('外观（FlClash 风格）'), findsOneWidget);
   });
 }
