@@ -20,6 +20,7 @@ import '../voice/voice_gateway.dart';
 import '../voice/voice_models.dart';
 import '../voice/voice_settings.dart';
 import '../voice/voice_sound_player.dart';
+import 'local_livekit.dart';
 import 'rejoin_store.dart';
 import 'room_api.dart';
 import 'voice_gate.dart';
@@ -34,16 +35,18 @@ class RoomController extends ChangeNotifier {
     VoiceSoundPlayer? soundPlayer,
     MessageCache? messageCache,
     Duration connectTimeout = const Duration(seconds: 25),
-  })  : _auth = auth,
-        _roomApi = roomApi,
-        _gateway = gateway,
-        _settingsStore = settingsStore,
-        _rejoinStore = rejoinStore,
-        _soundPlayer = soundPlayer,
-        _chat = ChatController(cache: messageCache ?? InMemoryMessageCache()),
-        _connectTimeout = connectTimeout {
+  }) : _auth = auth,
+       _roomApi = roomApi,
+       _gateway = gateway,
+       _settingsStore = settingsStore,
+       _rejoinStore = rejoinStore,
+       _soundPlayer = soundPlayer,
+       _chat = ChatController(cache: messageCache ?? InMemoryMessageCache()),
+       _connectTimeout = connectTimeout {
     _subscription = _gateway.events.listen(_onGatewayEvent);
-    _soundTracker = VoicePresenceSoundTracker(_soundPlayer ?? SilentVoiceSoundPlayer());
+    _soundTracker = VoicePresenceSoundTracker(
+      _soundPlayer ?? SilentVoiceSoundPlayer(),
+    );
     if (_settingsStore != null) _settingsReady = _restoreSettings();
     if (_rejoinStore != null) _rejoinReady = _restorePreference();
   }
@@ -214,14 +217,23 @@ class RoomController extends ChangeNotifier {
     _phase = VoiceConnectionPhase.connecting;
     _notify();
 
+    // 桌面端若本机 LiveKit 与站点令牌共用密钥，直连 127.0.0.1 绕开公网隧道；
+    // 探测失败（如移动端、本机未装 LiveKit、密钥不同）时原样使用站点下发地址。
+    final String connectUrl = await preferLocalLivekit(
+      joinResult.url!,
+      token: joinResult.token,
+    );
+
     try {
       await _gateway
-          .connect(VoiceGatewayConnectRequest(
-            url: joinResult.url!,
-            token: joinResult.token!,
-            roomName: channelId,
-            iceServers: joinResult.iceServers,
-          ))
+          .connect(
+            VoiceGatewayConnectRequest(
+              url: connectUrl,
+              token: joinResult.token!,
+              roomName: channelId,
+              iceServers: joinResult.iceServers,
+            ),
+          )
           .timeout(_connectTimeout);
       if (_disposed) return false;
       _phase = VoiceConnectionPhase.connected;
@@ -348,7 +360,9 @@ class RoomController extends ChangeNotifier {
       for (final VoiceParticipant p in _participants) {
         if (!p.isLocal) {
           await _gateway.setParticipantVolume(
-              p.identity, _participantVolumes[p.identity] ?? 1.0);
+            p.identity,
+            _participantVolumes[p.identity] ?? 1.0,
+          );
         }
       }
     }
@@ -365,17 +379,21 @@ class RoomController extends ChangeNotifier {
     try {
       final List<List<VoiceAudioDevice>> results =
           await Future.wait(<Future<List<VoiceAudioDevice>>>[
-        _gateway.listAudioDevices(VoiceAudioDeviceKind.input),
-        _gateway.listAudioDevices(VoiceAudioDeviceKind.output),
-      ]);
+            _gateway.listAudioDevices(VoiceAudioDeviceKind.input),
+            _gateway.listAudioDevices(VoiceAudioDeviceKind.output),
+          ]);
       _audioInputs = results[0];
       _audioOutputs = results[1];
       if (_selectedAudioInputId != null &&
-          !_audioInputs.any((VoiceAudioDevice d) => d.id == _selectedAudioInputId)) {
+          !_audioInputs.any(
+            (VoiceAudioDevice d) => d.id == _selectedAudioInputId,
+          )) {
         _selectedAudioInputId = null;
       }
       if (_selectedAudioOutputId != null &&
-          !_audioOutputs.any((VoiceAudioDevice d) => d.id == _selectedAudioOutputId)) {
+          !_audioOutputs.any(
+            (VoiceAudioDevice d) => d.id == _selectedAudioOutputId,
+          )) {
         _selectedAudioOutputId = null;
       }
     } on Object catch (error) {
@@ -582,7 +600,9 @@ class RoomController extends ChangeNotifier {
       if (p.isLocal) continue;
       try {
         await _gateway.setParticipantVolume(
-            p.identity, _participantVolumes[p.identity] ?? 1.0);
+          p.identity,
+          _participantVolumes[p.identity] ?? 1.0,
+        );
       } catch (_) {
         // 忽略未订阅轨道。
       }
@@ -610,7 +630,10 @@ class RoomController extends ChangeNotifier {
     if (_disposed || !isInRoom) return false;
     final bool desired = !_screenShareEnabled;
     try {
-      await _gateway.setScreenShareEnabled(desired, options: _shareQuality.options);
+      await _gateway.setScreenShareEnabled(
+        desired,
+        options: _shareQuality.options,
+      );
       _screenShareEnabled = desired;
       _errorText = null;
       _notify();
@@ -652,7 +675,9 @@ class RoomController extends ChangeNotifier {
       case VoiceParticipantUpdatedEvent():
         _updateKnown(event.participant);
       case VoiceParticipantLeftEvent():
-        _participants.removeWhere((VoiceParticipant p) => p.identity == event.identity);
+        _participants.removeWhere(
+          (VoiceParticipant p) => p.identity == event.identity,
+        );
         if (_soloIdentity == event.identity) _soloIdentity = null;
       case VoiceActiveSpeakersChangedEvent():
         _applySpeakers(event.identities);
@@ -700,7 +725,8 @@ class RoomController extends ChangeNotifier {
 
   void _upsert(VoiceParticipant participant) {
     final int index = _participants.indexWhere(
-        (VoiceParticipant p) => p.identity == participant.identity);
+      (VoiceParticipant p) => p.identity == participant.identity,
+    );
     if (index < 0) {
       _participants.add(participant);
     } else {
@@ -711,7 +737,8 @@ class RoomController extends ChangeNotifier {
 
   void _updateKnown(VoiceParticipant participant) {
     final int index = _participants.indexWhere(
-        (VoiceParticipant p) => p.identity == participant.identity);
+      (VoiceParticipant p) => p.identity == participant.identity,
+    );
     if (index < 0) return;
     _participants[index] = participant;
     if (participant.isLocal) _micEnabled = !participant.isMuted;
@@ -719,11 +746,11 @@ class RoomController extends ChangeNotifier {
   }
 
   void _updateLocal({required bool micEnabled}) {
-    final int index =
-        _participants.indexWhere((VoiceParticipant p) => p.isLocal);
+    final int index = _participants.indexWhere(
+      (VoiceParticipant p) => p.isLocal,
+    );
     if (index < 0) return;
-    _participants[index] =
-        _participants[index].copyWith(isMuted: !micEnabled);
+    _participants[index] = _participants[index].copyWith(isMuted: !micEnabled);
     _sortParticipants();
   }
 
@@ -755,7 +782,9 @@ class RoomController extends ChangeNotifier {
       _selectedAudioInputId = settings.inputDeviceId;
       _selectedAudioOutputId = settings.outputDeviceId;
       _pttEnabled = settings.pttEnabled;
-      _pttKey = settings.pttKey ?? (settings.pttEnabled ? LogicalKeyboardKey.f8 : null);
+      _pttKey =
+          settings.pttKey ??
+          (settings.pttEnabled ? LogicalKeyboardKey.f8 : null);
       _participantVolumes
         ..clear()
         ..addAll(settings.participantVolumes);
@@ -787,16 +816,20 @@ class RoomController extends ChangeNotifier {
     final VoiceSettingsStore? store = _settingsStore;
     if (store == null) return;
     try {
-      await store.save(VoiceSettings(
-        processing: _processing,
-        inputDeviceId: _selectedAudioInputId,
-        outputDeviceId: _selectedAudioOutputId,
-        pttEnabled: _pttEnabled,
-        pttKeyId: _pttKey?.keyId,
-        pttKeyLabel: _pttKey?.keyLabel,
-        participantVolumes: Map<String, double>.unmodifiable(_participantVolumes),
-        soundsEnabled: _soundsEnabled,
-      ));
+      await store.save(
+        VoiceSettings(
+          processing: _processing,
+          inputDeviceId: _selectedAudioInputId,
+          outputDeviceId: _selectedAudioOutputId,
+          pttEnabled: _pttEnabled,
+          pttKeyId: _pttKey?.keyId,
+          pttKeyLabel: _pttKey?.keyLabel,
+          participantVolumes: Map<String, double>.unmodifiable(
+            _participantVolumes,
+          ),
+          soundsEnabled: _soundsEnabled,
+        ),
+      );
     } catch (_) {
       // 设置持久化失败不影响当前会话。
     }
@@ -824,12 +857,16 @@ class RoomController extends ChangeNotifier {
     await _settingsReady;
     if (_disposed || !isInRoom) return;
     if (_selectedAudioInputId != null &&
-        _audioInputs.any((VoiceAudioDevice d) => d.id == _selectedAudioInputId)) {
+        _audioInputs.any(
+          (VoiceAudioDevice d) => d.id == _selectedAudioInputId,
+        )) {
       await selectAudioInput(_selectedAudioInputId!);
     }
     if (_selectedAudioOutputId != null &&
         supportsOutputSelection &&
-        _audioOutputs.any((VoiceAudioDevice d) => d.id == _selectedAudioOutputId)) {
+        _audioOutputs.any(
+          (VoiceAudioDevice d) => d.id == _selectedAudioOutputId,
+        )) {
       await selectAudioOutput(_selectedAudioOutputId!);
     }
     for (final VoiceParticipant p in List.of(_participants)) {
