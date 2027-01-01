@@ -234,6 +234,11 @@ function toUser(row) {
     userId: row.id,
     username: row.username,
     displayName: row.display_name,
+    // 客户端 AuthUser.isGuest 依赖 role 字段：guest 账号 platform_role 是
+    // 'user' 但 is_guest=1，必须按 is_guest 归一，否则客户端永远认不出游客。
+    role: row.is_guest === 1 || row.is_guest === true
+        ? 'guest'
+        : (row.platform_role || 'user'),
     avatarUrl: row.avatar_url ?? null,
     accountStatus: row.status,
     createdAt: row.created_at,

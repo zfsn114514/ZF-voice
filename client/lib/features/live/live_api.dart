@@ -91,7 +91,9 @@ class LiveCredentials {
   factory LiveCredentials.fromJson(Map<String, Object?> json) => LiveCredentials(
         token: json['token']?.toString() ?? '',
         room: json['room']?.toString() ?? '',
-        livekitUrl: json['livekitUrl']?.toString(),
+        // 站点 /rtc/livekit-token 返回的字段名是 url（历史契约），
+        // livekitUrl 是客户端别名——两边都要读，否则开播拿不到连接地址。
+        livekitUrl: json['livekitUrl']?.toString() ?? json['url']?.toString(),
         subscriber: json['subscriber'] == true,
         viewerCount: _toInt(json['viewerCount']),
       );

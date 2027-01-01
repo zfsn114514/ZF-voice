@@ -259,3 +259,19 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 **验证**：`flutter analyze` 0 issue；`flutter test` 307 全绿；`tools\windows-build.ps1` 重新出包（35 文件 / 51.8 MB，2027-01-01 10:02），实机目视 频道 / 房间 / 聊天 / 直播 / 我的 / 登录面板 / 我的-设置弹层 均正常渲染。
 
 **遗留**：窗口仍保留 Windows 原生白色标题栏，与自绘 `ZFWindowBar` 形成双标题栏；去原生框需同时补最大化按钮与拖拽缩放，留作后续 UI 收口项。
+
+### 6.4 全功能真连 E2E 与两处真实缺陷修复（2027-01-01）
+
+对客户端全部功能做了一轮真连端到端测试（新增 `client/test/e2e/feature_e2e_test.dart`，15 项全部通过；全仓 `flutter test` 322 项全绿、`analyze` 0 issue）。测试通过本地全栈驱动客户端真实 API/WS 代码路径：镜像控制面（wrangler dev 8789）+ 站点 Worker（wrangler.local.toml 8788，本地 D1/KV/DO）+ 真实站点 LiveKit（`wss://voice.zfsnnb.dpdns.org`），两侧共享 `VOICE_TRUST_SECRET`/`VOICE_SYNC_SECRET`，经 `/__scheduled` 触发 reconcile 完成账号推送后验证跨服务互信。
+
+**覆盖功能**：注册/登录/错误密码拒绝/游客登录/会话令牌跨服务校验/资料更新/引导数据/频道 CRUD 与私有口令进房（错误口令拒绝、正确口令拿到 LiveKit 地址与令牌）/聊天 WebSocket 全链路（hello、ping-pong、发言广播）/附件（8 MiB 客户端拦截、上传下载字节一致）/直播全流程（开播登记→主播令牌→心跳→观众令牌→目录→收播）/LiveKit 令牌补发（JWT room 与频道一致）/更新检查（无 release 优雅降级）。
+
+**测试揪出并修复的缺陷**：
+
+1. **站点：房间 WS 升级把声明对象当票据转发（线上级，`ZFSN` 仓库 3810a5e1）**。`src/index.js` 中 `verifyRoomTicket` 返回的是票据声明对象，原实现把该对象直接 set 回转发 URL，序列化成 `"[object Object]"`（15 字符）——凡客户端持**有效** join 票据建连聊天 WS 必然 401（1d34d0d4 引入，生产浏览器端聊天受影响）；只有票据无效走 Bearer 换签（返回字符串）才碰巧能连。修复为保留原始票据字符串、仅 Bearer 换签路径用新签字符串。已推送站点仓库，GitHub 自动构建部署。
+2. **客户端 + 站点：自建 LiveKit 开播链路断裂**。`broadcast_controller` 调 `publishToken` 只传频道号不传 `serverId`（站点 404「自建服务器配置不存在」），且 `LiveCredentials.fromJson` 只读 `livekitUrl` 而站点返回字段名是 `url`（拿到令牌也拿不到连接地址）——此前 L-3/L-8 用诊断工具直连验证媒体面，未覆盖这条客户端路径。修复：站点 `rtc/livekit-token` 在 `serverId` 缺省时按 `channelId` 回查频道所属服务器；客户端 `fromJson` 兼容 `url` 别名（本仓库提交）。
+3. **镜像控制面：guest 账号用户对象缺 `role`**。镜像 guest 账号 `platform_role='user'` 但 `is_guest=1`，`toUser` 未输出 role → 客户端 `AuthUser.isGuest` 永远为 false。修复为按 `is_guest` 归一输出 `role`（本仓库提交）。
+
+**媒体面**：2027-01-01 02:07 的诊断（L-3/L-8）已验证 UDP mux 下观众订阅与音频 E2E（`videoOk=true audioOk=true`），本轮新增信令/令牌层客户端路径覆盖，LiveKit 服务未变更。
+
+**E2E 复跑方式**：本地起镜像（`npx wrangler dev --local -c wrangler.local.toml --port 8789 --test-scheduled`，站点基址指向 `http://127.0.0.1:8788`）与站点（`npx wrangler dev --local -c wrangler.local.toml --port 8788`，需先按序应用 `schema/0*.sql` 到本地 D1、`config` 表写入 `voice:settings` 开启自建频道），然后 `flutter test test/e2e/feature_e2e_test.dart`（后端不可达时整组自动跳过，不影响 CI）。
