@@ -27,13 +27,13 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
-
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
+  // Startup feedback: do not wait for the first frame before showing the
+  // window. On a cold start the engine/plugin DLL load plus Defender scan can
+  // take seconds, leaving no taskbar icon and no window at all, so the user
+  // cannot tell whether the app actually launched. Show immediately so the
+  // taskbar icon and a dark startup window appear right away; Flutter content
+  // covers the background brush once the first frame is ready.
+  this->Show();
   flutter_controller_->ForceRedraw();
 
   return true;

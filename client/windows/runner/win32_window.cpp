@@ -97,7 +97,10 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    // Dark startup background matching the app theme (lib/design/tokens.dart
+    // bgDark #0B0C10). The window is shown before the first Flutter frame is
+    // ready; without a brush the pre-frame window paints garbage/white.
+    window_class.hbrBackground = CreateSolidBrush(RGB(0x0B, 0x0C, 0x10));
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);

@@ -225,3 +225,18 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 
 - `client/tool/livekit_media_check.dart`（统计键修复 + 音频设备/raw 选项）与 `client/lib/features/live/live_policy.dart`（注释证据）改动后复跑：`flutter analyze` `No issues found!`；`flutter test` `+305: All tests passed!`。
 - 诊断期间临时把 `client/windows/flutter/ephemeral/generated_config.cmake` 的 `FLUTTER_TARGET` 指向诊断入口、并替换了 `client/build/windows_ninja/runner/data/app.so`；收尾已还原为 `lib/main.dart` 与正式包 `app.so`（9,847,768 字节，取自 `dist\ZFVoice-Windows-Cloud\data\app.so`），临时脚本/结果均在 `tmp/`、`dist/`（已 gitignore）。
+
+### 6.3 Windows 启动慢：窗口不再「隐身」（2027-01-01）
+
+**现象**：冷启动时打开客户端很久才绘制出窗口，期间任务栏毫无踪影，无法判断程序是否已启动。
+
+**根因**：runner 原策略是「Flutter 首帧渲染完成后才 `Show()` 窗口」（`flutter_window.cpp` 的 `SetNextFrameCallback`）。冷启动时 Defender 需实时扫描大体积 DLL（`flutter_windows.dll` 21 MB、`libwebrtc.dll` 18 MB 等）加上引擎初始化，这段数秒的窗口期里应用完全不可见；且窗口类 `hbrBackground = 0`，即使提前显示也会是白板。
+
+**修复**（仅 runner 原生层，两处）：
+
+- `flutter_window.cpp`：创建后立即 `Show()`，不再等首帧回调——进程启动即有任务栏图标与可见窗口，首帧完成后 Flutter 内容自然覆盖。
+- `win32_window.cpp`：窗口类背景刷设为应用深色背景色 `RGB(0x0B, 0x0C, 0x10)`（对应 `lib/design/tokens.dart` 的 `bgDark`），启动窗口呈现为深色底而非白屏。
+
+**注意**：runner 目录源码须保持纯 ASCII——MSVC 按 GBK(936) 解析非 ASCII 注释会报 C4819，`/WX` 下升级为 C2220 编译错误（本次构建曾因此失败）。
+
+**验证**：`tools\windows-build.ps1` 重新出包成功（35 文件 / 51.8 MB，2027-01-01 09:49），暖启动实测进程启动到窗口标题出现 **1.13 秒**（旧逻辑同环境 1.43 秒）；冷启动收益更大——从「数秒完全无反馈」变为「立即出现深色启动窗」。Dart 层未改动，`main()` 本就立即 `runApp`。
