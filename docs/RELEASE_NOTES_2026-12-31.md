@@ -346,3 +346,20 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 **实测**：本机签发 → LiveKit WebSocket 握手 `HTTP/1.1 101` 用时 **19ms**，令牌 claims 与站点一致；CORS 预检 204、GET 200 正常。客户端 `flutter analyze` 0 issue、`flutter test` 313 项全绿。
 
 **启动方式**：双击 `D:/ZFSNwebsite/tools/livekit/local-token-start.cmd`，或以管理员运行 `tools\services\install-services.ps1` 注册 `ZFSN-LocalToken` 服务开机自启。服务未运行时客户端与网页均自动回退 6.8 的站点链路，不影响使用。
+
+### 6.10 M1 止血：本机签发安全加固与诚实降级（2027-01-01）
+
+6.9 的 `/token` 只校验频道号格式和 `userId` 非空，身份/角色完全由请求体自称，且 `CORS=*`、`/health` 泄露 `apiKey`；同时本机模式跳过站点 `/join` 导致房间聊天、成员管理与权限校验不可用。本节做安全加固与诚实降级（补齐房间状态面留待 M2）。
+
+**冻结契约**：站点签发 `localSession`（`iss="zfvoice-local"`、`scope="local-token"`、`sub/role/name/ep`、`exp≤12h`，与互信 JWT 共用 `VOICE_TRUST_SECRET` 但被 `verifyTrustJwt` 拒绝）；`/token` 请求体为 `{localSession, channelId}`；本机服务只信任验签 claims；`/health` 不返回 `apiKey`；私有频道、口令、账号级权限变更始终回退站点 `/join`。
+
+**改动**：
+
+1. 站点（ZFSN `e010a350`）：`src/voice-trust.js` 新增 `signLocalSessionJwt` / `verifyLocalSessionJwt`（双密钥轮换兼容）；`src/voice-auth.js` 的 `GET /api/voice/me` 已登录时附加 `localSession`。
+2. 本机服务：`tools/livekit/local-token-server.mjs` 验签 `localSession` 后从 claims 取身份/角色，忽略请求体自称字段；CORS 白名单仅站点与 loopback Origin（其余 403）；`/health` 只回 `{ok, livekit, version}`；信任密钥按 `VOICE_TRUST_SECRET` → `server.json` → `.dev.vars` 读取并热更新。`install-services.ps1` 为 `ZFSN-LocalToken` 从 `.dev.vars` 注入环境变量。
+3. Flutter 客户端（ZF-voice `9585f51`）：`AuthSession.localSession` 仅存内存不落盘；`AuthApi.fetchLocalSession` 登录后后台拉取；`LocalRoomApi` 改传 `localSession` 并识别旧版 `/health`（含 `apiKey`）判定需升级；`RoomController` 暴露 `isLocalDirect / connectionNotice`，房间状态条明确显示「本机直连模式（不经过 Cloudflare）· 仅语音，聊天与成员管理暂不可用」或「本机服务未就绪/凭证无效 · 已降级站点链路」，不再静默回退。
+4. 网页端：`voice/voice.js` 的 `tryLocalJoin` 通过 `ensureLocalSession()` 获取并携带凭证；本机模式禁用聊天输入与成员管理按钮并写明原因，站点链路回退时 toast 降级说明。
+
+**验收**：`localSession` 可被 `verifyLocalSessionJwt` 校验、被 `verifyTrustJwt` 拒绝；互信 JWT 被 `verifyLocalSessionJwt` 拒绝；篡改/过期/错密钥均 403；无凭证、自称 `userId=attacker & role=admin` 均 403，合法 `localSession` + 伪造身份签出的 JWT 仍为真实 `sub/role`；恶意 Origin 预检与 GET 均 403，站点 Origin 204/200 且回显白名单；`/health` 无 `apiKey`；LiveKit WS 握手 101；`npm run voice:test:trust` 7/7 通过；`flutter analyze` 0 issue、`flutter test` 317 全绿（含新增 5 例 `local_room_api_test.dart` 与 1 例 `auth_controller_test.dart`）。
+
+**遗留**：`ZFSN-LocalToken` 开机自启仍需用户以管理员运行 `install-services.ps1` 注册（当前 7882 为临时进程，重启后会自动降级站点链路）；本机模式聊天与成员管理暂不可用（M2 解决）；本机签发凭证最长 12 小时，期间账号权限变更不会即时反映到本机签发的 JWT。
