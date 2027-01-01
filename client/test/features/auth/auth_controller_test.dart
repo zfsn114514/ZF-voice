@@ -16,6 +16,7 @@ class _FakeClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     final http.Request req = http.Request(request.method, request.url);
+    req.headers.addAll(request.headers);
     final http.Response response = handler(req);
     return Future.value(http.StreamedResponse(
       Stream<List<int>>.value(response.bodyBytes),
@@ -174,6 +175,40 @@ void main() {
       expect(ok, isFalse);
       expect(controller.isAuthenticated, isFalse);
       expect(controller.errorText, contains('重新登录'));
+    });
+  });
+
+  group('本机会话凭证（M1）', () {
+    test('登录后后台获取 localSession，仅存内存不落盘，401 时清空', () async {
+      final MemoryTokenStore store = MemoryTokenStore();
+      final List<String> paths = <String>[];
+      final AuthApi api = AuthApi(
+        client: _FakeClient((http.Request req) {
+          paths.add(req.url.path);
+          if (req.url.path == '/api/voice/me') {
+            expect(req.headers['Authorization'], 'Bearer client-token-abc');
+            return _resp(<String, Object?>{
+              'ok': true,
+              'localSession': 'signed-local-jwt',
+            });
+          }
+          return _okSession();
+        }),
+        controlPlaneBaseUrl: 'https://mirror.test',
+        siteBaseUrl: 'https://site.test',
+      );
+      final AuthController controller = AuthController(api: api, tokenStore: store);
+      expect(await controller.login(username: 'alice', password: 'pw'), isTrue);
+      for (int i = 0; i < 20 && controller.localSession == null; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(controller.localSession, 'signed-local-jwt');
+      expect(paths, contains('/api/voice/me'));
+      final AuthSession? persisted = await store.read();
+      expect(persisted, isNotNull);
+      expect(jsonEncode(persisted!.toJson()), isNot(contains('signed-local-jwt')));
+      controller.reportUnauthorized();
+      expect(controller.localSession, isNull);
     });
   });
 }

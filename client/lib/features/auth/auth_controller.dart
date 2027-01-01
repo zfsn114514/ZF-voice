@@ -7,6 +7,8 @@
 /// - 401 时清会话回到未登录态，本地频道/聊天缓存保留。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../core/errors.dart';
@@ -39,6 +41,9 @@ class AuthController extends ChangeNotifier {
   /// 当前 Bearer 令牌；未登录为 null。
   String? get token => _session?.token;
 
+  /// 当前内存中的本机会话凭证；不落盘，仅供本机 7882 换取 LiveKit 令牌。
+  String? get localSession => _session?.localSession;
+
   /// 启动恢复：读取安全存储，失败回落到未登录态（不阻塞主界面）。
   Future<void> restore() async {
     try {
@@ -48,6 +53,7 @@ class AuthController extends ChangeNotifier {
     }
     _restored = true;
     notifyListeners();
+    unawaited(_refreshLocalSession());
   }
 
   Future<bool> login({required String username, required String password}) =>
@@ -75,18 +81,26 @@ class AuthController extends ChangeNotifier {
     _error = null;
     _busy = false;
     notifyListeners();
+    unawaited(_refreshLocalSession());
   }
 
   /// 本地会话信息更新（如头像 / 昵称）后同步刷新并落盘。
   Future<void> updateUser(AuthUser user) async {
     final AuthSession? session = _session;
     if (session == null) return;
-    _session = AuthSession(
-      token: session.token,
-      user: user,
-      expiresAt: session.expiresAt,
-    );
+    _session = session.copyWith(user: user);
     await _store.save(_session!);
+    notifyListeners();
+  }
+
+  /// 后台补齐内存中的本机会话凭证（站点 /api/voice/me）。
+  /// 不阻塞登录主流程，凭证只留内存不落盘；会话已切换则放弃写回。
+  Future<void> _refreshLocalSession() async {
+    final AuthSession? session = _session;
+    if (session == null || session.localSession != null) return;
+    final String? local = await _api.fetchLocalSession(session.token);
+    if (_session != session || local == null || local.isEmpty) return;
+    _session = session.copyWith(localSession: local);
     notifyListeners();
   }
 
@@ -123,6 +137,7 @@ class AuthController extends ChangeNotifier {
       _session = session;
       _busy = false;
       notifyListeners();
+      unawaited(_refreshLocalSession());
       return true;
     } on AuthUnauthorized catch (err) {
       await _store.clear();

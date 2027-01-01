@@ -13,7 +13,6 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../../core/errors.dart';
 import '../auth/auth_controller.dart';
-import '../auth/auth_models.dart';
 import '../chat/chat_controller.dart';
 import '../chat/message_cache.dart';
 import '../voice/voice_failure_mapping.dart';
@@ -76,6 +75,8 @@ class RoomController extends ChangeNotifier {
   String? _activeChannelId;
   String? _activePassword;
   bool _joining = false;
+  bool _localDirect = false;
+  String? _connectionNotice;
 
   bool _micEnabled = false;
   bool _micBusy = false;
@@ -119,6 +120,12 @@ class RoomController extends ChangeNotifier {
   VoiceConnectionPhase get phase => _phase;
   VoiceFailureKind? get failureKind => _failureKind;
   String? get errorText => _errorText;
+
+  /// 本次进房是否走本机零 Cloudflare 签发链路。
+  bool get isLocalDirect => _localDirect;
+
+  /// 本机直连 / 降级状态提示，供房间状态条展示。
+  String? get connectionNotice => _connectionNotice;
   List<VoiceParticipant> get participants =>
       List<VoiceParticipant>.unmodifiable(_participants);
   String? get localIdentity => _localIdentity;
@@ -190,17 +197,30 @@ class RoomController extends ChangeNotifier {
     _phase = VoiceConnectionPhase.requestingToken;
     _notify();
 
-    // 本机回环签发优先：公开频道且本机服务可用时，登录身份直接换本机 LiveKit
-    // 令牌，全程不访问 Cloudflare；私有频道需站点校验口令，仍走 /join。
+    // 本机回环签发优先：公开频道且本机服务可用时，凭站点签发的 localSession
+    // 换本机 LiveKit 令牌，全程不访问 Cloudflare；私有频道需站点校验口令，仍走 /join。
     JoinResult? joinResult;
     final LocalRoomApi? localApi = _localRoomApi;
+    _localDirect = false;
+    _connectionNotice = null;
     if (localApi != null && (password == null || password.isEmpty)) {
-      final AuthUser? user = _auth.user;
-      if (user != null) {
+      final String? localSession = _auth.localSession;
+      if (localSession == null || localSession.isEmpty) {
+        _connectionNotice = '未获取到本机会话凭证 · 已降级站点链路';
+      } else {
         joinResult = await localApi.issueToken(
           channelId: channelId,
-          user: user,
+          localSession: localSession,
         );
+        if (joinResult == null || !joinResult.hasLivekit) {
+          _connectionNotice = await localApi.isAvailable()
+              ? '本机服务凭证无效或需升级 · 已降级站点链路'
+              : '本机服务未就绪 · 已降级站点链路';
+        } else {
+          _localDirect = true;
+          _connectionNotice =
+              '本机直连模式（不经过 Cloudflare）· 仅语音，聊天与成员管理暂不可用';
+        }
       }
     }
     if (joinResult == null || !joinResult.hasLivekit) {
@@ -301,6 +321,8 @@ class RoomController extends ChangeNotifier {
       _phase = VoiceConnectionPhase.idle;
       _failureKind = null;
       _errorText = null;
+      _localDirect = false;
+      _connectionNotice = null;
       _participants = <VoiceParticipant>[];
       _localIdentity = null;
       _micEnabled = false;

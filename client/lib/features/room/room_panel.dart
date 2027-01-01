@@ -278,6 +278,18 @@ class _RoomStatusStrip extends StatelessWidget {
                     color: p.textSecondary,
                   ),
                 ),
+                if (room.connectionNotice != null &&
+                    room.connectionNotice!.isNotEmpty)
+                  Text(
+                    room.connectionNotice!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: ZFText.caption,
+                      color:
+                          room.isLocalDirect ? ZFColors.online : ZFColors.away,
+                    ),
+                  ),
               ],
             ),
           ),

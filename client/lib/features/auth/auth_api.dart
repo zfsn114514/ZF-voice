@@ -117,11 +117,38 @@ class AuthApi {
         userRaw is Map<String, Object?> ? userRaw : <String, Object?>{};
     final String? expiresRaw = json['expiresAt']?.toString() ??
         json['expires_at']?.toString();
+    final String? localRaw = json['localSession']?.toString();
     return AuthSession(
       token: token,
       user: AuthUser.fromJson(user),
       expiresAt: expiresRaw == null ? null : DateTime.tryParse(expiresRaw),
+      localSession: (localRaw == null || localRaw.isEmpty) ? null : localRaw,
     );
+  }
+
+  /// 从站点 /api/voice/me 拉取本机会话凭证（仅内存使用）。
+  /// 失败返回 null，不影响登录主流程；401 会由站点 API 调用链另行处理。
+  Future<String?> fetchLocalSession(String bearerToken) async {
+    if (bearerToken.isEmpty) return null;
+    try {
+      final http.Response response = await _client
+          .get(
+            Uri.parse('$siteBaseUrl/api/voice/me'),
+            headers: <String, String>{
+              'Authorization': 'Bearer $bearerToken',
+              'X-Protocol-Version': '1',
+            },
+          )
+          .timeout(_timeout);
+      if (response.statusCode != 200) return null;
+      final Object? decoded =
+          jsonDecode(utf8.decode(response.bodyBytes, allowMalformed: true));
+      if (decoded is! Map<String, Object?>) return null;
+      final String? local = decoded['localSession']?.toString();
+      return (local == null || local.isEmpty) ? null : local;
+    } on Object {
+      return null;
+    }
   }
 
   ApiFailure _mapFailure(http.Response response) {

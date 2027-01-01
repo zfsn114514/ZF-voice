@@ -53,18 +53,41 @@ class AuthUser {
 }
 
 /// 已建立的本地会话：令牌 + 用户。只在内存与安全存储中存在明文令牌。
+///
+/// [localSession] 是站点签发的「本机会话凭证」，仅用于向 127.0.0.1:7882
+/// 换取 LiveKit 令牌；**只存内存、不参与序列化落盘**，退出/重启后需重新获取。
 class AuthSession {
-  const AuthSession({required this.token, required this.user, this.expiresAt});
+  const AuthSession({
+    required this.token,
+    required this.user,
+    this.expiresAt,
+    this.localSession,
+  });
 
   final String token;
   final AuthUser user;
   final DateTime? expiresAt;
+  final String? localSession;
 
   bool get isExpired {
     final DateTime? exp = expiresAt;
     if (exp == null) return false;
     return !exp.isAfter(DateTime.now().toUtc());
   }
+
+  AuthSession copyWith({
+    String? token,
+    AuthUser? user,
+    DateTime? expiresAt,
+    String? localSession,
+    bool clearLocalSession = false,
+  }) =>
+      AuthSession(
+        token: token ?? this.token,
+        user: user ?? this.user,
+        expiresAt: expiresAt ?? this.expiresAt,
+        localSession: clearLocalSession ? null : (localSession ?? this.localSession),
+      );
 
   factory AuthSession.fromJson(Map<String, Object?> json) => AuthSession(
         token: json['token']?.toString() ?? '',

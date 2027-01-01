@@ -1,8 +1,9 @@
 /// 本机回环 LiveKit 令牌签发客户端。
 ///
 /// 与 ZFSNwebsite/tools/livekit/local-token-server.mjs 配套（默认 127.0.0.1:7882）。
-/// 登录后客户端凭已认证身份直接向本机换取 LiveKit 令牌，加入频道不经过 Cloudflare；
-/// 本机服务未启动或移动端时返回 null，由 RoomController 回退站点 /join。
+/// 登录后客户端凭站点签发的 localSession 换取 LiveKit 令牌，加入频道不经过 Cloudflare；
+/// 本机服务未启动、版本过旧或移动端时返回 null，由 RoomController 回退站点 /join。
+/// 严禁向本机服务发送明文身份字段：身份只从签名凭证中解析。
 library;
 
 import 'dart:convert';
@@ -10,7 +11,6 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-import '../auth/auth_models.dart';
 import 'room_api.dart';
 
 class LocalRoomApi {
@@ -23,30 +23,37 @@ class LocalRoomApi {
   final http.Client _client;
   final String baseUrl;
 
-  /// 本机签发服务是否可用（短超时，不影响进房速度）。
-  Future<bool> isAvailable() async {
+  /// 探测本机服务健康状态；旧版服务（/health 泄露 apiKey）视为需升级，返回 null。
+  Future<Map<String, Object?>?> _probeHealth() async {
     try {
       final http.Response response = await _client
           .get(Uri.parse('$baseUrl/health'))
           .timeout(_probeTimeout);
-      if (response.statusCode != 200) return false;
+      if (response.statusCode != 200) return null;
       final Object? decoded = jsonDecode(response.body);
-      return decoded is Map && decoded['ok'] == true;
+      if (decoded is! Map<String, Object?>) return null;
+      if (decoded['ok'] != true) return null;
+      if (decoded.containsKey('apiKey')) return null;
+      if (decoded['version'] == null) return null;
+      return decoded;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
-  /// 用当前登录身份换取本机 LiveKit 凭据；不可用时返回 null。
+  /// 本机签发服务是否可用（短超时，不影响进房速度）。
+  Future<bool> isAvailable() async => await _probeHealth() != null;
+
+  /// 用站点签发的本机会话凭证换取本机 LiveKit 凭据；不可用时返回 null。
   Future<JoinResult?> issueToken({
     required String channelId,
-    required AuthUser user,
+    required String localSession,
   }) async {
     if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
       return null;
     }
-    if (user.id.isEmpty || channelId.isEmpty) return null;
-    if (!await isAvailable()) return null;
+    if (localSession.isEmpty || channelId.isEmpty) return null;
+    if (await _probeHealth() == null) return null;
     try {
       final http.Response response = await _client
           .post(
@@ -54,9 +61,7 @@ class LocalRoomApi {
             headers: <String, String>{'Content-Type': 'application/json'},
             body: jsonEncode(<String, Object?>{
               'channelId': channelId,
-              'userId': user.id,
-              'displayName': user.displayName,
-              'role': user.role.name,
+              'localSession': localSession,
             }),
           )
           .timeout(const Duration(seconds: 2));
