@@ -61,14 +61,19 @@ void main() {
     await tester.pumpWidget(ZFVoiceApp(authController: auth, bootstrapApi: bootstrapApi));
     await tester.pump();
 
-    // 主界面直达，未登录显示登录入口与灰态频道。
+    // 主界面直达，未登录显示登录入口与频道胶囊（语音优先首页）。
     expect(find.text('登录'), findsOneWidget);
-    expect(find.text('综合频道'), findsOneWidget);
+    expect(find.text('选择频道'), findsOneWidget);
     expect(auth.isAuthenticated, isFalse);
 
-    // 点灰态频道 → 弹内部登录面板（游客进入按钮可见），不发起连接。
+    // 点频道胶囊 → 抽屉中点灰态频道 → 弹内部登录面板（游客进入按钮可见），不发起连接。
+    await tester.tap(find.text('选择频道'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('综合频道'), findsOneWidget);
     await tester.tap(find.text('综合频道'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('游客进入'), findsOneWidget);
   });
 
@@ -119,9 +124,9 @@ void main() {
 
     // 缺 UiLocalizations / ViewScope 时侧栏会抛错，整页退化为灰块。
     expect(tester.takeException(), isNull);
+    expect(find.text('语音'), findsOneWidget);
     expect(find.text('频道'), findsWidgets);
-    expect(find.text('房间'), findsOneWidget);
-    expect(find.text('聊天'), findsOneWidget);
+    expect(find.text('聊天'), findsWidgets);
     expect(find.text('综合频道'), findsOneWidget);
 
     // 标题栏「我的 / 设置」弹层：内容（账号 / 外观分区）必须渲染出来，而非空白卡片。

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../../design/components/avatar.dart';
 import '../../design/components/basic.dart';
+import '../../design/components/panel.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../voice/voice_models.dart';
@@ -28,23 +29,11 @@ class RoomPanel extends StatefulWidget {
 class _RoomPanelState extends State<RoomPanel> {
   RoomController get _room => widget.room;
 
-  /// 正在等待下一次按键作为 PTT 绑定键。
-  bool _capturingKey = false;
-
   @override
   Widget build(BuildContext context) {
     return Focus(
       autofocus: true,
       onKeyEvent: (FocusNode node, KeyEvent event) {
-        if (_capturingKey) {
-          if (event is! KeyDownEvent) return KeyEventResult.handled;
-          final LogicalKeyboardKey key = event.logicalKey;
-          if (_room.isPttKeyAllowed(key)) {
-            unawaited(_room.setPttKey(key));
-            setState(() => _capturingKey = false);
-          }
-          return KeyEventResult.handled;
-        }
         return _room.handleKeyEvent(event)
             ? KeyEventResult.handled
             : KeyEventResult.ignored;
@@ -53,53 +42,56 @@ class _RoomPanelState extends State<RoomPanel> {
         listenable: _room,
         builder: (BuildContext context, _) {
           return switch (_room.phase) {
-            VoiceConnectionPhase.idle => _Placeholder(
-                icon: Icons.headset_mic,
-                text: '选择左侧频道进入语音房间',
-              ),
+            VoiceConnectionPhase.idle => const _IdleVoiceStage(),
             VoiceConnectionPhase.requestingToken ||
-            VoiceConnectionPhase.connecting =>
-              const _Connecting(),
+            VoiceConnectionPhase.connecting => const _Connecting(),
             VoiceConnectionPhase.failed => _Failed(room: _room),
             VoiceConnectionPhase.connected ||
-            VoiceConnectionPhase.reconnecting =>
-              _Connected(room: _room, capturingKey: _capturingKey, onCaptureKey: _beginCaptureKey),
+            VoiceConnectionPhase.reconnecting => _Connected(room: _room),
           };
         },
       ),
     );
   }
-
-  void _beginCaptureKey() {
-    setState(() => _capturingKey = true);
-  }
 }
 
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
+/// 闲置态引导：直接指向最近频道入口，而不是让用户去找「房间」页。
+class _IdleVoiceStage extends StatelessWidget {
+  const _IdleVoiceStage();
 
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color accent = Theme.of(context).colorScheme.primary;
+    final bool compact = MediaQuery.sizeOf(context).width < 900;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Container(
-            width: 64,
-            height: 64,
+            width: 72,
+            height: 72,
             decoration: BoxDecoration(
-              color: p.overlay,
+              color: accent.withValues(alpha: 0.12),
               shape: BoxShape.circle,
-              border: Border.all(color: p.border),
+              border: Border.all(color: accent.withValues(alpha: 0.4)),
             ),
-            child: Icon(icon, size: 28, color: p.textSecondary),
+            child: Icon(Icons.headset_mic, size: 30, color: accent),
           ),
           const SizedBox(height: ZFSpacing.md),
-          Text(text, style: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm)),
+          Text(
+            '进入频道，即刻开麦',
+            style: TextStyle(
+              fontSize: ZFText.title,
+              fontWeight: FontWeight.w600,
+              color: p.textPrimary,
+            ),
+          ),
+          const SizedBox(height: ZFSpacing.xs),
+          Text(
+            compact ? '点顶部频道胶囊选择频道' : '在左侧频道栏点选频道，或快速进入最近频道',
+            style: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm),
+          ),
         ],
       ),
     );
@@ -122,7 +114,10 @@ class _Connecting extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 3),
           ),
           const SizedBox(height: ZFSpacing.md),
-          Text('正在连接语音房间…', style: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm)),
+          Text(
+            '正在连接语音房间…',
+            style: TextStyle(color: p.textSecondary, fontSize: ZFText.bodySm),
+          ),
         ],
       ),
     );
@@ -149,11 +144,17 @@ class _Failed extends StatelessWidget {
               shape: BoxShape.circle,
               border: Border.all(color: ZFColors.error.withValues(alpha: 0.4)),
             ),
-            child: const Icon(Icons.error_outline, size: 28, color: ZFColors.error),
+            child: const Icon(
+              Icons.error_outline,
+              size: 28,
+              color: ZFColors.error,
+            ),
           ),
           const SizedBox(height: ZFSpacing.md),
-          Text(room.errorText ?? '连接失败',
-              style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm)),
+          Text(
+            room.errorText ?? '连接失败',
+            style: TextStyle(color: p.textPrimary, fontSize: ZFText.bodySm),
+          ),
           const SizedBox(height: ZFSpacing.md),
           ZFButton(label: '重试', icon: Icons.refresh, onPressed: room.retry),
         ],
@@ -163,15 +164,9 @@ class _Failed extends StatelessWidget {
 }
 
 class _Connected extends StatelessWidget {
-  const _Connected({
-    required this.room,
-    required this.capturingKey,
-    required this.onCaptureKey,
-  });
+  const _Connected({required this.room});
 
   final RoomController room;
-  final bool capturingKey;
-  final VoidCallback onCaptureKey;
 
   bool get _hasShare => room.screenShareEnabled || room.remoteShares.isNotEmpty;
 
@@ -180,25 +175,21 @@ class _Connected extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        _RoomStatusStrip(room: room),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.md, ZFSpacing.lg, ZFSpacing.sm),
+            padding: const EdgeInsets.fromLTRB(
+              ZFSpacing.lg,
+              ZFSpacing.sm,
+              ZFSpacing.lg,
+              ZFSpacing.sm,
+            ),
             children: <Widget>[
-              _RoomHeroCard(room: room),
               if (_hasShare) ...<Widget>[
-                const SizedBox(height: ZFSpacing.md),
                 _ShareStage(room: room),
+                const SizedBox(height: ZFSpacing.md),
               ],
-              const SizedBox(height: ZFSpacing.lg),
-              _SectionHeader(title: '成员', trailing: '${room.participants.length} 人在线'),
-              const SizedBox(height: ZFSpacing.sm),
               _MemberGrid(room: room),
-              const SizedBox(height: ZFSpacing.lg),
-              _AudioSettingsCard(
-                room: room,
-                capturingKey: capturingKey,
-                onCaptureKey: onCaptureKey,
-              ),
             ],
           ),
         ),
@@ -208,9 +199,9 @@ class _Connected extends StatelessWidget {
   }
 }
 
-/// 房间主卡：频道名 + 大号在线数 + 语音 / 直播状态胶囊。
-class _RoomHeroCard extends StatelessWidget {
-  const _RoomHeroCard({required this.room});
+/// 紧凑房间状态条：频道名、连接/网络、人数、说话状态——一屏内给足信息但不抢主舞台。
+class _RoomStatusStrip extends StatelessWidget {
+  const _RoomStatusStrip({required this.room});
 
   final RoomController room;
 
@@ -219,7 +210,9 @@ class _RoomHeroCard extends StatelessWidget {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
     final Color accent = Theme.of(context).colorScheme.primary;
     final List<VoiceParticipant> participants = room.participants;
-    final int speaking = participants.where((VoiceParticipant e) => e.isSpeaking).length;
+    final int speaking = participants
+        .where((VoiceParticipant e) => e.isSpeaking)
+        .length;
     VoiceParticipant? local;
     for (final VoiceParticipant e in participants) {
       if (e.isLocal) {
@@ -228,246 +221,81 @@ class _RoomHeroCard extends StatelessWidget {
       }
     }
     final bool reconnecting = room.phase == VoiceConnectionPhase.reconnecting;
-    final String quality = local?.quality.label ?? '网络状态未知';
-    final bool sharing = room.screenShareEnabled || room.remoteShares.isNotEmpty;
+    final bool sharing =
+        room.screenShareEnabled || room.remoteShares.isNotEmpty;
+    final String summary =
+        '${participants.length} 人在线'
+        '${speaking > 0 ? ' · $speaking 人说话' : ''}'
+        ' · ${local?.quality.label ?? '网络未知'}';
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(ZFRadius.lg),
-      child: Container(
-        padding: const EdgeInsets.all(ZFSpacing.lg),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(ZFRadius.lg),
-          border: Border.all(color: p.border),
-        ),
-        child: Stack(
-          children: <Widget>[
-            Positioned(
-              right: -38,
-              top: -48,
-              child: IgnorePointer(
-                child: Container(
-                  width: 150,
-                  height: 150,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: accent.withValues(alpha: 0.10),
-                  ),
-                ),
-              ),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(
+        ZFSpacing.lg,
+        ZFSpacing.sm,
+        ZFSpacing.lg,
+        0,
+      ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ZFSpacing.md,
+        vertical: ZFSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(ZFRadius.md),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: reconnecting ? ZFColors.away : ZFColors.online,
+              shape: BoxShape.circle,
             ),
-            Positioned(
-              right: 30,
-              bottom: -58,
-              child: IgnorePointer(
-                child: Container(
-                  width: 110,
-                  height: 110,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: accent.withValues(alpha: 0.06),
-                  ),
-                ),
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          ),
+          const SizedBox(width: ZFSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(ZFRadius.md),
-                      ),
-                      child: Icon(Icons.graphic_eq, size: 20, color: accent),
-                    ),
-                    const SizedBox(width: ZFSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            room.activeChannelId ?? '房间',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: ZFText.title,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            quality,
-                            style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                Text(
+                  room.activeChannelId ?? '语音房间',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: ZFText.body,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
                 ),
-                const SizedBox(height: ZFSpacing.lg),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: <Widget>[
-                    Text(
-                      '${participants.length}',
-                      style: TextStyle(
-                        fontSize: 44,
-                        height: 1.0,
-                        letterSpacing: -1,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: ZFSpacing.sm),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        '人在线',
-                        style: TextStyle(fontSize: ZFText.bodySm, color: p.textSecondary),
-                      ),
-                    ),
-                    const Spacer(),
-                    if (speaking > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(ZFRadius.full),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(Icons.graphic_eq, size: 13, color: accent),
-                            const SizedBox(width: 4),
-                            Text(
-                              '$speaking 人说话',
-                              style: TextStyle(
-                                fontSize: ZFText.caption,
-                                fontWeight: FontWeight.w600,
-                                color: accent,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: ZFSpacing.md),
-                Wrap(
-                  spacing: ZFSpacing.sm,
-                  runSpacing: ZFSpacing.xs,
-                  children: <Widget>[
-                    _StatusPill(
-                      label: reconnecting ? '语音重连中' : '语音已连接',
-                      color: reconnecting ? ZFColors.away : ZFColors.online,
-                      dot: true,
-                    ),
-                    _StatusPill(
-                      label: room.micEnabled ? '麦克风开' : '已静音',
-                      color: room.micEnabled ? ZFColors.online : ZFColors.error,
-                      icon: room.micEnabled ? Icons.mic : Icons.mic_off,
-                    ),
-                    if (room.deafened)
-                      const _StatusPill(
-                        label: '已静音输出',
-                        color: ZFColors.error,
-                        icon: Icons.volume_off,
-                      ),
-                    if (sharing)
-                      const _StatusPill(
-                        label: '屏幕共享中',
-                        color: ZFColors.live,
-                        icon: Icons.screen_share,
-                      ),
-                  ],
+                Text(
+                  summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: ZFText.caption,
+                    color: p.textSecondary,
+                  ),
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 状态胶囊（圆点或图标 + 文案）。
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.label,
-    required this.color,
-    this.icon,
-    this.dot = false,
-  });
-
-  final String label;
-  final Color color;
-  final IconData? icon;
-  final bool dot;
-
-  @override
-  Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm + 2, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(ZFRadius.full),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (dot)
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            )
-          else if (icon != null)
-            Icon(icon, size: 13, color: color),
-          if (dot || icon != null) const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: ZFText.caption,
-              fontWeight: FontWeight.w600,
-              color: p.textPrimary,
-            ),
           ),
+          if (room.deafened)
+            Icon(Icons.volume_off, size: 16, color: ZFColors.error),
+          if (sharing) ...<Widget>[
+            const SizedBox(width: ZFSpacing.sm),
+            Icon(Icons.screen_share, size: 16, color: ZFColors.live),
+          ],
+          if (!room.micEnabled) ...<Widget>[
+            const SizedBox(width: ZFSpacing.sm),
+            Icon(Icons.mic_off, size: 16, color: ZFColors.error),
+          ] else if (speaking > 0) ...<Widget>[
+            const SizedBox(width: ZFSpacing.sm),
+            Icon(Icons.graphic_eq, size: 16, color: accent),
+          ],
         ],
       ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.trailing});
-
-  final String title;
-  final String? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final ZFPalette p = ZFPaletteExtension.of(context).palette;
-    return Row(
-      children: <Widget>[
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: ZFText.bodySm,
-            fontWeight: FontWeight.w600,
-            color: p.textSecondary,
-          ),
-        ),
-        const Spacer(),
-        if (trailing != null)
-          Text(trailing!, style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
-      ],
     );
   }
 }
@@ -512,7 +340,9 @@ class _ShareStage extends StatelessWidget {
                   child: Material(
                     color: Colors.black.withValues(alpha: 0.45),
                     shape: CircleBorder(
-                      side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.14),
+                      ),
                     ),
                     child: InkWell(
                       customBorder: const CircleBorder(),
@@ -520,7 +350,11 @@ class _ShareStage extends StatelessWidget {
                       child: const SizedBox(
                         width: 34,
                         height: 34,
-                        child: Icon(Icons.fullscreen, size: 18, color: Colors.white),
+                        child: Icon(
+                          Icons.fullscreen,
+                          size: 18,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ),
@@ -538,18 +372,27 @@ class _ShareStage extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary),
+                  style: TextStyle(
+                    fontSize: ZFText.caption,
+                    color: p.textPrimary,
+                  ),
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.sm, vertical: 3),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ZFSpacing.sm,
+                  vertical: 3,
+                ),
                 decoration: BoxDecoration(
                   color: p.overlay,
                   borderRadius: BorderRadius.circular(ZFRadius.full),
                 ),
                 child: Text(
                   room.shareQuality.label,
-                  style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary),
+                  style: TextStyle(
+                    fontSize: ZFText.caption,
+                    color: p.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -600,7 +443,8 @@ class _MemberGrid extends StatelessWidget {
         final double maxWidth = constraints.maxWidth;
         final int columns = maxWidth >= 720 ? 3 : (maxWidth >= 460 ? 2 : 1);
         const double gap = ZFSpacing.sm;
-        final double tileWidth = ((maxWidth - gap * (columns - 1)) / columns).floorToDouble();
+        final double tileWidth = ((maxWidth - gap * (columns - 1)) / columns)
+            .floorToDouble();
         return Wrap(
           spacing: gap,
           runSpacing: gap,
@@ -674,7 +518,11 @@ class _MemberCard extends StatelessWidget {
                         ),
                         if (member.isMuted) ...<Widget>[
                           const SizedBox(width: ZFSpacing.xs),
-                          const Icon(Icons.mic_off, size: 14, color: ZFColors.error),
+                          const Icon(
+                            Icons.mic_off,
+                            size: 14,
+                            color: ZFColors.error,
+                          ),
                         ],
                       ],
                     ),
@@ -685,12 +533,19 @@ class _MemberCard extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
                           decoration: BoxDecoration(
-                            color: member.isLocal ? accent.withValues(alpha: 0.16) : p.card,
+                            color: member.isLocal
+                                ? accent.withValues(alpha: 0.16)
+                                : p.card,
                             borderRadius: BorderRadius.circular(ZFRadius.full),
                             border: Border.all(
-                              color: member.isLocal ? accent.withValues(alpha: 0.5) : p.border,
+                              color: member.isLocal
+                                  ? accent.withValues(alpha: 0.5)
+                                  : p.border,
                             ),
                           ),
                           child: Text(
@@ -703,10 +558,15 @@ class _MemberCard extends StatelessWidget {
                         ),
                         if (speaking)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
                             decoration: BoxDecoration(
                               color: ZFColors.online.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(ZFRadius.full),
+                              borderRadius: BorderRadius.circular(
+                                ZFRadius.full,
+                              ),
                             ),
                             child: const Text(
                               '说话中',
@@ -720,7 +580,10 @@ class _MemberCard extends StatelessWidget {
                         if (member.isMuted)
                           Text(
                             '已静音',
-                            style: TextStyle(fontSize: 9, color: ZFColors.error),
+                            style: TextStyle(
+                              fontSize: 9,
+                              color: ZFColors.error,
+                            ),
                           ),
                       ],
                     ),
@@ -737,14 +600,19 @@ class _MemberCard extends StatelessWidget {
                   message: soloTarget ? '取消独占监听' : '只听此人',
                   child: InkWell(
                     customBorder: const CircleBorder(),
-                    onTap: () => unawaited(room.toggleSoloListen(member.identity)),
+                    onTap: () =>
+                        unawaited(room.toggleSoloListen(member.identity)),
                     child: Container(
                       width: 30,
                       height: 30,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: soloTarget ? accent.withValues(alpha: 0.18) : p.card,
-                        border: Border.all(color: soloTarget ? accent : p.border),
+                        color: soloTarget
+                            ? accent.withValues(alpha: 0.18)
+                            : p.card,
+                        border: Border.all(
+                          color: soloTarget ? accent : p.border,
+                        ),
                       ),
                       child: Icon(
                         Icons.hearing,
@@ -759,8 +627,9 @@ class _MemberCard extends StatelessWidget {
                     value: room.participantVolume(member.identity),
                     min: 0,
                     max: 2,
-                    onChanged: (double v) =>
-                        unawaited(room.setParticipantVolume(member.identity, v)),
+                    onChanged: (double v) => unawaited(
+                      room.setParticipantVolume(member.identity, v),
+                    ),
                   ),
                 ),
               ],
@@ -776,7 +645,8 @@ class _MemberCard extends StatelessWidget {
   }
 }
 
-/// 底部胶囊控制条：麦克风 / 扬声器 / 屏幕共享 / 离开。
+/// 语音优先主控条：大号主说话键 + 扬声器 / 共享 / 低频设置 + 独立红色离开键。
+/// 常驻在语音工作台底部，不随成员列表滚动；离开键与高频键拉开距离防误触。
 class _ControlDock extends StatelessWidget {
   const _ControlDock({required this.room});
 
@@ -785,63 +655,104 @@ class _ControlDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    final double primarySize = compact ? 64 : 60;
+    final double secondarySize = 44;
+    final String micLabel = room.mode == VoiceActivationMode.pushToTalk
+        ? (room.micEnabled ? '开麦中' : '按键说')
+        : (room.micEnabled ? '说话中' : '开麦');
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(ZFSpacing.lg, ZFSpacing.xs, ZFSpacing.lg, ZFSpacing.md),
+      padding: EdgeInsets.fromLTRB(
+        ZFSpacing.md,
+        ZFSpacing.xs,
+        ZFSpacing.md,
+        compact ? ZFSpacing.sm : ZFSpacing.md,
+      ),
       child: Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ZFSpacing.lg,
-            vertical: ZFSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(ZFRadius.full),
-            border: Border.all(color: p.border),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withValues(alpha: p.brightness == Brightness.dark ? 0.28 : 0.08),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              _CircleControl(
-                icon: room.micEnabled ? Icons.mic : Icons.mic_off,
-                label: room.micEnabled ? '麦克风' : '已静音',
-                tooltip: room.micEnabled ? '闭麦' : '开麦',
-                tone: room.micEnabled ? _ControlTone.active : _ControlTone.muted,
-                onTap: () => unawaited(room.toggleMicrophone()),
-              ),
-              const SizedBox(width: ZFSpacing.lg),
-              _CircleControl(
-                icon: room.deafened ? Icons.volume_off : Icons.volume_up,
-                label: room.deafened ? '已闭音' : '扬声器',
-                tooltip: room.deafened ? '恢复输出' : '闭麦+静音',
-                tone: room.deafened ? _ControlTone.muted : _ControlTone.active,
-                onTap: () => unawaited(room.toggleDeafen()),
-              ),
-              const SizedBox(width: ZFSpacing.lg),
-              _CircleControl(
-                icon: room.screenShareEnabled ? Icons.stop_screen_share : Icons.screen_share,
-                label: room.screenShareEnabled ? '停止共享' : '屏幕共享',
-                tooltip: room.screenShareEnabled ? '停止共享' : '共享屏幕',
-                tone: room.screenShareEnabled ? _ControlTone.active : _ControlTone.idle,
-                onTap: room.supportsScreenShare
-                    ? () => unawaited(room.toggleScreenShare())
-                    : null,
-              ),
-              const SizedBox(width: ZFSpacing.lg),
-              _CircleControl(
-                icon: Icons.call_end,
-                label: '离开',
-                tooltip: '挂断',
-                tone: _ControlTone.danger,
-                onTap: () => unawaited(room.leave()),
-              ),
-            ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? ZFSpacing.sm : ZFSpacing.lg,
+              vertical: ZFSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: p.card,
+              borderRadius: BorderRadius.circular(ZFRadius.full),
+              border: Border.all(color: p.border),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: p.brightness == Brightness.dark ? 0.28 : 0.08,
+                  ),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                _CircleControl(
+                  icon: room.micEnabled ? Icons.mic : Icons.mic_off,
+                  label: micLabel,
+                  tooltip: room.micEnabled ? '闭麦' : '开麦',
+                  tone: room.micEnabled
+                      ? _ControlTone.active
+                      : _ControlTone.muted,
+                  size: primarySize,
+                  onTap: () => unawaited(room.toggleMicrophone()),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _CircleControl(
+                      icon: room.deafened ? Icons.volume_off : Icons.volume_up,
+                      label: room.deafened ? '闭音' : '扬声器',
+                      tooltip: room.deafened ? '恢复输出' : '闭麦+静音',
+                      tone: room.deafened
+                          ? _ControlTone.muted
+                          : _ControlTone.idle,
+                      size: secondarySize,
+                      onTap: () => unawaited(room.toggleDeafen()),
+                    ),
+                    SizedBox(width: compact ? ZFSpacing.sm : ZFSpacing.md),
+                    _CircleControl(
+                      icon: room.screenShareEnabled
+                          ? Icons.stop_screen_share
+                          : Icons.screen_share,
+                      label: room.screenShareEnabled ? '停共享' : '共享',
+                      tooltip: room.screenShareEnabled ? '停止共享' : '共享屏幕',
+                      tone: room.screenShareEnabled
+                          ? _ControlTone.active
+                          : _ControlTone.idle,
+                      size: secondarySize,
+                      onTap: room.supportsScreenShare
+                          ? () => unawaited(room.toggleScreenShare())
+                          : null,
+                    ),
+                    SizedBox(width: compact ? ZFSpacing.sm : ZFSpacing.md),
+                    _CircleControl(
+                      icon: Icons.tune,
+                      label: '设置',
+                      tooltip: '语音设置',
+                      tone: _ControlTone.idle,
+                      size: secondarySize,
+                      onTap: () => VoiceSettingsSheet.show(context, room: room),
+                    ),
+                  ],
+                ),
+                _CircleControl(
+                  icon: Icons.call_end,
+                  label: '离开',
+                  tooltip: '挂断',
+                  tone: _ControlTone.danger,
+                  size: 48,
+                  onTap: () => unawaited(room.leave()),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -858,6 +769,7 @@ class _CircleControl extends StatefulWidget {
     required this.label,
     required this.tooltip,
     this.tone = _ControlTone.idle,
+    this.size = 48,
     this.onTap,
   });
 
@@ -865,6 +777,7 @@ class _CircleControl extends StatefulWidget {
   final String label;
   final String tooltip;
   final _ControlTone tone;
+  final double size;
   final VoidCallback? onTap;
 
   @override
@@ -878,8 +791,9 @@ class _CircleControlState extends State<_CircleControl> {
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
     final Color accent = Theme.of(context).colorScheme.primary;
-    final Color onAccent =
-        accent.computeLuminance() > 0.5 ? const Color(0xFF101216) : Colors.white;
+    final Color onAccent = accent.computeLuminance() > 0.5
+        ? const Color(0xFF101216)
+        : Colors.white;
     final bool enabled = widget.onTap != null;
 
     final Color bg;
@@ -926,13 +840,23 @@ class _CircleControlState extends State<_CircleControl> {
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: widget.onTap,
-                  onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-                  onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-                  onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+                  onTapDown: enabled
+                      ? (_) => setState(() => _pressed = true)
+                      : null,
+                  onTapUp: enabled
+                      ? (_) => setState(() => _pressed = false)
+                      : null,
+                  onTapCancel: enabled
+                      ? () => setState(() => _pressed = false)
+                      : null,
                   child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Icon(widget.icon, size: 21, color: fg),
+                    width: widget.size,
+                    height: widget.size,
+                    child: Icon(
+                      widget.icon,
+                      size: widget.size >= 56 ? 25 : 20,
+                      color: fg,
+                    ),
                   ),
                 ),
               ),
@@ -943,7 +867,9 @@ class _CircleControlState extends State<_CircleControl> {
               style: TextStyle(
                 fontSize: ZFText.caption,
                 color: labelColor,
-                fontWeight: widget.tone == _ControlTone.active || widget.tone == _ControlTone.danger
+                fontWeight:
+                    widget.tone == _ControlTone.active ||
+                        widget.tone == _ControlTone.danger
                     ? FontWeight.w600
                     : FontWeight.w400,
               ),
@@ -955,9 +881,11 @@ class _CircleControlState extends State<_CircleControl> {
   }
 }
 
-/// 语音设置卡：共享档位、设备、采集处理、说话方式、提示音、门限与电平。
-class _AudioSettingsCard extends StatelessWidget {
-  const _AudioSettingsCard({
+/// 低频语音设置内容：设备、共享档位、采集处理、说话方式、提示音、门限与电平。
+/// 从主控条的齿轮按钮以底部弹层打开，不占据语音主舞台。
+class VoiceSettingsBody extends StatelessWidget {
+  const VoiceSettingsBody({
+    super.key,
     required this.room,
     required this.capturingKey,
     required this.onCaptureKey,
@@ -970,151 +898,294 @@ class _AudioSettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: _DeviceDropdown(
+                label: '麦克风',
+                devices: room.audioInputs,
+                selected: room.selectedAudioInputId,
+                onChanged: room.selectAudioInput,
+              ),
+            ),
+            const SizedBox(width: ZFSpacing.sm),
+            Expanded(
+              child: _DeviceDropdown(
+                label: '扬声器',
+                devices: room.audioOutputs,
+                selected: room.selectedAudioOutputId,
+                onChanged: room.selectAudioOutput,
+                disabled: !room.supportsOutputSelection,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: ZFSpacing.md),
+        Row(
+          children: <Widget>[
+            Text(
+              '共享档位',
+              style: TextStyle(
+                fontSize: ZFText.caption,
+                color: p.textSecondary,
+              ),
+            ),
+            const SizedBox(width: ZFSpacing.sm),
+            Expanded(child: _ShareQualityDropdown(room: room)),
+          ],
+        ),
+        const SizedBox(height: ZFSpacing.md),
+        Wrap(
+          spacing: ZFSpacing.lg,
+          runSpacing: ZFSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            ZFToggle(
+              label: '降噪',
+              value: room.processing.noiseSuppression,
+              onChanged: (bool v) => unawaited(
+                room.setAudioProcessing(
+                  room.processing.copyWith(noiseSuppression: v),
+                ),
+              ),
+            ),
+            ZFToggle(
+              label: '回声消除',
+              value: room.processing.echoCancellation,
+              onChanged: (bool v) => unawaited(
+                room.setAudioProcessing(
+                  room.processing.copyWith(echoCancellation: v),
+                ),
+              ),
+            ),
+            ZFToggle(
+              label: 'AGC',
+              value: room.processing.autoGainControl,
+              onChanged: (bool v) => unawaited(
+                room.setAudioProcessing(
+                  room.processing.copyWith(autoGainControl: v),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: ZFSpacing.md),
+        // 说话方式：语音激活 / 按键通话。
+        Wrap(
+          spacing: ZFSpacing.sm,
+          runSpacing: ZFSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            _ModeChoice(
+              label: '语音激活',
+              selected: room.mode == VoiceActivationMode.voiceActivation,
+              onTap: () => room.setMode(VoiceActivationMode.voiceActivation),
+            ),
+            _ModeChoice(
+              label: '按键通话',
+              selected: room.mode == VoiceActivationMode.pushToTalk,
+              onTap: () => room.setMode(VoiceActivationMode.pushToTalk),
+            ),
+            if (room.mode == VoiceActivationMode.pushToTalk)
+              ZFButton(
+                label: capturingKey
+                    ? '按一个按键…'
+                    : '按键: ${room.pttKey?.keyLabel ?? 'F8'}',
+                variant: ZFButtonVariant.subtle,
+                onPressed: onCaptureKey,
+              ),
+          ],
+        ),
+        const SizedBox(height: ZFSpacing.md),
+        Wrap(
+          spacing: ZFSpacing.lg,
+          runSpacing: ZFSpacing.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            ZFToggle(
+              label: '提示音',
+              value: room.soundsEnabled,
+              onChanged: (bool v) => unawaited(room.setSoundsEnabled(v)),
+            ),
+            ZFToggle(
+              label: '自动回房',
+              value: room.preference.enabled,
+              onChanged: (bool v) => unawaited(room.setRejoinEnabled(v)),
+            ),
+          ],
+        ),
+        const SizedBox(height: ZFSpacing.sm),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: ZFSlider(
+                label: '噪声门限',
+                value: room.noiseGateThreshold,
+                onChanged: room.setNoiseGateThreshold,
+              ),
+            ),
+            const SizedBox(width: ZFSpacing.sm),
+            SizedBox(width: 80, child: ZFMeter(level: room.localLevel)),
+          ],
+        ),
+        const Padding(
+          padding: EdgeInsets.only(top: ZFSpacing.xs),
+          child: Text(
+            '注：当前保证麦克风声音上行；系统声音随屏幕共享上行取决于采集平台支持。',
+            style: TextStyle(fontSize: ZFText.caption, color: ZFColors.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 语音设置弹层：由主控条齿轮唤起，避免设置项挤占语音主舞台。
+class VoiceSettingsSheet {
+  static Future<void> show(
+    BuildContext context, {
+    required RoomController room,
+  }) {
+    return showZFSheet<void>(
+      context: context,
+      title: '语音设置',
+      builder: (_) => _VoiceSettingsSheetBody(room: room),
+    );
+  }
+}
+
+class _VoiceSettingsSheetBody extends StatefulWidget {
+  const _VoiceSettingsSheetBody({required this.room});
+
+  final RoomController room;
+
+  @override
+  State<_VoiceSettingsSheetBody> createState() =>
+      _VoiceSettingsSheetBodyState();
+}
+
+class _VoiceSettingsSheetBodyState extends State<_VoiceSettingsSheetBody> {
+  bool _capturing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (FocusNode node, KeyEvent event) {
+        if (_capturing) {
+          if (event is! KeyDownEvent) return KeyEventResult.handled;
+          final LogicalKeyboardKey key = event.logicalKey;
+          if (widget.room.isPttKeyAllowed(key)) {
+            unawaited(widget.room.setPttKey(key));
+            setState(() => _capturing = false);
+          }
+          return KeyEventResult.handled;
+        }
+        return widget.room.handleKeyEvent(event)
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      },
+      child: ListenableBuilder(
+        listenable: widget.room,
+        builder: (BuildContext context, _) => VoiceSettingsBody(
+          room: widget.room,
+          capturingKey: _capturing,
+          onCaptureKey: () => setState(() => _capturing = true),
+        ),
+      ),
+    );
+  }
+}
+
+/// 全局迷你语音条：切到聊天 / 直播 / 我的时仍可一键静音或回到语音页。
+class VoiceMiniBar extends StatelessWidget {
+  const VoiceMiniBar({
+    super.key,
+    required this.room,
+    required this.onBackToVoice,
+  });
+
+  final RoomController room;
+  final VoidCallback onBackToVoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZFPalette p = ZFPaletteExtension.of(context).palette;
+    final Color accent = Theme.of(context).colorScheme.primary;
     return Container(
-      padding: const EdgeInsets.all(ZFSpacing.lg),
+      margin: const EdgeInsets.fromLTRB(
+        ZFSpacing.md,
+        ZFSpacing.sm,
+        ZFSpacing.md,
+        0,
+      ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ZFSpacing.md,
+        vertical: ZFSpacing.xs,
+      ),
       decoration: BoxDecoration(
         color: p.card,
-        borderRadius: BorderRadius.circular(ZFRadius.lg),
+        borderRadius: BorderRadius.circular(ZFRadius.full),
         border: Border.all(color: p.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(Icons.tune, size: 16, color: p.textSecondary),
-              const SizedBox(width: ZFSpacing.xs + 2),
-              const Text(
-                '语音设置',
-                style: TextStyle(fontSize: ZFText.bodySm, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-          const SizedBox(height: ZFSpacing.md),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _DeviceDropdown(
-                  label: '麦克风',
-                  devices: room.audioInputs,
-                  selected: room.selectedAudioInputId,
-                  onChanged: room.selectAudioInput,
-                ),
-              ),
-              const SizedBox(width: ZFSpacing.sm),
-              Expanded(
-                child: _DeviceDropdown(
-                  label: '扬声器',
-                  devices: room.audioOutputs,
-                  selected: room.selectedAudioOutputId,
-                  onChanged: room.selectAudioOutput,
-                  disabled: !room.supportsOutputSelection,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: ZFSpacing.md),
-          Row(
-            children: <Widget>[
-              Text('共享档位', style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
-              const SizedBox(width: ZFSpacing.sm),
-              Expanded(child: _ShareQualityDropdown(room: room)),
-            ],
-          ),
-          const SizedBox(height: ZFSpacing.md),
-          Wrap(
-            spacing: ZFSpacing.lg,
-            runSpacing: ZFSpacing.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              ZFToggle(
-                label: '降噪',
-                value: room.processing.noiseSuppression,
-                onChanged: (bool v) => unawaited(room.setAudioProcessing(
-                  room.processing.copyWith(noiseSuppression: v),
-                )),
-              ),
-              ZFToggle(
-                label: '回声消除',
-                value: room.processing.echoCancellation,
-                onChanged: (bool v) => unawaited(room.setAudioProcessing(
-                  room.processing.copyWith(echoCancellation: v),
-                )),
-              ),
-              ZFToggle(
-                label: 'AGC',
-                value: room.processing.autoGainControl,
-                onChanged: (bool v) => unawaited(room.setAudioProcessing(
-                  room.processing.copyWith(autoGainControl: v),
-                )),
-              ),
-            ],
-          ),
-          const SizedBox(height: ZFSpacing.md),
-          // 说话方式：语音激活 / 按键通话。
-          Wrap(
-            spacing: ZFSpacing.sm,
-            runSpacing: ZFSpacing.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              _ModeChoice(
-                label: '语音激活',
-                selected: room.mode == VoiceActivationMode.voiceActivation,
-                onTap: () => room.setMode(VoiceActivationMode.voiceActivation),
-              ),
-              _ModeChoice(
-                label: '按键通话',
-                selected: room.mode == VoiceActivationMode.pushToTalk,
-                onTap: () => room.setMode(VoiceActivationMode.pushToTalk),
-              ),
-              if (room.mode == VoiceActivationMode.pushToTalk)
-                ZFButton(
-                  label: capturingKey
-                      ? '按一个按键…'
-                      : '按键: ${room.pttKey?.keyLabel ?? 'F8'}',
-                  variant: ZFButtonVariant.subtle,
-                  onPressed: onCaptureKey,
-                ),
-            ],
-          ),
-          const SizedBox(height: ZFSpacing.md),
-          Wrap(
-            spacing: ZFSpacing.lg,
-            runSpacing: ZFSpacing.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              ZFToggle(
-                label: '提示音',
-                value: room.soundsEnabled,
-                onChanged: (bool v) => unawaited(room.setSoundsEnabled(v)),
-              ),
-              ZFToggle(
-                label: '自动回房',
-                value: room.preference.enabled,
-                onChanged: (bool v) => unawaited(room.setRejoinEnabled(v)),
-              ),
-            ],
-          ),
-          const SizedBox(height: ZFSpacing.sm),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: ZFSlider(
-                  label: '噪声门限',
-                  value: room.noiseGateThreshold,
-                  onChanged: room.setNoiseGateThreshold,
-                ),
-              ),
-              const SizedBox(width: ZFSpacing.sm),
-              SizedBox(width: 80, child: ZFMeter(level: room.localLevel)),
-            ],
-          ),
-          const Padding(
-            padding: EdgeInsets.only(top: ZFSpacing.xs),
-            child: Text(
-              '注：当前保证麦克风声音上行；系统声音随屏幕共享上行取决于采集平台支持。',
-              style: TextStyle(fontSize: ZFText.caption, color: ZFColors.muted),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: room.phase == VoiceConnectionPhase.reconnecting
+                  ? ZFColors.away
+                  : ZFColors.online,
+              shape: BoxShape.circle,
             ),
+          ),
+          const SizedBox(width: ZFSpacing.sm),
+          Expanded(
+            child: GestureDetector(
+              onTap: onBackToVoice,
+              child: Text(
+                room.activeChannelId ?? '语音房间',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: ZFText.bodySm,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: room.micEnabled ? '闭麦' : '开麦',
+            icon: Icon(
+              room.micEnabled ? Icons.mic : Icons.mic_off,
+              size: 18,
+              color: room.micEnabled ? accent : ZFColors.error,
+            ),
+            onPressed: () => unawaited(room.toggleMicrophone()),
+          ),
+          IconButton(
+            tooltip: room.deafened ? '恢复输出' : '闭麦+静音',
+            icon: Icon(
+              room.deafened ? Icons.volume_off : Icons.volume_up,
+              size: 18,
+              color: room.deafened ? ZFColors.error : p.textSecondary,
+            ),
+            onPressed: () => unawaited(room.toggleDeafen()),
+          ),
+          IconButton(
+            tooltip: '返回语音',
+            icon: Icon(Icons.graphic_eq, size: 18, color: accent),
+            onPressed: onBackToVoice,
+          ),
+          IconButton(
+            tooltip: '离开房间',
+            icon: const Icon(Icons.call_end, size: 18, color: ZFColors.error),
+            onPressed: () => unawaited(room.leave()),
           ),
         ],
       ),
@@ -1144,15 +1215,23 @@ class _ShareQualityDropdown extends StatelessWidget {
         dropdownColor: p.card,
         iconEnabledColor: p.textSecondary,
         underline: const SizedBox.shrink(),
-        hint: Text('共享档位',
-            style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
+        hint: Text(
+          '共享档位',
+          style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary),
+        ),
         style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary),
         items: <DropdownMenuItem<VoiceScreenShareQuality>>[
-          for (final VoiceScreenShareQuality q in VoiceScreenShareQuality.values)
+          for (final VoiceScreenShareQuality q
+              in VoiceScreenShareQuality.values)
             DropdownMenuItem<VoiceScreenShareQuality>(
               value: q,
-              child: Text('${q.label} · ${q.maxBitrate ~/ 1000} kbps',
-                  style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary)),
+              child: Text(
+                '${q.label} · ${q.maxBitrate ~/ 1000} kbps',
+                style: TextStyle(
+                  fontSize: ZFText.caption,
+                  color: p.textPrimary,
+                ),
+              ),
             ),
         ],
         onChanged: (VoiceScreenShareQuality? q) {
@@ -1165,7 +1244,11 @@ class _ShareQualityDropdown extends StatelessWidget {
 
 /// 胶囊分段选项（说话方式）。
 class _ModeChoice extends StatelessWidget {
-  const _ModeChoice({required this.label, required this.selected, required this.onTap});
+  const _ModeChoice({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;
@@ -1183,7 +1266,10 @@ class _ModeChoice extends StatelessWidget {
         borderRadius: radius,
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md, vertical: 6),
+          padding: const EdgeInsets.symmetric(
+            horizontal: ZFSpacing.md,
+            vertical: 6,
+          ),
           decoration: BoxDecoration(
             borderRadius: radius,
             border: Border.all(color: selected ? accent : p.border),
@@ -1223,7 +1309,10 @@ class _DeviceDropdown extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(label, style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary)),
+        Text(
+          label,
+          style: TextStyle(fontSize: ZFText.caption, color: p.textSecondary),
+        ),
         const SizedBox(height: ZFSpacing.xs),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: ZFSpacing.md),
@@ -1233,14 +1322,21 @@ class _DeviceDropdown extends StatelessWidget {
             border: Border.all(color: p.border),
           ),
           child: DropdownButton<String>(
-            value: devices.any((VoiceAudioDevice d) => d.id == selected) ? selected : null,
+            value: devices.any((VoiceAudioDevice d) => d.id == selected)
+                ? selected
+                : null,
             isExpanded: true,
             isDense: true,
             dropdownColor: p.card,
             iconEnabledColor: p.textSecondary,
             underline: const SizedBox.shrink(),
-            hint: Text('默认设备',
-                style: TextStyle(color: p.textSecondary, fontSize: ZFText.caption)),
+            hint: Text(
+              '默认设备',
+              style: TextStyle(
+                color: p.textSecondary,
+                fontSize: ZFText.caption,
+              ),
+            ),
             style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary),
             items: <DropdownMenuItem<String>>[
               for (final VoiceAudioDevice d in devices)
@@ -1250,11 +1346,16 @@ class _DeviceDropdown extends StatelessWidget {
                     d.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: ZFText.caption, color: p.textPrimary),
+                    style: TextStyle(
+                      fontSize: ZFText.caption,
+                      color: p.textPrimary,
+                    ),
                   ),
                 ),
             ],
-            onChanged: disabled ? null : (String? id) => id == null ? null : onChanged(id),
+            onChanged: disabled
+                ? null
+                : (String? id) => id == null ? null : onChanged(id),
           ),
         ),
       ],
