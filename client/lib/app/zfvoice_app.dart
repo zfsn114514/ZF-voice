@@ -98,7 +98,9 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     final String mirror = widget.controlPlaneBaseUrl ??
         RuntimeConfig.injectedBaseUrl ??
-        'https://zfvoice-control-plane.zfsn114514.workers.dev';
+        // 镜像控制平面的兜底地址走站点域名（/v1/* 由站点 Worker 反代）：
+        // workers.dev 在部分地区被 DNS 污染 + SNI 阻断，直连会永远卡登录。
+        'https://www.zfsnnb.dpdns.org';
     final String site = widget.siteBaseUrl ?? RuntimeConfig.siteBaseUrl;
     _authApi = widget.authApi ??
         AuthApi(controlPlaneBaseUrl: mirror, siteBaseUrl: site);
