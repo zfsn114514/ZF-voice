@@ -124,7 +124,7 @@ Android debug APK 已构建出包（见 2.5），未做真机安装验证。
 
 ```powershell
 # Windows 从零构建（自动处理 ATL / WIL / 依赖符号链接 / 注入控制平面地址）
-.\tools\windows-build.ps1 -ApiBaseUrl https://zfvoice-control-plane.zfsn114514.workers.dev
+.\tools\windows-build.ps1 -ApiBaseUrl https://www.zfsnnb.dpdns.org
 
 # Android debug APK
 cd client
@@ -275,3 +275,23 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 **媒体面**：2027-01-01 02:07 的诊断（L-3/L-8）已验证 UDP mux 下观众订阅与音频 E2E（`videoOk=true audioOk=true`），本轮新增信令/令牌层客户端路径覆盖，LiveKit 服务未变更。
 
 **E2E 复跑方式**：本地起镜像（`npx wrangler dev --local -c wrangler.local.toml --port 8789 --test-scheduled`，站点基址指向 `http://127.0.0.1:8788`）与站点（`npx wrangler dev --local -c wrangler.local.toml --port 8788`，需先按序应用 `schema/0*.sql` 到本地 D1、`config` 表写入 `voice:settings` 开启自建频道），然后 `flutter test test/e2e/feature_e2e_test.dart`（后端不可达时整组自动跳过，不影响 CI）。
+
+### 6.6 登录不可用根治：/v1 反代 + 镜像 JWT 自动开户（2027-01-01）
+
+**现象**：正式包里账号密码登录报「发生未知错误」，社交登录同样不可用。根因是**镜像控制平面域名被污染**：`zfvoice-control-plane.zfsn114514.workers.dev` 在用户网络下解析到假 IP（`face:b00c` 等），直连与本地代理均超时；自定义域名 `zfvoice-api.zfsnnb.dpdns.org` 一直未绑定（NXDOMAIN）。客户端登录请求 15 秒超时后落进兜底错误分支。站点本身完全正常（`/api/voice/config` 正常返回，三个社交登录 start 均 302 跳转正确）。
+
+**修复（站点仓库 ZFSN `cc2450d0`，已自动部署）**：
+
+1. **`/v1/*` 服务绑定反代**：`wrangler.toml` 新增 `[[services]] binding=CONTROL_PLANE → zfvoice-control-plane`（与站点同账号）；`src/index.js` 把 `/v1/*` 原样转发给镜像 Worker。客户端登录/注册/游客全部走 `https://www.zfsnnb.dpdns.org/v1/*`，不再依赖 workers.dev 的解析结果。
+2. **镜像 JWT 自动开户**：`src/voice-trust.js` 的 `userFromTrustJwt` 在「JWT 合法但站点尚无该用户」时按 JWT 声明（sub/role/name/ep）即时开户（仅 user/guest，绝不授 admin；`INSERT OR IGNORE` 后回读；username 用 `m_<sub>` 占位，资料由后续对账 upsert 修正）。此前镜像新账号要等 reconcile（≤10 分钟）推给站点才能用，且依赖镜像侧同步密钥配置；现在登录立即可用。
+3. **客户端兜底地址**：`zfvoice_app.dart` 未注入 `ZFVOICE_API_BASE_URL` 时的回退地址由 workers.dev 改为 `https://www.zfsnnb.dpdns.org`（`36d90fa`）。
+
+**生产端到端验证（2027-01-01 11:18，全部走线上 `www.zfsnnb.dpdns.org`）**：镜像 `/v1/auth/guest` 201 签发互信 JWT → 站点 `/api/voice/bootstrap` 200（自动开户生效，读到 2 个频道）；注册 `diag_f115df` 201 → 密码登录 200 → bootstrap 200 → `/api/voice/me` 200（`username=m_01a2cf43…`，`displayName=诊断测试`）；错误密码 401 拒绝。
+
+**重新出包**：Windows `dist\ZFVoice-Windows-Cloud`（35 文件 / 51.8 MB，`ZFVOICE_API_BASE_URL=https://www.zfsnnb.dpdns.org` 已注入，app.so 内已无 workers.dev 字符串）；Android release 重新构建（同注入值）。
+
+**附注**：
+
+- 社交登录在客户端内走站点回环链路（`/api/voice/social/*/start` → 平台授权 → 站点 callback 302 回环 `127.0.0.1:<port>/zfvoice/callback` → `/api/voice/social/exchange` 换互信 JWT），全程不经过镜像，站点侧本就可用；国内网络环境下 Google 授权页不可达、GitHub 时好时坏，Steam（OpenID，无需密钥）最稳。
+- 生产镜像 Worker 版本落后于仓库（游客返回缺 `role` 字段，客户端解析为 unknown、无功能影响）；方便时在 `D:/ZF-voice/control-plane/worker` 执行 `npx wrangler deploy -c wrangler.prod.toml` 即可带上 toUser 修复与 OAuth 代码。
+- `zfvoice-api.zfsnnb.dpdns.org` 自定义域名绑定不再是必需项（可选优化：直连镜像少一跳）。
