@@ -83,8 +83,8 @@ if ($winSdkVer) {
   $wrapperLines = @(
     '@echo off',
     "call `"$vcvars`" >nul",
-    'echo %INCLUDE% | findstr /I /C:"Windows Kits" >nul && goto :sdk_ready',
-    "set `"INCLUDE=%INCLUDE%;$sdkInclude\ucrt;$sdkInclude\um;$sdkInclude\shared;$sdkInclude\winrt`"",
+    'echo %INCLUDE% | findstr /I /C:"cppwinrt" >nul && goto :sdk_ready',
+    "set `"INCLUDE=%INCLUDE%;$sdkInclude\ucrt;$sdkInclude\um;$sdkInclude\shared;$sdkInclude\winrt;$sdkInclude\cppwinrt`"",
     "set `"LIB=%LIB%;$sdkLib\um\x64;$sdkLib\ucrt\x64`"",
     "set `"PATH=%PATH%;$sdkBin`"",
     ':sdk_ready'
