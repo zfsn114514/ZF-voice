@@ -40,6 +40,7 @@ import '../features/profile/profile_api.dart';
 import '../features/profile/profile_controller.dart';
 import '../features/profile/profile_pane.dart';
 import '../features/room/rejoin_store.dart';
+import '../features/room/local_room_api.dart';
 import '../features/room/room_api.dart';
 import '../features/room/room_controller.dart';
 import '../features/control_plane/api_transport.dart';
@@ -96,16 +97,22 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final String mirror = widget.controlPlaneBaseUrl ??
+    final String mirror =
+        widget.controlPlaneBaseUrl ??
         RuntimeConfig.injectedBaseUrl ??
         // 镜像控制平面的兜底地址走站点域名（/v1/* 由站点 Worker 反代）：
         // workers.dev 在部分地区被 DNS 污染 + SNI 阻断，直连会永远卡登录。
         'https://www.zfsnnb.dpdns.org';
     final String site = widget.siteBaseUrl ?? RuntimeConfig.siteBaseUrl;
-    _authApi = widget.authApi ??
+    _authApi =
+        widget.authApi ??
         AuthApi(controlPlaneBaseUrl: mirror, siteBaseUrl: site);
-    _auth = widget.authController ??
-        AuthController(api: _authApi, tokenStore: widget.tokenStore ?? SecureTokenStore());
+    _auth =
+        widget.authController ??
+        AuthController(
+          api: _authApi,
+          tokenStore: widget.tokenStore ?? SecureTokenStore(),
+        );
     _bootstrapApi = widget.bootstrapApi ?? BootstrapApi(siteBaseUrl: site);
     _bootstrap = BootstrapController(
       api: _bootstrapApi,
@@ -126,6 +133,7 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       settingsStore: FileVoiceSettingsStore(),
       rejoinStore: FileRejoinStore(),
       messageCache: FileMessageCache(),
+      localRoomApi: LocalRoomApi(),
     );
     _liveApi = LiveApi(
       siteBaseUrl: site,
@@ -146,10 +154,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     _auth.addListener(_onAuthChanged);
     unawaited(_channels.loadCache());
     unawaited(_bootstrap.loadCache());
-    unawaited(_auth.restore().then((_) {
-      _onAuthChanged();
-      unawaited(_room.restoreIfNeeded());
-    }));
+    unawaited(
+      _auth.restore().then((_) {
+        _onAuthChanged();
+        unawaited(_room.restoreIfNeeded());
+      }),
+    );
     _initWindow();
   }
 
@@ -221,7 +231,8 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
             label: '频道口令',
             hint: '输入私有频道口令',
             obscure: true,
-            onSubmitted: (String value) => Navigator.of(sheetContext).pop(value),
+            onSubmitted: (String value) =>
+                Navigator.of(sheetContext).pop(value),
           ),
           const SizedBox(height: ZFSpacing.md),
           ZFButton(
@@ -247,10 +258,8 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
     await showZFSheet<void>(
       context: context,
       title: '登录 / 注册',
-      builder: (sheetContext) => AuthPanelView(
-        auth: _auth,
-        onSocial: _handleSocial,
-      ),
+      builder: (sheetContext) =>
+          AuthPanelView(auth: _auth, onSocial: _handleSocial),
     );
   }
 
@@ -268,8 +277,10 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
       if (!mounted) return false;
       final BuildContext? panelContext = _panelContext;
       // 面板上下文随子树重建，异步间隙内仅用于轻提示，已在 mounted 守卫内。
-      // ignore: use_build_context_synchronously
-      if (panelContext != null) ZFToast.show(panelContext, '社交登录失败，请重试', error: true);
+      if (panelContext != null) {
+        // ignore: use_build_context_synchronously
+        ZFToast.show(panelContext, '社交登录失败，请重试', error: true);
+      }
       return false;
     }
   }
@@ -345,50 +356,51 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
           _panelContext = context;
           final ZFPalette palette = ZFPaletteExtension.of(context).palette;
           return Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            // 纯色底：背景层（视频/图片）透明或被遮挡时仍保证主题底色。
-            ColoredBox(color: palette.background),
-            ListenableBuilder(
-              listenable: _backgroundController,
-              builder: (BuildContext context, _) => ListenableBuilder(
-                listenable: _appearance,
-                builder: (BuildContext context, _) => ZFVideoBackground(
-                  imagePath: _appearance.backgroundPath,
-                  videoPath: _appearance.backgroundVideoPath,
-                  paused: _backgroundController.paused,
-                  opacity: _appearance.backgroundOpacity,
-                  blur: _appearance.backgroundBlur,
-                  maskOpacity: _appearance.backgroundMask,
+            fit: StackFit.expand,
+            children: <Widget>[
+              // 纯色底：背景层（视频/图片）透明或被遮挡时仍保证主题底色。
+              ColoredBox(color: palette.background),
+              ListenableBuilder(
+                listenable: _backgroundController,
+                builder: (BuildContext context, _) => ListenableBuilder(
+                  listenable: _appearance,
+                  builder: (BuildContext context, _) => ZFVideoBackground(
+                    imagePath: _appearance.backgroundPath,
+                    videoPath: _appearance.backgroundVideoPath,
+                    paused: _backgroundController.paused,
+                    opacity: _appearance.backgroundOpacity,
+                    blur: _appearance.backgroundBlur,
+                    maskOpacity: _appearance.backgroundMask,
+                  ),
                 ),
               ),
-            ),
-            AppShell(
-              auth: _auth,
-              channels: _channels.channels,
-              bootstrap: _bootstrap,
-              channelsController: _channels,
-              roomController: _room,
-              livePane: LiveView(
-                feed: _liveFeed,
-                broadcast: _broadcast,
-                api: _liveApi,
+              AppShell(
                 auth: _auth,
-                pip: _pip,
-              ),
-              profilePane: _profilePane(),
-              onOpenProfile: () => showZFSheet<void>(
-                context: context,
-                title: '我的 / 设置',
-                // 弹层内部由 showZFSheet 自带的滚动容器负责滚动，这里不再嵌套 ListView 滚动。
-                builder: (_) => _profilePane(embedded: true),
-              ),
-              onLoginEntry: () => _openAuthPanel(context),
-              onChannelTap: _onChannelTap,
-              onOpenPreview: () => Navigator.of(context).pushNamed(designPreviewRoute),
-              onMinimize: _minimize,
-              onClose: _close,
-              onDrag: _startDrag,
+                channels: _channels.channels,
+                bootstrap: _bootstrap,
+                channelsController: _channels,
+                roomController: _room,
+                livePane: LiveView(
+                  feed: _liveFeed,
+                  broadcast: _broadcast,
+                  api: _liveApi,
+                  auth: _auth,
+                  pip: _pip,
+                ),
+                profilePane: _profilePane(),
+                onOpenProfile: () => showZFSheet<void>(
+                  context: context,
+                  title: '我的 / 设置',
+                  // 弹层内部由 showZFSheet 自带的滚动容器负责滚动，这里不再嵌套 ListView 滚动。
+                  builder: (_) => _profilePane(embedded: true),
+                ),
+                onLoginEntry: () => _openAuthPanel(context),
+                onChannelTap: _onChannelTap,
+                onOpenPreview: () =>
+                    Navigator.of(context).pushNamed(designPreviewRoute),
+                onMinimize: _minimize,
+                onClose: _close,
+                onDrag: _startDrag,
               ),
             ],
           );
@@ -424,12 +436,12 @@ class _ZFVoiceAppState extends State<ZFVoiceApp> with WidgetsBindingObserver {
   }
 
   ProfilePane _profilePane({bool embedded = false}) => ProfilePane(
-        profile: _profile,
-        appearance: _appearance,
-        updateChecker: _updateChecker,
-        auth: _auth,
-        embedded: embedded,
-      );
+    profile: _profile,
+    appearance: _appearance,
+    updateChecker: _updateChecker,
+    auth: _auth,
+    embedded: embedded,
+  );
 
   Future<void> _minimize() async {
     try {

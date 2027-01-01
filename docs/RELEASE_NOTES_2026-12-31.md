@@ -330,3 +330,19 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 2. **自动发现本机代理**（`core/local_network.dart`，`main.dart` 启动调用）：后台探测常见本机代理端口（7890 / 7897 / 10809 / 1080 / 2080 / 8888），用 HTTP CONNECT 验证确实可转发本站域名后启用；`127.0.0.1` / `localhost` 始终 DIRECT，不干扰本机短路；移动端不做端口探测。
 
 **生产实测**：自动发现 `127.0.0.1:7890` → guest 登录 909ms、进房 join 1811ms（原 7.77s / 超时）、LiveKit 解析为 `ws://127.0.0.1:7880`（握手 24ms）。全仓 `flutter analyze` 0 issue、`flutter test` 311 项全绿。
+
+### 6.9 登录后进房完全绕开 Cloudflare：本机回环令牌签发（2027-01-01）
+
+6.8 只解决了「拿到令牌后语音直连本机」，加入频道取令牌仍要请求站点 `/api/voice/channels/:id/join`（Cloudflare 边缘）。本节把这一步也本地化，实现**登录后点频道全程零 Cloudflare 请求**。
+
+**原理**：LiveKit 令牌是用本机 `server.json` 里的 API Key/Secret 做 HMAC-SHA256 签发的 JWT，签发不需要 Cloudflare。登录成功后客户端/网页已持有用户身份（id / 昵称 / 角色），直接向本机回环服务换取令牌即可加入房间。
+
+**组成**：
+
+1. **本机回环签发服务**（ZFSN `7daca002`）：`tools/livekit/local-token-server.mjs` 只监听 `127.0.0.1:7882`，读取 `server.json` 密钥，JWT claims 与站点 `livekitToken` 完全一致（`iss/sub/nbf/exp/name/video/metadata`）；`GET /health` 探测、`POST /token` 签发、`OPTIONS` + CORS 支持。配套 `local-token-start.cmd` 一键启动；`install-services.ps1` 新增 `ZFSN-LocalToken` 服务（依赖 `ZFSN-LiveKit`，开机自启）。密钥留在服务器配置文件，不进入客户端安装包。
+2. **Flutter 客户端**（`local_room_api.dart` + `RoomController.join`）：公开频道优先探测本机 7882 并用登录身份换 `ws://127.0.0.1:7880` 与令牌，跳过 `_roomApi.join`；私有频道需站点校验口令仍走 `/join`；服务未启动或移动端自动回退。
+3. **网页端 zF 语音**（`voice/voice.js`）：登录后公开频道优先向本机 7882 换凭据，跳过站点 `/join`，使用无操作房间占位避免任何 Cloudflare 请求；本机模式提示「本机直连模式（不经过 Cloudflare）」；私有频道/服务未启动/浏览器混合内容拦截时自动回退站点原链路。Chrome/Edge 对 `127.0.0.1` 的 localhost 例外允许 HTTPS 页面访问本机 HTTP 与 `ws://`。
+
+**实测**：本机签发 → LiveKit WebSocket 握手 `HTTP/1.1 101` 用时 **19ms**，令牌 claims 与站点一致；CORS 预检 204、GET 200 正常。客户端 `flutter analyze` 0 issue、`flutter test` 313 项全绿。
+
+**启动方式**：双击 `D:/ZFSNwebsite/tools/livekit/local-token-start.cmd`，或以管理员运行 `tools\services\install-services.ps1` 注册 `ZFSN-LocalToken` 服务开机自启。服务未运行时客户端与网页均自动回退 6.8 的站点链路，不影响使用。

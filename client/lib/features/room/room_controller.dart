@@ -13,6 +13,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../../core/errors.dart';
 import '../auth/auth_controller.dart';
+import '../auth/auth_models.dart';
 import '../chat/chat_controller.dart';
 import '../chat/message_cache.dart';
 import '../voice/voice_failure_mapping.dart';
@@ -21,6 +22,7 @@ import '../voice/voice_models.dart';
 import '../voice/voice_settings.dart';
 import '../voice/voice_sound_player.dart';
 import 'local_livekit.dart';
+import 'local_room_api.dart';
 import 'rejoin_store.dart';
 import 'room_api.dart';
 import 'voice_gate.dart';
@@ -34,9 +36,11 @@ class RoomController extends ChangeNotifier {
     RejoinStore? rejoinStore,
     VoiceSoundPlayer? soundPlayer,
     MessageCache? messageCache,
+    LocalRoomApi? localRoomApi,
     Duration connectTimeout = const Duration(seconds: 25),
   }) : _auth = auth,
        _roomApi = roomApi,
+       _localRoomApi = localRoomApi,
        _gateway = gateway,
        _settingsStore = settingsStore,
        _rejoinStore = rejoinStore,
@@ -53,6 +57,7 @@ class RoomController extends ChangeNotifier {
 
   final AuthController _auth;
   final RoomApi _roomApi;
+  final LocalRoomApi? _localRoomApi;
   final VoiceRoomGateway _gateway;
   final VoiceSettingsStore? _settingsStore;
   final RejoinStore? _rejoinStore;
@@ -185,17 +190,31 @@ class RoomController extends ChangeNotifier {
     _phase = VoiceConnectionPhase.requestingToken;
     _notify();
 
-    JoinResult joinResult;
-    try {
-      joinResult = await _roomApi.join(
-        token: token,
-        channelId: channelId,
-        password: password,
-      );
-    } on ApiFailure catch (err) {
-      _joining = false;
-      _applyApiFailure(err);
-      return false;
+    // 本机回环签发优先：公开频道且本机服务可用时，登录身份直接换本机 LiveKit
+    // 令牌，全程不访问 Cloudflare；私有频道需站点校验口令，仍走 /join。
+    JoinResult? joinResult;
+    final LocalRoomApi? localApi = _localRoomApi;
+    if (localApi != null && (password == null || password.isEmpty)) {
+      final AuthUser? user = _auth.user;
+      if (user != null) {
+        joinResult = await localApi.issueToken(
+          channelId: channelId,
+          user: user,
+        );
+      }
+    }
+    if (joinResult == null || !joinResult.hasLivekit) {
+      try {
+        joinResult = await _roomApi.join(
+          token: token,
+          channelId: channelId,
+          password: password,
+        );
+      } on ApiFailure catch (err) {
+        _joining = false;
+        _applyApiFailure(err);
+        return false;
+      }
     }
     if (!joinResult.hasLivekit) {
       _joining = false;
