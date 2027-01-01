@@ -362,4 +362,9 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 
 **验收**：`localSession` 可被 `verifyLocalSessionJwt` 校验、被 `verifyTrustJwt` 拒绝；互信 JWT 被 `verifyLocalSessionJwt` 拒绝；篡改/过期/错密钥均 403；无凭证、自称 `userId=attacker & role=admin` 均 403，合法 `localSession` + 伪造身份签出的 JWT 仍为真实 `sub/role`；恶意 Origin 预检与 GET 均 403，站点 Origin 204/200 且回显白名单；`/health` 无 `apiKey`；LiveKit WS 握手 101；`npm run voice:test:trust` 7/7 通过；`flutter analyze` 0 issue、`flutter test` 317 全绿（含新增 5 例 `local_room_api_test.dart` 与 1 例 `auth_controller_test.dart`）。
 
-**遗留**：`ZFSN-LocalToken` 开机自启仍需用户以管理员运行 `install-services.ps1` 注册（当前 7882 为临时进程，重启后会自动降级站点链路）；本机模式聊天与成员管理暂不可用（M2 解决）；本机签发凭证最长 12 小时，期间账号权限变更不会即时反映到本机签发的 JWT。
+**遗留**：
+
+- **生产密钥同步（端到端必需）**：生产站点 `VOICE_TRUST_SECRET` 保存在 Cloudflare Dashboard，与本机 `.dev.vars` 中的本地联调密钥不同；生产 `/api/voice/me` 已能签发 `localSession`，但本机 7882 验签会返回 403。需在 Cloudflare Dashboard → zfsn Worker → Settings → Variables and Secrets 复制生产 `VOICE_TRUST_SECRET` 到本机 `.dev.vars`（或给 `ZFSN-LocalToken` 设置同名环境变量）并重启 7882 后，生产端到端才通。长期更安全的做法是改用独立的 `VOICE_LOCAL_SECRET`，避免本机服务持有可伪造站点互信 JWT 的密钥。
+- `ZFSN-LocalToken` 开机自启仍需用户以管理员运行 `install-services.ps1` 注册（当前 7882 为临时进程，重启后会自动降级站点链路）。
+- 本机模式聊天与成员管理暂不可用（M2 解决）；本机签发凭证最长 12 小时，期间账号权限变更不会即时反映到本机签发的 JWT。
+- 手动 `wrangler deploy` 因 OAuth token 于 2026-12-26 过期且刷新服务器不可达而失败；生产更新由 GitHub 推送后 Cloudflare Workers Builds 自动完成（已确认 `voice/voice.js` 与 `/api/voice/me` 上线）。
