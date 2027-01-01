@@ -260,7 +260,7 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 
 **遗留**：窗口仍保留 Windows 原生白色标题栏，与自绘 `ZFWindowBar` 形成双标题栏；去原生框需同时补最大化按钮与拖拽缩放，留作后续 UI 收口项。
 
-### 6.4 全功能真连 E2E 与两处真实缺陷修复（2027-01-01）
+### 6.5 全功能真连 E2E 与两处真实缺陷修复（2027-01-01）
 
 对客户端全部功能做了一轮真连端到端测试（新增 `client/test/e2e/feature_e2e_test.dart`，15 项全部通过；全仓 `flutter test` 322 项全绿、`analyze` 0 issue）。测试通过本地全栈驱动客户端真实 API/WS 代码路径：镜像控制面（wrangler dev 8789）+ 站点 Worker（wrangler.local.toml 8788，本地 D1/KV/DO）+ 真实站点 LiveKit（`wss://voice.zfsnnb.dpdns.org`），两侧共享 `VOICE_TRUST_SECRET`/`VOICE_SYNC_SECRET`，经 `/__scheduled` 触发 reconcile 完成账号推送后验证跨服务互信。
 
