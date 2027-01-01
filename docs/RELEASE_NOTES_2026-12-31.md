@@ -317,3 +317,16 @@ Flutter 3.50.3 对 Android 工具链有最低版本要求（Gradle ≥ 9.3.1、A
 - 单人「只听此人」与音量滑块保留在成员卡并前移至首屏；设备选择、共享档位、降噪/回声/AGC、说话方式、提示音、自动回房、噪声门限等低频设置收进齿轮弹层（含 PTT 按键捕获）。
 
 **验证**：`flutter analyze` 0 issue；`flutter test` 308 项全绿（含新增宽屏三区布局与移动端频道抽屉用例），15 项真连 E2E 因本地后端未启动按预期跳过。提交 `21a8550`。
+
+### 6.8 本机后端连接慢根治：本机 LiveKit 短路 + 自动发现本机代理（2027-01-01）
+
+**现象**：LiveKit、cloudflared 隧道都跑在本机，但点频道进房仍要等 10~20 秒甚至超时。
+
+**根因（实测）**：后端进程确实在本机，客户端却没有直连它们——站点 Worker / D1 / DO 部署在 Cloudflare 边缘，LiveKit 信令地址是 `wss://voice.zfsnnb.dpdns.org:443`（cloudflared 隧道把请求先送到 Cloudflare 边缘再转回本机 7880），等于「出公网绕一圈回家」。国内直连 Cloudflare 边缘实测 `/api/voice/config` 7~12s、join 7.77s、第二次 TLS 握手超时；而 Dart 客户端默认只读进程环境变量的代理，双击 exe 时拿不到本机代理，直连时甚至卡住数分钟。对照数据：本机 `127.0.0.1:7880` WebSocket 握手仅 **24ms**，本机代理 `127.0.0.1:7890` 下 www/config 1.6~1.8s、voice 隧道 1.3s。
+
+**修复（提交 `6b006cc`）**：
+
+1. **本机 LiveKit 短路**（`features/room/local_livekit.dart`）：桌面端把站点签发的 LiveKit 令牌交给本机 `/rtc/validate` 验签，仅当返回 200（同一把 API Key 且房间/权限有效）才把 `wss://voice.zfsnnb.dpdns.org:443` 改写为 `ws://127.0.0.1:7880`。令牌内容不变，远端经隧道接入的成员仍与本机成员同房互通；验签失败、移动端或本机未装 LiveKit 时原样走站点下发地址。
+2. **自动发现本机代理**（`core/local_network.dart`，`main.dart` 启动调用）：后台探测常见本机代理端口（7890 / 7897 / 10809 / 1080 / 2080 / 8888），用 HTTP CONNECT 验证确实可转发本站域名后启用；`127.0.0.1` / `localhost` 始终 DIRECT，不干扰本机短路；移动端不做端口探测。
+
+**生产实测**：自动发现 `127.0.0.1:7890` → guest 登录 909ms、进房 join 1811ms（原 7.77s / 超时）、LiveKit 解析为 `ws://127.0.0.1:7880`（握手 24ms）。全仓 `flutter analyze` 0 issue、`flutter test` 311 项全绿。
